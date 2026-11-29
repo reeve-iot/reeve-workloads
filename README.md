@@ -3,6 +3,8 @@
 The workload engine of Reeve, published as .NET NuGet packages so that any host, not only Reeve, can run the same
 reconciler, providers and deployment manifest.
 
+Part of [Reeve](https://reeve-iot.dev). Available on [NuGet](https://www.nuget.org/packages/Reeve.Workloads.Core).
+
 A plugin declares the sidecar workloads it needs in a `deployment` manifest. The engine turns each declared workload
 into a Docker container, a set of Kubernetes objects, or an artifact an operator applies by hand. It keeps the
 workload converged with its desired spec, moves it between releases through a reversible update pipeline, and tears
