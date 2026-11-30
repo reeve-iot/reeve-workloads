@@ -485,6 +485,64 @@ public sealed class UnsupportedPodPatchTests
     }
 
     [Fact]
+    public void The_rendered_pod_mounts_no_service_account_token_and_injects_no_service_links()
+    {
+        var pod = Pod(Render(Spec()));
+
+        pod.AutomountServiceAccountToken.Should().BeFalse();
+        pod.EnableServiceLinks.Should().BeFalse();
+        Revalidator.Validate(Spec(), Render(Spec())).Should().BeEmpty("the renderer's own output is the baseline");
+    }
+
+    [Theory]
+    [InlineData("automountServiceAccountToken")]
+    [InlineData("enableServiceLinks")]
+    public void Revalidator_flags_a_patch_that_removes_the_false_baseline(string field)
+    {
+        var spec = Spec();
+        var patched = Applier.Apply(Render(spec), $$"""[{"op":"remove","path":"/spec/template/spec/{{field}}"}]""");
+
+        Revalidator.Validate(spec, patched).Should()
+            .ContainSingle(v => v.Contains(field, StringComparison.Ordinal) && v.Contains("absent", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Revalidator_flags_enableServiceLinks_true()
+    {
+        var spec = Spec();
+        var patched = Applier.Apply(Render(spec),
+            """[{"op":"replace","path":"/spec/template/spec/enableServiceLinks","value":true}]""");
+
+        Revalidator.Validate(spec, patched).Should().ContainSingle(v => v.Contains("enableServiceLinks", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("sys_admin")]
+    [InlineData("CAP_SYS_ADMIN")]
+    [InlineData("cap_sys_admin")]
+    [InlineData(" Sys_Admin ")]
+    public void Revalidator_flags_an_undeclared_capability_in_any_spelling(string spelled)
+    {
+        var spec = Spec();
+        var patched = Applier.Apply(Render(spec),
+            $$"""[{"op":"add","path":"/spec/template/spec/containers/0/securityContext/capabilities/add","value":["{{spelled}}"]}]""");
+
+        Revalidator.Validate(spec, patched).Should().Contain(v => v.Contains("adds capability", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("net_admin")]
+    [InlineData("CAP_NET_ADMIN")]
+    public void Revalidator_accepts_a_declared_capability_in_another_spelling(string spelled)
+    {
+        var spec = Spec(privileges: new ResolvedPrivileges { Capabilities = ["NET_ADMIN"] });
+        var patched = Applier.Apply(Render(spec),
+            $$"""[{"op":"replace","path":"/spec/template/spec/containers/0/securityContext/capabilities/add","value":["{{spelled}}"]}]""");
+
+        Revalidator.Validate(spec, patched).Should().NotContain(v => v.Contains("adds capability", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Revalidator_flags_a_declared_hostPath_with_a_trailing_slash_bypass()
     {
         var spec = Spec(privileges: new ResolvedPrivileges { DbusHostPath = "/run/dbus" });
