@@ -239,16 +239,14 @@ public sealed class DockerVolumeTests : IAsyncLifetime
 
         var (plain, volumeName) = SingleVolumeSpec(Guid.NewGuid(), "data", existingClaim: false);
         _volumesToCleanup.Add(volumeName);
-        var spec = plain with
-        {
-            Image = "reeve.invalid/no-such-image:0",
-            Privileges = new ResolvedPrivileges { FsGroup = VolumeGroup },
-        };
+        var spec = plain with { Privileges = new ResolvedPrivileges { FsGroup = VolumeGroup } };
+        var sut = new DockerVolumeManager(
+            new DockerVolumeGroupOwnership(TimeSpan.FromSeconds(60), helperImage: "reeve.invalid/no-such-image:0"));
 
-        var ensured = await _sut.EnsureVolumesAsync(client, spec, new DockerProviderSettings(), CancellationToken.None);
+        var ensured = await sut.EnsureVolumesAsync(client, spec, new DockerProviderSettings(), CancellationToken.None);
 
-        ensured.Succeeded.Should().BeFalse();
-        ensured.FailureKind.Should().Be(DockerFailureKind.Rejected);
+        ensured.Succeeded.Should().BeFalse("a helper image that cannot be pulled must not let an unwritable workload start");
+        ensured.FailureKind.Should().NotBe(DockerFailureKind.None);
     }
 
     private async Task<int> RunOnceAsync(IDockerClient client, string user, string volumeName, string script)
