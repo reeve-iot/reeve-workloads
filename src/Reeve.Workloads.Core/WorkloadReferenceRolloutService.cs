@@ -38,7 +38,8 @@ internal sealed class WorkloadReferenceRolloutService(
                         && replay is { Direction: Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateDirection.Forward }
                         ? replay.SubmittedParameters : null,
                     passwordParameterNames: replay?.PasswordParameterNames,
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                    cancellationToken: cancellationToken,
+                    referenceScope: DeployableParameterBuilder.Scope(instance)).ConfigureAwait(false);
         }
         catch (WorkloadParameterReferenceResolutionException ex)
         {
@@ -71,7 +72,8 @@ internal sealed class WorkloadReferenceRolloutService(
                     && replay is { Direction: Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateDirection.Forward }
                     ? replay.SubmittedParameters : null,
                 passwordParameterNames: replay?.PasswordParameterNames,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+                cancellationToken: cancellationToken,
+                referenceScope: DeployableParameterBuilder.Scope(instance)).ConfigureAwait(false);
         await guard.ApproveAsync(instance, candidate.UnpinnedReferences, candidate.Values, candidate.PasswordNames,
             repository, clock, cancellationToken).ConfigureAwait(false);
         await reconcileNudge.NudgeInstanceAsync(instance.Id, "workload-reference-rollout", cancellationToken).ConfigureAwait(false);

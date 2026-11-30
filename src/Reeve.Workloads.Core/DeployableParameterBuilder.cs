@@ -38,7 +38,8 @@ internal sealed class DeployableParameterBuilder(
         IReadOnlySet<string>? ambiguousKeys = null,
         WorkloadManifest? storedSchema = null,
         IReadOnlyCollection<string>? passwordParameterNames = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        WorkloadParameterReferenceContext? referenceScope = null)
     {
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(stored);
@@ -81,12 +82,32 @@ internal sealed class DeployableParameterBuilder(
         }
         var resolved = validatesNonPasswordPolicies
             ? await WorkloadParameterReferenceResolutionHelper.ResolveAsync(
-                schema, deployValues, provider, references, passwordNames, cancellationToken).ConfigureAwait(false)
+                schema, deployValues, provider, references, passwordNames, referenceScope, cancellationToken).ConfigureAwait(false)
             : await WorkloadParameterReferenceResolutionHelper.ResolveForStoredSpecAsync(
-                schema, deployValues, provider, references, passwordNames, cancellationToken).ConfigureAwait(false);
+                schema, deployValues, provider, references, passwordNames, referenceScope, cancellationToken).ConfigureAwait(false);
         return new Result(merged, resolved.Values, resolved.ReferencesForHash, resolved.UnpinnedReferences, passwordNames, context)
         {
             StoredSpecPolicyFallbackParameter = fallbackParameter,
         };
     }
+
+    internal static WorkloadParameterReferenceContext Scope(Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance instance)
+        => new()
+        {
+            WorkloadId = instance.WorkloadId,
+            ParameterName = string.Empty,
+            GroupId = instance.GroupId,
+            GroupInstanceId = instance.GroupInstanceId,
+            InstanceId = instance.Id,
+        };
+
+    internal static WorkloadParameterReferenceContext Scope(string workloadId, string groupId, Guid groupInstanceId, Guid? instanceId)
+        => new()
+        {
+            WorkloadId = workloadId,
+            ParameterName = string.Empty,
+            GroupId = groupId,
+            GroupInstanceId = groupInstanceId,
+            InstanceId = instanceId,
+        };
 }

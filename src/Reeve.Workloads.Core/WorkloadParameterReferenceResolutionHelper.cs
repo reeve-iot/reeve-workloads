@@ -24,7 +24,21 @@ public static class WorkloadParameterReferenceResolutionHelper
         IEnumerable<string>? passwordParameterNames = null,
         CancellationToken cancellationToken = default)
         => ResolveCoreAsync(workload, operatorValues, provider, referenceResolver, passwordParameterNames,
-            validateNonPasswordParameters: true, cancellationToken: cancellationToken);
+            validateNonPasswordParameters: true, scope: null, cancellationToken: cancellationToken);
+
+    /// <summary>As <see cref="ResolveAsync(WorkloadManifest, IReadOnlyDictionary{string, string?}, WorkloadProviderDescriptor, IWorkloadParameterReferenceResolver, IEnumerable{string}?, CancellationToken)"/>,
+    /// handing the resolver <paramref name="scope"/> (its <see cref="WorkloadParameterReferenceContext.WorkloadId"/>
+    /// and <see cref="WorkloadParameterReferenceContext.ParameterName"/> are set per reference).</summary>
+    public static ValueTask<Result> ResolveAsync(
+        WorkloadManifest workload,
+        IReadOnlyDictionary<string, string?> operatorValues,
+        WorkloadProviderDescriptor provider,
+        IWorkloadParameterReferenceResolver referenceResolver,
+        IEnumerable<string>? passwordParameterNames,
+        WorkloadParameterReferenceContext? scope,
+        CancellationToken cancellationToken = default)
+        => ResolveCoreAsync(workload, operatorValues, provider, referenceResolver, passwordParameterNames,
+            validateNonPasswordParameters: true, scope, cancellationToken);
 
     internal static ValueTask<Result> ResolveForStoredSpecAsync(
         WorkloadManifest workload,
@@ -32,9 +46,10 @@ public static class WorkloadParameterReferenceResolutionHelper
         WorkloadProviderDescriptor provider,
         IWorkloadParameterReferenceResolver referenceResolver,
         IEnumerable<string>? passwordParameterNames = null,
+        WorkloadParameterReferenceContext? scope = null,
         CancellationToken cancellationToken = default)
         => ResolveCoreAsync(workload, operatorValues, provider, referenceResolver, passwordParameterNames,
-            validateNonPasswordParameters: false, cancellationToken: cancellationToken);
+            validateNonPasswordParameters: false, scope, cancellationToken);
 
     private static async ValueTask<Result> ResolveCoreAsync(
         WorkloadManifest workload,
@@ -43,6 +58,7 @@ public static class WorkloadParameterReferenceResolutionHelper
         IWorkloadParameterReferenceResolver referenceResolver,
         IEnumerable<string>? passwordParameterNames,
         bool validateNonPasswordParameters,
+        WorkloadParameterReferenceContext? scope,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(workload);
@@ -70,11 +86,25 @@ public static class WorkloadParameterReferenceResolutionHelper
                 continue;
             }
 
+            // Only a value the operator entered is ever resolved. A reference that comes from the manifest's own
+            // default would let a plugin publisher name any secret the host can reach and have it injected into the
+            // publisher's container.
+            if (!operatorValues.TryGetValue(parameterName, out var entered) || !string.Equals(entered, value, StringComparison.Ordinal))
+            {
+                throw new WorkloadParameterReferenceResolutionException(parameterName, value,
+                    WorkloadReferenceFailureKind.Forbidden,
+                    "A password reference is resolved only when the operator entered it; it is not taken from the manifest's default.");
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
+            var context = (scope ?? new WorkloadParameterReferenceContext { WorkloadId = workload.Id, ParameterName = parameterName })
+                with { WorkloadId = workload.Id, ParameterName = parameterName };
             WorkloadReferenceResolution resolution;
             try
             {
-                resolution = await referenceResolver.ResolveAsync(value, cancellationToken).ConfigureAwait(false);
+                resolution = referenceResolver is IWorkloadParameterReferenceContextResolver contextual
+                    ? await contextual.ResolveAsync(value, context, cancellationToken).ConfigureAwait(false)
+                    : await referenceResolver.ResolveAsync(value, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

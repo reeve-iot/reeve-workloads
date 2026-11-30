@@ -38,7 +38,12 @@ public sealed class AddedWorkloadRowTests
     {
         var h = new Walk();
 
-        var intent = await h.StageAsync(To, new Dictionary<string, string?> { ["theme"] = "light" });
+        // The operator enters the reference: a password reference is never resolved from the author's default.
+        var intent = await h.StageAsync(To, new Dictionary<string, string?>
+        {
+            ["theme"] = "light",
+            ["dbPassword"] = "ref:vault:zwave#network-key",
+        });
         await h.RunToTerminalAsync(intent);
 
         intent.Phase.Should().Be(WorkloadUpdatePhase.Completed);
@@ -490,7 +495,7 @@ public sealed class AddedWorkloadRowTests
         Parameters = workloadId == Added
             ? [
                 new WorkloadParameter { Name = "theme", Type = WorkloadParameterType.Text, Default = "dark" },
-                new WorkloadParameter { Name = "dbPassword", Type = WorkloadParameterType.Password, Default = "ref:vault:zwave#network-key" },
+                new WorkloadParameter { Name = "dbPassword", Type = WorkloadParameterType.Password, Default = "network-key" },
             ]
             : [],
         Extensions = new WorkloadExtensions

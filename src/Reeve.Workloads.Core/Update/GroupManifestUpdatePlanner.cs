@@ -215,15 +215,16 @@ public sealed class GroupManifestUpdatePlanner : IWorkloadUpdatePlanner
                 ?? (IReadOnlyDictionary<string, string?>)new Dictionary<string, string?>(StringComparer.Ordinal);
             var storedManifest = previousByWorkload.GetValueOrDefault(candidateWorkload.Id) ?? candidateWorkload;
             var builder = new DeployableParameterBuilder(parameterSecrets, parameterReferenceResolver);
+            var referenceScope = DeployableParameterBuilder.Scope(candidateWorkload.Id, groupId, groupInstanceId, instance?.Id);
             var previousBuild = await builder.BuildAsync(candidateWorkload, storedParams, provider,
                 DeployableParameterApplyContext.UpdateCandidate,
-                storedSchema: storedManifest, cancellationToken: cancellationToken).ConfigureAwait(false);
+                storedSchema: storedManifest, cancellationToken: cancellationToken, referenceScope: referenceScope).ConfigureAwait(false);
             var operatorParams = previousBuild.Values;
             LogIgnoredRestoreBindings(candidateWorkload, instanceId, storedParams, submittedParameters, ambiguousExistingClaimKeys);
             var submittedBuild = await builder.BuildAsync(candidateWorkload, storedParams, provider,
                 DeployableParameterApplyContext.UpdateCandidate,
                 submittedParameters, ambiguousExistingClaimKeys, storedManifest,
-                cancellationToken: cancellationToken).ConfigureAwait(false);
+                cancellationToken: cancellationToken, referenceScope: referenceScope).ConfigureAwait(false);
 
             var candidateOperatorParams = adoptingWorkloads?.Contains(candidateWorkload.Id) == true
                 ? DropAdoptedResourceAxes(
@@ -264,7 +265,7 @@ public sealed class GroupManifestUpdatePlanner : IWorkloadUpdatePlanner
                 var previousWorkloadResolution = await builder.BuildAsync(
                     previousWorkload, storedParams, provider, DeployableParameterApplyContext.RollbackTargetRender,
                     storedSchema: storedManifest,
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                    cancellationToken: cancellationToken, referenceScope: referenceScope).ConfigureAwait(false);
                 var previousWorkloadResolved = previousWorkloadResolution.Values;
                 previousUnpinned = previousWorkloadResolution.UnpinnedReferences;
                 var previousBootstrap = await BootstrapAsync(

@@ -1014,6 +1014,28 @@ public sealed class DeploymentManifestParserTests
     }
 
     [Theory]
+    [InlineData("ref:vault:host-root-ca", false)]
+    [InlineData("enc:v1:CfDJ8AAAA", false)]
+    [InlineData("changeme", true)]
+    public void A_password_default_that_is_a_reference_or_ciphertext_is_refused(string declaredDefault, bool expectAccepted)
+    {
+        var json = NetworkModeManifest(
+            null,
+            $$"""[ { "name": "adminPassword", "type": "password", "default": "{{declaredDefault}}" } ]""");
+
+        DeploymentManifestParser.Parse(ParseElement(json), NoValidators, out var errors);
+
+        if (expectAccepted)
+        {
+            errors.Should().BeEmpty("a literal default is the publisher's own value, not a host secret");
+            return;
+        }
+
+        errors.Should().ContainSingle(e => e.Code == DeploymentValidationCodes.InvalidParameterDefault)
+            .Which.Message.Should().Contain("adminPassword").And.Contain("operator");
+    }
+
+    [Theory]
     [InlineData("netAttach", "iot-macvlan", false)]
     [InlineData("netAttach", "", true)]
     [InlineData("network.attachments", "iot-macvlan", false)]

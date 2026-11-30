@@ -1164,6 +1164,14 @@ public static class DeploymentManifestParser
                 if (!WorkloadPathPolicy.IsValidQuantity(defaultValue))
                     errs.Add(new(path, $"parameter '{name}' storageSize default '{defaultValue}' is not a valid Kubernetes quantity (e.g. 64Mi, 1Gi).", DeploymentValidationCodes.InvalidParameterDefault));
                 break;
+            case WorkloadParameterType.Password:
+                if (defaultValue.StartsWith("ref:", StringComparison.Ordinal)
+                    || defaultValue.StartsWith("enc:v1:", StringComparison.Ordinal))
+                    errs.Add(new(
+                        path,
+                        $"parameter '{name}' may not declare a password default starting with 'ref:' or 'enc:v1:': a secret reference or stored ciphertext is the operator's to enter, never the manifest's.",
+                        DeploymentValidationCodes.InvalidParameterDefault));
+                break;
             case WorkloadParameterType.NetworkAttachment:
                 if (!string.IsNullOrWhiteSpace(defaultValue))
                     errs.Add(new(
