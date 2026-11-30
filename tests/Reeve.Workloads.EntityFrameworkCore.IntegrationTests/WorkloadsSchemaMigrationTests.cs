@@ -1,5 +1,5 @@
 ﻿using System.Globalization;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -33,7 +33,7 @@ public sealed class WorkloadsSchemaMigrationTests(PostgresFixture postgres)
         "workload_update_intents",
     ];
 
-    [SkippableFact]
+    [Fact]
     public async Task The_migration_builds_the_whole_schema_on_an_empty_database()
     {
         await using var migrated = await MigrateAsync();
@@ -46,7 +46,7 @@ public sealed class WorkloadsSchemaMigrationTests(PostgresFixture postgres)
         tables.Should().Equal(ExpectedTables);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_downgrade_to_zero_empties_the_schema()
     {
         await using var migrated = await MigrateAsync();
@@ -56,7 +56,7 @@ public sealed class WorkloadsSchemaMigrationTests(PostgresFixture postgres)
         (await migrated.QueryAsync<string>(SurvivingTables)).Should().NotContain(ExpectedTables);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task The_model_has_nothing_pending_once_the_migration_has_run()
     {
         await using var migrated = await MigrateAsync();
@@ -65,7 +65,7 @@ public sealed class WorkloadsSchemaMigrationTests(PostgresFixture postgres)
             "the migration is generated from this model and nothing may have moved since");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task The_history_lands_in_the_librarys_own_table_and_not_EFs_default()
     {
         await using var migrated = await MigrateAsync();
@@ -83,7 +83,7 @@ public sealed class WorkloadsSchemaMigrationTests(PostgresFixture postgres)
             .Should().BeEmpty("nothing may have been written to EF's default history table");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Two_modules_differing_only_in_case_cannot_both_be_stored()
     {
         await using var migrated = await MigrateAsync();
@@ -95,7 +95,7 @@ public sealed class WorkloadsSchemaMigrationTests(PostgresFixture postgres)
             .Where(ex => ex.SqlState == PostgresErrorCodes.UniqueViolation);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task The_idempotent_script_builds_an_empty_database_and_a_second_run_changes_nothing()
     {
         string script;
@@ -146,7 +146,7 @@ public sealed class WorkloadsSchemaMigrationTests(PostgresFixture postgres)
         await command.ExecuteNonQueryAsync();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Every_not_null_constraint_is_named_as_the_model_would_name_it()
     {
         var notNullConstraints =

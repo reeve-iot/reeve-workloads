@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Domain;
 

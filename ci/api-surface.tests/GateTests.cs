@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.ApiSurface;
 
 namespace Reeve.Workloads.ApiSurface.Tests;

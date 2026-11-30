@@ -1,7 +1,7 @@
 using NSubstitute;
 using Reeve.Workloads.Abstractions.Providers;
 using System.Collections.Concurrent;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -422,7 +422,7 @@ public sealed class WorkloadRepairsScannerTests
         var spy = h.RegistryFor(i.GroupInstanceId);
         spy.Raises.Should().ContainSingle(r => r.Code == WorkloadRepairsScanner.StuckCode(i.WorkloadId),
             "a stable stuck condition must raise/push exactly once, not once per ~2-min pass");
-        spy.RaisedCodes.Should().OnlyContain(c => c == WorkloadRepairsScanner.StuckCode(i.WorkloadId));
+        spy.RaisedCodes.Should().NotBeEmpty().And.OnlyContain(c => c == WorkloadRepairsScanner.StuckCode(i.WorkloadId));
     }
 
     [Fact]

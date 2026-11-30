@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.Core.Tests.Update;
 using Xunit;

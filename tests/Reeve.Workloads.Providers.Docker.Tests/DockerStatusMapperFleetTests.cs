@@ -4,7 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Providers;
@@ -70,7 +70,7 @@ public sealed class DockerStatusMapperFleetTests
             client, [Reference(Running), Reference(Exited)], CancellationToken.None);
 
         statuses.Should().HaveCount(2);
-        statuses.Values.Should().OnlyContain(s => s.Phase == WorkloadProviderPhase.Unknown);
+        statuses.Values.Should().NotBeEmpty().And.OnlyContain(s => s.Phase == WorkloadProviderPhase.Unknown);
     }
 
     [Fact]

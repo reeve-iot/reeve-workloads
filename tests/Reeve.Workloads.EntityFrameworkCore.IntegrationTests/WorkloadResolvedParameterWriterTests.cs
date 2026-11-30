@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.EntityFrameworkCore;
@@ -17,7 +17,7 @@ public sealed class WorkloadResolvedParameterWriterTests
 
     public WorkloadResolvedParameterWriterTests(PostgresFixture postgres) => this.postgres = postgres;
 
-    [SkippableFact]
+    [Fact]
     public async Task A_workload_id_with_surrounding_whitespace_still_writes_its_row()
     {
         await using var db = await SeededAsync("gateway");
@@ -31,7 +31,7 @@ public sealed class WorkloadResolvedParameterWriterTests
         (await Reload(db, "gateway")).GetResolvedParameters()["serialPort"].Should().Be("/dev/ttyUSB0");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task An_absent_workload_is_left_alone_rather_than_faulting()
     {
         await using var db = await SeededAsync("gateway");
@@ -45,7 +45,7 @@ public sealed class WorkloadResolvedParameterWriterTests
         (await Reload(db, "gateway")).GetResolvedParameters().Should().NotContainKey("serialPort");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task An_empty_map_writes_nothing_and_reports_zero()
     {
         await using var db = await SeededAsync("gateway");
@@ -58,7 +58,7 @@ public sealed class WorkloadResolvedParameterWriterTests
         written.Should().Be(0);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task The_typed_parameters_document_is_written_with_the_column()
     {
         var store = await postgres.CreateStoreAsync();

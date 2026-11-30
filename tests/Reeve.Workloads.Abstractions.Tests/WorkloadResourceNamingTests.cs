@@ -1,7 +1,7 @@
 using Reeve.Workloads.Abstractions.Providers;
 using System;
 using System.Collections.Generic;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Abstractions.Domain.Entities;

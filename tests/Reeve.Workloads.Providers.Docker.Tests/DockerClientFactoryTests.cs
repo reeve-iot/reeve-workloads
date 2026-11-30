@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using Docker.DotNet;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Workloads.Providers.Docker;
 using Xunit;

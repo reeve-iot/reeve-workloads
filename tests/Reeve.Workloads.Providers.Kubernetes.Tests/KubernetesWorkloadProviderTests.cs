@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
+using AwesomeAssertions;
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -1614,7 +1614,7 @@ public sealed class KubernetesWorkloadProviderTests
             Spec(kind: WorkloadKind.ScanPerNode, pendingScanRunId: "run-1", scanReadyNodeNames: new[] { "node-a" }),
             progress: null);
 
-        objectClient.ScanDeleteExceptRunIds.Should().OnlyContain(r => r == "run-1",
+        objectClient.ScanDeleteExceptRunIds.Should().NotBeEmpty().And.OnlyContain(r => r == "run-1",
             "every sweep preserves the current run — the current-run Job is never swept");
         objectClient.AppliedJobNames.Should().ContainSingle("the single node's Job is SSA-created once, not delete+recreated");
         objectClient.DeleteCalled.Should().BeFalse("no teardown-style DeleteWorkloadByLabel of the live objects during a scan apply");

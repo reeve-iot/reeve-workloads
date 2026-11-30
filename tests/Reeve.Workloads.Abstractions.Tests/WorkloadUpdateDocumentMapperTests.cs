@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
@@ -159,7 +159,7 @@ public sealed class WorkloadUpdateDocumentMapperTests
 
         restored["zigbee"].Env.Should().BeEquivalentTo(specs["zigbee"].Env, options => options.WithStrictOrdering());
         restored["zigbee"].Env.Single(env => env.Name == "EXCLUDED").ExcludedFromSpecHash.Should().BeTrue();
-        restored["zigbee"].Env.Where(env => env.Name != "EXCLUDED").Should().OnlyContain(env => !env.ExcludedFromSpecHash);
+        restored["zigbee"].Env.Where(env => env.Name != "EXCLUDED").Should().NotBeEmpty().And.OnlyContain(env => !env.ExcludedFromSpecHash);
     }
 
     [Fact]
@@ -172,12 +172,12 @@ public sealed class WorkloadUpdateDocumentMapperTests
 
         var reloaded = JsonSerializer.Deserialize<WorkloadSpecMapDocument>(json)!;
 
-        WorkloadDocumentMapper.FromDocument(reloaded)["zigbee"].Env.Should().OnlyContain(env => !env.ExcludedFromSpecHash);
+        WorkloadDocumentMapper.FromDocument(reloaded)["zigbee"].Env.Should().NotBeEmpty().And.OnlyContain(env => !env.ExcludedFromSpecHash);
     }
 
     [Fact]
     public void An_unflagged_env_stores_no_flag_value()
-        => WorkloadDocumentMapper.SpecMap(Specs()).Workloads[1].Env.Should().OnlyContain(env => env.ExcludedFromSpecHash == null);
+        => WorkloadDocumentMapper.SpecMap(Specs()).Workloads[1].Env.Should().NotBeEmpty().And.OnlyContain(env => env.ExcludedFromSpecHash == null);
 
     [Theory]
     [InlineData("feed", "")]

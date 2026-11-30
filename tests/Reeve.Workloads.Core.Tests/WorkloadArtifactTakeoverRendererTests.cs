@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -48,8 +48,8 @@ public sealed class WorkloadArtifactTakeoverRendererTests
     {
         await Build().RenderTakeoverAsync(Instance());
 
-        artifactService.Calls.Should().OnlyContain(c => c.RevealToken == false);
-        artifactService.Calls.Should().OnlyContain(c => c.ActorUserId == null);
+        artifactService.Calls.Should().NotBeEmpty().And.OnlyContain(c => c.RevealToken == false);
+        artifactService.Calls.Should().NotBeEmpty().And.OnlyContain(c => c.ActorUserId == null);
     }
 
     [Fact]
@@ -228,7 +228,7 @@ public sealed class WorkloadArtifactTakeoverRendererTests
             () => _ = new WorkloadArtifactTakeoverRenderer(artifactService, registry, auditSink, null!),
         };
 
-        attempts.Should().AllSatisfy(attempt => attempt.Should().Throw<ArgumentNullException>());
+        attempts.Should().NotBeEmpty().And.AllSatisfy(attempt => attempt.Should().Throw<ArgumentNullException>());
     }
 
     private static RenderedWorkloadArtifactItem Item(string workloadId) => new()

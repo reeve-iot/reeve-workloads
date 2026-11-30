@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Pipeline;
@@ -88,7 +88,7 @@ public sealed class WorkloadPinWriteRaceTests
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_pin_is_written_when_only_another_pinned_row_was_rewritten()
     {
         string[] workloads = ["matter-server", "otbr"];
@@ -100,7 +100,7 @@ public sealed class WorkloadPinWriteRaceTests
         AssertEveryPinLanded(stored, workloads, rewritten);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Pins_are_written_when_every_pinned_row_was_rewritten_at_once()
     {
         string[] workloads = ["matter-server", "otbr", "relay", "hub"];

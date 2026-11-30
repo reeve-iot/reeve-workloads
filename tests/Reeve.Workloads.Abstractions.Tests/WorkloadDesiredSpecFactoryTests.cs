@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
@@ -252,7 +252,7 @@ public sealed class WorkloadDesiredSpecFactoryTests
     {
         var spec = Compute(MatterLikeWithExtraEnv(), bootstrap: WithExtra(BootstrapValue.Literal(value)));
 
-        spec.Env.Should().OnlyContain(e => !e.ExcludedFromSpecHash);
+        spec.Env.Should().NotBeEmpty().And.OnlyContain(e => !e.ExcludedFromSpecHash);
     }
 
     [Fact]

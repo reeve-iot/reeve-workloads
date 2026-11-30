@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -24,7 +24,7 @@ public sealed class WorkloadConcurrencyConflictEntityTests
         AttachmentNames = ["lan"],
     };
 
-    [SkippableFact]
+    [Fact]
     public async Task A_conflict_on_another_pinned_row_is_named_and_the_pin_lands_once_that_row_is_re_read()
     {
         var store = await postgres.CreateStoreAsync();
@@ -66,7 +66,7 @@ public sealed class WorkloadConcurrencyConflictEntityTests
         stored["otbr"].GetResolvedParameters()["port"].Should().Be("5541", "the winner's write survives the retry");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_delete_that_lost_a_race_is_refused_and_succeeds_on_the_re_read_row()
     {
         var store = await postgres.CreateStoreAsync();
@@ -102,7 +102,7 @@ public sealed class WorkloadConcurrencyConflictEntityTests
         (await check.WorkloadInstances.AsNoTracking().AnyAsync(stored => stored.Id == row.Id)).Should().BeFalse();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_conflict_on_another_module_row_names_that_row()
     {
         var store = await postgres.CreateStoreAsync();

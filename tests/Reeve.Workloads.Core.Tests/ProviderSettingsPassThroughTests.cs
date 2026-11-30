@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Providers.Docker;
 using Reeve.Workloads.Providers.Kubernetes;

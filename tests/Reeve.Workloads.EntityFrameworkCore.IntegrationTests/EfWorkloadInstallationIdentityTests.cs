@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.EntityFrameworkCore;
@@ -12,7 +12,7 @@ public sealed class EfWorkloadInstallationIdentityTests
 
     public EfWorkloadInstallationIdentityTests(PostgresFixture postgres) => this.postgres = postgres;
 
-    [SkippableFact]
+    [Fact]
     public async Task A_fresh_database_mints_an_id_and_leaves_exactly_one_row()
     {
         var store = await postgres.CreateStoreAsync();
@@ -30,7 +30,7 @@ public sealed class EfWorkloadInstallationIdentityTests
                 row => row.Id == WorkloadInstallationRecord.SingletonId && row.InstallationId == id);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_restart_reads_back_the_SAME_id()
     {
         var store = await postgres.CreateStoreAsync();
@@ -44,7 +44,7 @@ public sealed class EfWorkloadInstallationIdentityTests
         readBack.Should().Be(minted);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_SECOND_database_mints_a_DIFFERENT_id()
     {
         var first = await postgres.CreateStoreAsync();
@@ -59,7 +59,7 @@ public sealed class EfWorkloadInstallationIdentityTests
         secondId.Should().NotBe(firstId);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_replica_that_LOSES_the_mint_returns_the_winner_s_id()
     {
         var store = await postgres.CreateStoreAsync();
@@ -86,7 +86,7 @@ public sealed class EfWorkloadInstallationIdentityTests
             .Which.InstallationId.Should().Be("11111111-2222-3333-4444-555555555555");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Two_replicas_minting_at_once_agree_on_ONE_id()
     {
         var store = await postgres.CreateStoreAsync();
@@ -105,7 +105,7 @@ public sealed class EfWorkloadInstallationIdentityTests
         rows.Should().ContainSingle().Which.InstallationId.Should().Be(results[0]);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Repeated_reads_on_ONE_context_never_mint_twice()
     {
         var store = await postgres.CreateStoreAsync();

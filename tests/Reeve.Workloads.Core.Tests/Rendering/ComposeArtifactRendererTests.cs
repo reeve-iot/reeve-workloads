@@ -1,7 +1,7 @@
 using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Providers.Docker;
 using System.Collections.Generic;
-using FluentAssertions;
+using AwesomeAssertions;
 using static Reeve.Workloads.Core.Tests.Rendering.ArtifactSpecFactory;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;

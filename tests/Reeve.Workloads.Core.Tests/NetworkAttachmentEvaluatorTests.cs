@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Providers;
@@ -33,7 +33,7 @@ public sealed class NetworkAttachmentEvaluatorTests
         exists.Passed.Should().BeTrue();
         exists.Message.Should().Contain(AttachmentName).And.Contain("present on the")
             .And.Contain(Descriptor(provider).Location);
-        evaluation.Checks.Select(c => c.Message).Should().AllSatisfy(m =>
+        evaluation.Checks.Select(c => c.Message).Should().NotBeEmpty().And.AllSatisfy(m =>
             m.Should().NotContainEquivalentOf("route")
                 .And.NotContainEquivalentOf("IPv6")
                 .And.NotContainEquivalentOf("selectable"));

@@ -7,7 +7,7 @@ using System.Net;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
+using AwesomeAssertions;
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.Configuration;
@@ -25,7 +25,6 @@ using Reeve.Workloads.Core.Network;
 using Reeve.Workloads.Core.Providers;
 using Reeve.Workloads.Providers.Kubernetes;
 using Xunit;
-using Xunit.Abstractions;
 using Reeve.Workloads.Domain;
 
 using Reeve.Workloads.Domain.DesiredSpec;
@@ -75,21 +74,21 @@ public sealed class KubernetesMultusAttachmentTests
 
     private void SkipUnlessLive()
     {
-        Skip.If(
+        Assert.SkipWhen(
             string.IsNullOrWhiteSpace(KubeconfigPath),
             "Set REEVE_E2E_KUBECONFIG=<kubeconfig> (a live cluster, for example k3d or kind, with a 'reeve-e2e' namespace) to run the "
                 + "Multus attachment e2e.");
-        Skip.If(
+        Assert.SkipWhen(
             string.IsNullOrWhiteSpace(MultusGate),
             "Set REEVE_E2E_MULTUS=1 to confirm the Multus setup is in place on that cluster: the route-override CNI "
                 + "plugin, the per-node cni-dhcp daemon, a SUPPRESSED iot-macvlan NAD and an UNSUPPRESSED one. "
                 + "See the Multus section of CONTRIBUTING.md.");
-        Skip.If(
+        Assert.SkipWhen(
             string.IsNullOrWhiteSpace(AttachmentCidr),
             "Set REEVE_E2E_MULTUS_VLAN_CIDR to the CIDR the attachment's DHCP lease must come from.");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_hostNetwork_release_installs_on_an_operator_network_with_the_multus_annotation()
     {
         SkipUnlessLive();
@@ -175,7 +174,7 @@ public sealed class KubernetesMultusAttachmentTests
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Attachment_isolates_the_node_from_the_pod_while_a_peer_host_reaches_it_and_the_pod_is_ready()
     {
         SkipUnlessLive();
@@ -296,7 +295,7 @@ public sealed class KubernetesMultusAttachmentTests
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_live_nad_exists_and_passes_whatever_its_configuration()
     {
         SkipUnlessLive();

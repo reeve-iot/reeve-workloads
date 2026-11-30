@@ -1,5 +1,5 @@
 using System;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Providers.Manual;
 using Xunit;

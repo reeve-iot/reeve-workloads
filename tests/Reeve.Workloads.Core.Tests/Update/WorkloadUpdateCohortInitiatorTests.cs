@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -296,7 +296,7 @@ public sealed class WorkloadUpdateCohortInitiatorTests
         result.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.Refused);
         result.RefusedGroupInstanceId.Should().Be(second);
         instances.Updated.Should().BeEmpty();
-        instances.Instances.Should().OnlyContain(row => row.ReadAttachmentPin().Verdict ==
+        instances.Instances.Should().NotBeEmpty().And.OnlyContain(row => row.ReadAttachmentPin().Verdict ==
             Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadDocumentVerdict.Absent);
         harness.Repo.All.Should().BeEmpty();
     }

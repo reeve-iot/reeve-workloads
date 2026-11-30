@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Providers;
@@ -54,12 +54,12 @@ public sealed class DockerStatusUnknownTests
         status.ProviderReady.Should().BeFalse();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Running_labeled_container_maps_to_provider_ready()
     {
         _docker.EnsureAvailable();
         var client = _docker.Client!;
-        Skip.IfNot(await EnsureImageAsync(client, CancellationToken.None), $"'{Image}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(await EnsureImageAsync(client, CancellationToken.None), $"'{Image}' unavailable and not pullable on this runner.");
 
         var reference = NewReference(out var instanceId);
         var createdIds = new List<string>();
@@ -81,12 +81,12 @@ public sealed class DockerStatusUnknownTests
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Exited_labeled_container_maps_to_failed_with_restart_count()
     {
         _docker.EnsureAvailable();
         var client = _docker.Client!;
-        Skip.IfNot(await EnsureImageAsync(client, CancellationToken.None), $"'{Image}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(await EnsureImageAsync(client, CancellationToken.None), $"'{Image}' unavailable and not pullable on this runner.");
 
         var reference = NewReference(out var instanceId);
         var createdIds = new List<string>();
@@ -108,7 +108,7 @@ public sealed class DockerStatusUnknownTests
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task No_matching_container_maps_to_NotFound()
     {
         _docker.EnsureAvailable();

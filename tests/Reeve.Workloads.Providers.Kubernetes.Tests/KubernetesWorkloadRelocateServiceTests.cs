@@ -1,5 +1,5 @@
 using Reeve.Workloads.Domain;
-using FluentAssertions;
+using AwesomeAssertions;
 using k8s;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;

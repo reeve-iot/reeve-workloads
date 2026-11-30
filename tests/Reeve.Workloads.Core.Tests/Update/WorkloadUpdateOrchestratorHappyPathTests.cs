@@ -1,7 +1,7 @@
 using Reeve.Workloads.Abstractions.Domain.Entities.Documents;
 using Reeve.Workloads.Abstractions.Domain;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using static Reeve.Workloads.Core.Tests.Update.WorkloadUpdatePlanBuilder;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;

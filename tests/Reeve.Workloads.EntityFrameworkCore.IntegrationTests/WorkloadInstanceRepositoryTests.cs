@@ -1,5 +1,5 @@
 using System.Data.Common;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Reeve.Workloads.Abstractions;
@@ -35,7 +35,7 @@ public sealed class WorkloadInstanceRepositoryTests
         return (new WorkloadInstanceRepository(context, NullWorkloadStatusRealtimeNotifier.Instance), context);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Add_then_get_by_id_round_trips()
     {
         var (sut, context) = await RepositoryAsync();
@@ -51,7 +51,7 @@ public sealed class WorkloadInstanceRepositoryTests
         loaded.WorkloadId.Should().Be("matter-server");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Updating_a_loaded_instance_that_did_not_change_writes_nothing_and_keeps_its_version()
     {
         var (sut, context) = await RepositoryAsync();
@@ -69,7 +69,7 @@ public sealed class WorkloadInstanceRepositoryTests
         loaded.Version.Should().Be(version + 1);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Get_by_id_returns_null_for_missing()
     {
         var (sut, context) = await RepositoryAsync();
@@ -78,7 +78,7 @@ public sealed class WorkloadInstanceRepositoryTests
         (await sut.GetByIdAsync(Guid.NewGuid())).Should().BeNull();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Get_by_workload_uses_the_business_key()
     {
         var (sut, context) = await RepositoryAsync();
@@ -96,7 +96,7 @@ public sealed class WorkloadInstanceRepositoryTests
         loaded!.Id.Should().Be(target.Id);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task List_by_plugin_instance_returns_only_matching_ordered_by_workload_id()
     {
         var (sut, context) = await RepositoryAsync();
@@ -113,7 +113,7 @@ public sealed class WorkloadInstanceRepositoryTests
         list.Select(i => i.WorkloadId).Should().ContainInOrder("a-workload", "b-workload");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task List_by_state_filters_on_current_state()
     {
         var (sut, context) = await RepositoryAsync();
@@ -134,7 +134,7 @@ public sealed class WorkloadInstanceRepositoryTests
         pendingList.Should().ContainSingle().Which.Id.Should().Be(pending.Id);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task List_all_returns_every_instance_for_reconcile()
     {
         var (sut, context) = await RepositoryAsync();
@@ -146,7 +146,7 @@ public sealed class WorkloadInstanceRepositoryTests
         (await sut.ListAllAsync()).Should().HaveCount(2);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Update_persists_a_state_transition()
     {
         var (sut, context) = await RepositoryAsync();
@@ -161,7 +161,7 @@ public sealed class WorkloadInstanceRepositoryTests
         (await sut.GetByIdAsync(instance.Id))!.State.Should().Be(WorkloadInstanceState.Deploying);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Delete_removes_the_row_the_terminal_teardown_step()
     {
         var (sut, context) = await RepositoryAsync();
@@ -175,7 +175,7 @@ public sealed class WorkloadInstanceRepositoryTests
         (await sut.GetByIdAsync(instance.Id)).Should().BeNull();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task List_refs_returns_every_instance_with_the_fields_the_pass_addresses_by()
     {
         var (sut, context) = await RepositoryWithContextAsync();
@@ -203,7 +203,7 @@ public sealed class WorkloadInstanceRepositoryTests
             "an instance that never deployed still has to be enqueued — it just has no runtime object");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task List_refs_agrees_with_the_full_list_about_which_rows_exist()
     {
         var (sut, context) = await RepositoryAsync();
@@ -219,7 +219,7 @@ public sealed class WorkloadInstanceRepositoryTests
         references.Select(r => r.Id).Should().BeEquivalentTo(all.Select(i => i.Id));
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task List_refs_tracks_nothing()
     {
         var (sut, context) = await RepositoryWithContextAsync();
@@ -233,7 +233,7 @@ public sealed class WorkloadInstanceRepositoryTests
         context.ChangeTracker.Entries().Should().BeEmpty();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Try_get_state_reads_the_state_and_tracks_nothing()
     {
         var (sut, context) = await RepositoryWithContextAsync();
@@ -249,7 +249,7 @@ public sealed class WorkloadInstanceRepositoryTests
             "the barrier's tick is a pure read — the tracked copy of this row is the one GetByIdAsync loads");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Try_get_state_tells_an_absent_row_apart_from_the_enums_zero_state()
     {
         var (sut, context) = await RepositoryAsync();
@@ -262,7 +262,7 @@ public sealed class WorkloadInstanceRepositoryTests
         (await sut.TryGetStateAsync(Guid.NewGuid())).Should().BeNull();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Try_get_state_sees_what_the_last_update_wrote()
     {
         var (sut, context) = await RepositoryWithContextAsync();
@@ -278,7 +278,7 @@ public sealed class WorkloadInstanceRepositoryTests
         (await sut.TryGetStateAsync(instance.Id)).Should().Be(WorkloadInstanceState.Deploying);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task The_two_projections_ask_the_server_for_columns_and_never_for_the_documents()
     {
         var store = await postgres.CreateStoreAsync();

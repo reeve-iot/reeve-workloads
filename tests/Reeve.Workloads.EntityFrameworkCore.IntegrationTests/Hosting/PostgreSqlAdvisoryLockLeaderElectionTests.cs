@@ -1,7 +1,7 @@
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -38,7 +38,7 @@ public sealed class PostgreSqlAdvisoryLockLeaderElectionTests
 
     public PostgreSqlAdvisoryLockLeaderElectionTests(PostgresFixture postgres) => this.postgres = postgres;
 
-    [SkippableFact]
+    [Fact]
     public async Task One_holder_wins_and_the_other_gets_null()
     {
         postgres.EnsureAvailable();
@@ -58,7 +58,7 @@ public sealed class PostgreSqlAdvisoryLockLeaderElectionTests
         await held.DisposeAsync();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task The_second_replica_wins_after_the_first_resigns()
     {
         postgres.EnsureAvailable();
@@ -83,7 +83,7 @@ public sealed class PostgreSqlAdvisoryLockLeaderElectionTests
         await taken!.DisposeAsync();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Killing_the_holders_session_loses_the_leadership()
     {
         postgres.EnsureAvailable();
@@ -103,7 +103,7 @@ public sealed class PostgreSqlAdvisoryLockLeaderElectionTests
             "the runner disposes a lost leadership in a finally, and a throw there costs the engine a pass");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_failed_unlock_still_closes_the_connection()
     {
         postgres.EnsureAvailable();
@@ -137,7 +137,7 @@ public sealed class PostgreSqlAdvisoryLockLeaderElectionTests
         await retaken!.DisposeAsync();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_lock_released_behind_the_holders_back_loses_the_leadership()
     {
         postgres.EnsureAvailable();
@@ -162,7 +162,7 @@ public sealed class PostgreSqlAdvisoryLockLeaderElectionTests
         await held.DisposeAsync();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task An_acquire_abandoned_after_the_lock_was_granted_gives_the_lock_back()
     {
         postgres.EnsureAvailable();
@@ -199,7 +199,7 @@ public sealed class PostgreSqlAdvisoryLockLeaderElectionTests
             .Should().BeTrue("the abandoned acquire unlocked before its session went back to the pool, so another replica can lead");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task An_unrelated_advisory_lock_does_not_stand_in_for_the_engines_own()
     {
         postgres.EnsureAvailable();

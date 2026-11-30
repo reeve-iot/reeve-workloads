@@ -1,5 +1,5 @@
 using Reeve.Workloads.Domain;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using System.Security.Cryptography;
 using System.Text.Json;

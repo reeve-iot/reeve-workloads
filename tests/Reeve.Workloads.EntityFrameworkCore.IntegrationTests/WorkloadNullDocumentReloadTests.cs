@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -22,7 +22,7 @@ public sealed class WorkloadNullDocumentReloadTests
     private static WorkloadInstanceRepository Repository(WorkloadsDbContext context)
         => new(context, NullWorkloadStatusRealtimeNotifier.Instance);
 
-    [SkippableFact]
+    [Fact]
     public async Task A_reload_answers_a_concurrent_write_to_an_instance_with_no_retained_volume_snapshot()
     {
         var store = await postgres.CreateStoreAsync();
@@ -58,7 +58,7 @@ public sealed class WorkloadNullDocumentReloadTests
         (await sut.GetByIdAsync(instance.Id)).Should().BeSameAs(fresh, "the unit of work tracks the fresh row");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_reload_of_an_instance_with_no_documents_at_all_answers_it()
     {
         var store = await postgres.CreateStoreAsync();
@@ -81,7 +81,7 @@ public sealed class WorkloadNullDocumentReloadTests
         fresh.AttachmentPinDocument.Should().BeNull();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_reload_of_a_row_that_is_gone_answers_null()
     {
         var store = await postgres.CreateStoreAsync();
@@ -103,7 +103,7 @@ public sealed class WorkloadNullDocumentReloadTests
         (await sut.ReloadAsync(instance.Id)).Should().BeNull();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task An_instance_whose_documents_are_cleared_is_saved_queried_and_reloaded()
     {
         var store = await postgres.CreateStoreAsync();
@@ -154,7 +154,7 @@ public sealed class WorkloadNullDocumentReloadTests
         fresh.RetainedVolumesSnapshotDocument.Should().BeNull();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_pin_write_that_loses_a_race_is_retried_through_reload_on_a_row_with_no_snapshot()
     {
         var store = await postgres.CreateStoreAsync();

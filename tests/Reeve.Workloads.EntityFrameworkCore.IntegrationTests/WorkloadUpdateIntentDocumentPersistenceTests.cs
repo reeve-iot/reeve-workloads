@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -19,7 +19,7 @@ public sealed class WorkloadUpdateIntentDocumentPersistenceTests
 
     public WorkloadUpdateIntentDocumentPersistenceTests(PostgresFixture postgres) => this.postgres = postgres;
 
-    [SkippableFact]
+    [Fact]
     public async Task An_intent_and_its_step_read_back_every_document_they_wrote()
     {
         var store = await postgres.CreateStoreAsync();
@@ -94,7 +94,7 @@ public sealed class WorkloadUpdateIntentDocumentPersistenceTests
         matter.Health.Http.Should().BeNull();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Settling_an_intent_writes_the_dropped_documents_empty()
     {
         var store = await postgres.CreateStoreAsync();

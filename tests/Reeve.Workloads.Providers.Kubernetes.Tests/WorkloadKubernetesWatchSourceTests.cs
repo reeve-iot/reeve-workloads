@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using FluentAssertions;
+using AwesomeAssertions;
 using k8s;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,7 +42,7 @@ public sealed class WorkloadKubernetesWatchSourceTests
         await h.WaitUntilAsync(() => h.WatchCallCount >= 1, Timeout5);
         await source.StopAsync(CancellationToken.None);
 
-        h.WatchNamespaces.Should().OnlyContain(n => n == "pod-ns");
+        h.WatchNamespaces.Should().NotBeEmpty().And.OnlyContain(n => n == "pod-ns");
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class WorkloadKubernetesWatchSourceTests
         await h.WaitUntilAsync(() => h.WatchCallCount >= 1, Timeout5);
         await source.StopAsync(CancellationToken.None);
 
-        h.WatchNamespaces.Should().OnlyContain(n => n == "chosen");
+        h.WatchNamespaces.Should().NotBeEmpty().And.OnlyContain(n => n == "chosen");
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public sealed class WorkloadKubernetesWatchSourceTests
         b[1].Should().Be(WorkloadKubernetesWatchSource.InitialReconnectBackoff * 2);
         b[2].Should().Be(WorkloadKubernetesWatchSource.InitialReconnectBackoff * 4);
         b[3].Should().Be(WorkloadKubernetesWatchSource.InitialReconnectBackoff * 8);
-        b.Should().OnlyContain(d => d <= WorkloadKubernetesWatchSource.MaxReconnectBackoff, "backoff is capped");
+        b.Should().NotBeEmpty().And.OnlyContain(d => d <= WorkloadKubernetesWatchSource.MaxReconnectBackoff, "backoff is capped");
         b.Should().Contain(WorkloadKubernetesWatchSource.MaxReconnectBackoff, "backoff grows to the cap and holds");
     }
 
@@ -155,7 +155,7 @@ public sealed class WorkloadKubernetesWatchSourceTests
         await h.WaitUntilAsync(() => h.BackoffDelays.Count >= 5, Timeout5);
         await source.StopAsync(CancellationToken.None);
 
-        h.BackoffDelays.Should().OnlyContain(
+        h.BackoffDelays.Should().NotBeEmpty().And.OnlyContain(
             d => d == WorkloadKubernetesWatchSource.InitialReconnectBackoff,
             "a session that connected then closed routinely reconnects at the initial backoff, not an escalated/capped one");
         h.BackoffDelays.Should().NotContain(
@@ -216,7 +216,7 @@ public sealed class WorkloadKubernetesWatchSourceTests
 
         await h.WaitUntilAsync(() => h.WatchNamespaces.Contains("elsewhere"), Timeout5);
 
-        h.WatchClients.Should().OnlyContain(c => c == h.ClientA, "the connection did not change, only the namespace");
+        h.WatchClients.Should().NotBeEmpty().And.OnlyContain(c => c == h.ClientA, "the connection did not change, only the namespace");
 
         await source.StopAsync(CancellationToken.None);
     }

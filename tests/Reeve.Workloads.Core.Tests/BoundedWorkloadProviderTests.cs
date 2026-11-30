@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -139,7 +139,7 @@ public sealed class BoundedWorkloadProviderTests
         var statuses = await provider.GetStatusesAsync(references);
 
         statuses.Should().HaveCount(3);
-        statuses.Values.Should().OnlyContain(s => s.Phase == WorkloadProviderPhase.Unknown);
+        statuses.Values.Should().NotBeEmpty().And.OnlyContain(s => s.Phase == WorkloadProviderPhase.Unknown);
     }
 
     [Fact]

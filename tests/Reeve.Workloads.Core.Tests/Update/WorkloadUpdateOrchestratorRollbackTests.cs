@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Pipeline;
 using static Reeve.Workloads.Core.Tests.Update.WorkloadUpdatePlanBuilder;
@@ -262,7 +262,7 @@ public sealed class WorkloadUpdateOrchestratorRollbackTests
 
         h.Effects.RestoreCount.Should().Be(1);
 
-        intent.Steps.Should().OnlyContain(s => s.State == WorkloadUpdateStepState.RolledBack);
+        intent.Steps.Should().NotBeEmpty().And.OnlyContain(s => s.State == WorkloadUpdateStepState.RolledBack);
     }
 
     [Fact]
@@ -394,7 +394,7 @@ public sealed class WorkloadUpdateOrchestratorRollbackTests
         intent.Phase.Should().Be(WorkloadUpdatePhase.RollbackFailed);
         intent.CompletedAtUtc.Should().NotBeNull();
         intent.EvidenceDocument.Should().NotBeNull("evidence must survive into RollbackFailed (A3)");
-        intent.Steps.Should().OnlyContain(s => s.State == WorkloadUpdateStepState.Failed);
+        intent.Steps.Should().NotBeEmpty().And.OnlyContain(s => s.State == WorkloadUpdateStepState.Failed);
     }
 
     [Fact]
@@ -466,7 +466,7 @@ public sealed class WorkloadUpdateOrchestratorRollbackTests
         intent.Phase.Should().NotBe(WorkloadUpdatePhase.RollbackFailed,
             "the safety net must not report failure on a healthy rollback");
         intent.CompletedAtUtc.Should().NotBeNull();
-        intent.Steps.Should().OnlyContain(s => s.State == WorkloadUpdateStepState.RolledBack);
+        intent.Steps.Should().NotBeEmpty().And.OnlyContain(s => s.State == WorkloadUpdateStepState.RolledBack);
     }
 
     [Fact]

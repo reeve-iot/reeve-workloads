@@ -7,7 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
@@ -45,9 +45,9 @@ public sealed class DockerJournaledRecreateTests : IAsyncLifetime
         _sut = new DockerJournaledRecreate(_containers);
     }
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    [SkippableFact]
+    [Fact]
     public async Task A_secret_only_change_reaches_the_running_container_when_the_restart_nonce_moves()
     {
         _docker.EnsureAvailable();
@@ -90,7 +90,7 @@ public sealed class DockerJournaledRecreateTests : IAsyncLifetime
         (await ListInstanceContainersAsync(client, instanceId)).Should().ContainSingle();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_docker.Client is not { } client)
         {
@@ -136,7 +136,7 @@ public sealed class DockerJournaledRecreateTests : IAsyncLifetime
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Recreate_happy_swap_new_runs_old_removed_result_Applied()
     {
         _docker.EnsureAvailable();
@@ -171,7 +171,7 @@ public sealed class DockerJournaledRecreateTests : IAsyncLifetime
         (await ContainerExistsAsync(client, old.Container.Id)).Should().BeFalse("the old container was removed after the swap");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Recreate_start_failure_rolls_back_old_kept_new_cleaned_result_Failed()
     {
         _docker.EnsureAvailable();
@@ -364,7 +364,7 @@ public sealed class DockerJournaledRecreateTests : IAsyncLifetime
         DockerRecoveryDecisionTable.IsRenamed(Ref("id", canonical, OldSpecHash, running: false)).Should().BeFalse();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Recreate_recovers_old_renamed_no_new_and_converges_to_Applied()
     {
         _docker.EnsureAvailable();
@@ -401,7 +401,7 @@ public sealed class DockerJournaledRecreateTests : IAsyncLifetime
         (await ContainerExistsAsync(client, oldId)).Should().BeFalse("the renamed old was removed at RemovedPrev");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Recreate_after_rollback_running_prev_converges_to_single_live_new_no_port_clash()
     {
         _docker.EnsureAvailable();
@@ -467,7 +467,7 @@ public sealed class DockerJournaledRecreateTests : IAsyncLifetime
             .Should().Be(1, "no two containers publish the same host port");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Recreate_resume_start_new_running_prev_converges_to_single_live_new_no_port_clash()
     {
         _docker.EnsureAvailable();
@@ -536,7 +536,7 @@ public sealed class DockerJournaledRecreateTests : IAsyncLifetime
             .Should().Be(1, "no two containers publish the same host port");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Recreate_second_canonical_old_running_converges_to_single_live_target_no_wedge()
     {
         _docker.EnsureAvailable();
@@ -631,7 +631,7 @@ public sealed class DockerJournaledRecreateTests : IAsyncLifetime
             .Should().Be(1, "no stale non-target still holds the host port");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Recreate_second_canonical_old_reconcile_retains_shared_network_and_old_volume()
     {
         _docker.EnsureAvailable();
@@ -683,7 +683,7 @@ public sealed class DockerJournaledRecreateTests : IAsyncLifetime
             .Should().BeTrue("the force-removed old's named volume is retained (no RemoveVolumes)");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Failed_swap_retains_the_shared_network_and_the_old_volume()
     {
         _docker.EnsureAvailable();

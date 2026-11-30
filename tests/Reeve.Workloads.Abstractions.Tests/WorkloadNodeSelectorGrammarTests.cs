@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Xunit;
 using Reeve.Workloads.Domain.DesiredSpec;

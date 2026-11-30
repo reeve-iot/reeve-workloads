@@ -4,7 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Workloads.Abstractions;
@@ -42,15 +42,15 @@ public sealed class DockerSmokeTests : IAsyncLifetime
 
     public DockerSmokeTests(DockerDaemonFixture docker) => _docker = docker;
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await BestEffortCleanupAsync().ConfigureAwait(false);
         _factory.Dispose();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Apply_lands_a_running_container_with_gateway_env_spec_hash_label_on_the_shared_network()
     {
         var client = await ArrangeDaemonAsync();
@@ -63,7 +63,7 @@ public sealed class DockerSmokeTests : IAsyncLifetime
         {
             var apply = await provider.ApplyAsync(spec, null, CancellationToken.None);
 
-            Skip.If(
+            Assert.SkipWhen(
                 !apply.Succeeded && apply.Reason == WorkloadApplyReason.ProviderUnreachable,
                 $"docker daemon / public registry unreachable on this runner: {apply.Message}");
 
@@ -132,7 +132,7 @@ public sealed class DockerSmokeTests : IAsyncLifetime
     {
         _docker.EnsureAvailable();
         var client = _factory.CreateClient(null);
-        Skip.IfNot(
+        Assert.SkipUnless(
             await IsReachableAsync(client),
             "the provider's DockerClientFactory client (platform-default socket) is not reachable on this runner.");
         return client;

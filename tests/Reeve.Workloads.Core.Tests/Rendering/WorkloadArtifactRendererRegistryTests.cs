@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using FluentAssertions;
+using AwesomeAssertions;
 using static Reeve.Workloads.Core.Tests.Rendering.ArtifactSpecFactory;
 using Reeve.Workloads.Abstractions.Rendering;
 using Reeve.Workloads.Core.Rendering;

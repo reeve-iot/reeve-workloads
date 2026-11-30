@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using NSubstitute;
 using Reeve.Pipeline;
@@ -213,7 +213,7 @@ public sealed class SidecarStageTests
 
         await rig.Stage.UpAsync(context, CancellationToken.None);
 
-        rig.Provider.ApplyForce.Should().OnlyContain(apply => apply.Force);
+        rig.Provider.ApplyForce.Should().NotBeEmpty().And.OnlyContain(apply => apply.Force);
     }
 
     [Fact]

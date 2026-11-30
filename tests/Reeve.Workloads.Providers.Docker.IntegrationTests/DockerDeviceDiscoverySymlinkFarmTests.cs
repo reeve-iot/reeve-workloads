@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Providers.Docker;
 
 namespace Reeve.Workloads.Providers.Docker.IntegrationTests;
@@ -26,14 +26,14 @@ public sealed class DockerDeviceDiscoverySymlinkFarmTests
 
     public DockerDeviceDiscoverySymlinkFarmTests(DockerDaemonFixture docker) => _docker = docker;
 
-    [SkippableFact]
+    [Fact]
     public async Task EnumerationCommand_lists_symlinks_whose_targets_are_not_mounted()
     {
         _docker.EnsureAvailable();
-        Skip.IfNot(!RuntimeInformation.IsOSPlatform(OSPlatform.Windows), "Symlink-farm bind mount requires a POSIX host daemon.");
+        Assert.SkipUnless(!RuntimeInformation.IsOSPlatform(OSPlatform.Windows), "Symlink-farm bind mount requires a POSIX host daemon.");
         var client = _docker.Client!;
-        Skip.IfNot(await EnsureImageAsync(client, CancellationToken.None), $"'{Image}' unavailable and not pullable on this runner.");
-        Skip.IfNot(await DaemonSharesTestFilesystemAsync(client), SharedFsSkipReason);
+        Assert.SkipUnless(await EnsureImageAsync(client, CancellationToken.None), $"'{Image}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(await DaemonSharesTestFilesystemAsync(client), SharedFsSkipReason);
 
         var farm = Path.Combine(Path.GetTempPath(), "reeve-devdisco-" + Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(farm);
@@ -69,14 +69,14 @@ public sealed class DockerDeviceDiscoverySymlinkFarmTests
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task EnumerationCommand_on_an_empty_directory_prints_nothing()
     {
         _docker.EnsureAvailable();
-        Skip.IfNot(!RuntimeInformation.IsOSPlatform(OSPlatform.Windows), "Bind mount requires a POSIX host daemon.");
+        Assert.SkipUnless(!RuntimeInformation.IsOSPlatform(OSPlatform.Windows), "Bind mount requires a POSIX host daemon.");
         var client = _docker.Client!;
-        Skip.IfNot(await EnsureImageAsync(client, CancellationToken.None), $"'{Image}' unavailable and not pullable on this runner.");
-        Skip.IfNot(await DaemonSharesTestFilesystemAsync(client), SharedFsSkipReason);
+        Assert.SkipUnless(await EnsureImageAsync(client, CancellationToken.None), $"'{Image}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(await DaemonSharesTestFilesystemAsync(client), SharedFsSkipReason);
 
         var farm = Path.Combine(Path.GetTempPath(), "reeve-devdisco-empty-" + Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(farm);

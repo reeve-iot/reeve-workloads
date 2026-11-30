@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
@@ -41,9 +41,9 @@ public sealed class SwitchIdentityRoundTripTests : IAsyncLifetime
 
     public SwitchIdentityRoundTripTests(DockerDaemonFixture docker) => _docker = docker;
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_docker.Client is not { } client)
         {
@@ -75,7 +75,7 @@ public sealed class SwitchIdentityRoundTripTests : IAsyncLifetime
     }
 
 
-    [SkippableFact]
+    [Fact]
     public async Task Managed_to_manual_to_managed_roundtrip_preserves_instance_id_inst8_and_the_named_volume_and_its_data()
     {
         _docker.EnsureAvailable();

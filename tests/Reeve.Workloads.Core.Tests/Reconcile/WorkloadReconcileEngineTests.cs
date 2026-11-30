@@ -1,5 +1,5 @@
 using AuditEntry = Reeve.Workloads.Abstractions.WorkloadAuditEntry;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -1189,7 +1189,7 @@ public sealed class WorkloadReconcileEngineTests
         harness.Provider.IsSuspended(instance.Id).Should().BeFalse("the first suspend attempt threw before marking suspended");
 
         await engine.ReconcileInstanceAsync(instance);
-        harness.ThrowingProvider.SuspendCallCount.Should().BeGreaterOrEqualTo(2, "the failed suspend is retried on the next pass");
+        harness.ThrowingProvider.SuspendCallCount.Should().BeGreaterThanOrEqualTo(2, "the failed suspend is retried on the next pass");
         harness.Provider.IsSuspended(instance.Id).Should().BeTrue("the retry actually scales the runtime down");
     }
 
@@ -1853,8 +1853,8 @@ public sealed class WorkloadReconcileEngineTests
         }
 
         harness.Provider.ApplyCountFor(instance.Id).Should().BeGreaterThan(10, "every pass re-applied");
-        states.Take(4).Should().AllSatisfy(s => s.State.Should().Be(WorkloadInstanceState.Deploying));
-        states.Skip(5).Should().AllSatisfy(s => s.Should().Be((WorkloadInstanceState.Degraded, WorkloadStateReason.Provisioning)),
+        states.Take(4).Should().NotBeEmpty().And.AllSatisfy(s => s.State.Should().Be(WorkloadInstanceState.Deploying));
+        states.Skip(5).Should().NotBeEmpty().And.AllSatisfy(s => s.Should().Be((WorkloadInstanceState.Degraded, WorkloadStateReason.Provisioning)),
             "a re-apply of the held spec neither moves a stalled deploy back to Deploying nor restarts its clock");
         instance.DeployStartedAtUtc.Should().Be(StallT0);
         instance.StateMessage.Should().Contain("unbound immediate PersistentVolumeClaims");

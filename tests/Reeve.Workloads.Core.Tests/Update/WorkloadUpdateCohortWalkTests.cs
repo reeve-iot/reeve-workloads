@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Update;
@@ -32,7 +32,7 @@ public sealed class WorkloadUpdateCohortWalkTests
             .Should().BeLessThan(setup.Harness.Provider.AppliedInOrder.IndexOf("member-2"));
         setup.Harness.Effects.CommitInstalledVersionCount.Should().Be(1);
         setup.Group.InstalledVersion.Should().Be("2.6.0");
-        setup.Members.Should().OnlyContain(member => member.Outcome == WorkloadUpdateOutcome.Completed);
+        setup.Members.Should().NotBeEmpty().And.OnlyContain(member => member.Outcome == WorkloadUpdateOutcome.Completed);
     }
 
     [Fact]

@@ -1,5 +1,5 @@
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Providers.Docker;
 using Xunit;
 

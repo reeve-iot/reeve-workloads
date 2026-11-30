@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 
@@ -21,7 +21,7 @@ public sealed class WorkloadStateReasonColumnTests
 
     public WorkloadStateReasonColumnTests(PostgresFixture postgres) => this.postgres = postgres;
 
-    [SkippableTheory]
+    [Theory]
     [InlineData("RunningVersionBehind", WorkloadStateReason.RunningVersionBehind)]
     [InlineData("HealthLost", WorkloadStateReason.HealthLost)]
     public async Task A_stored_name_reads_back_as_its_member(string stored, WorkloadStateReason expected)
@@ -39,7 +39,7 @@ public sealed class WorkloadStateReasonColumnTests
         (await reader.WorkloadInstances.SingleAsync(row => row.Id == id)).StateReason.Should().Be(expected);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Running_version_behind_is_written_as_its_own_name_and_found_by_a_filter()
     {
         var store = await postgres.CreateStoreAsync();

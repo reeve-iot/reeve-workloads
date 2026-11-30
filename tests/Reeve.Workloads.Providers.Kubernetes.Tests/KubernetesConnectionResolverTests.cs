@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Configuration;
 using Reeve.Workloads.Providers.Kubernetes;
 using SettingsMode = Reeve.Workloads.Providers.Kubernetes.KubernetesConnectionMode;

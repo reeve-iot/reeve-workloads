@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Core;

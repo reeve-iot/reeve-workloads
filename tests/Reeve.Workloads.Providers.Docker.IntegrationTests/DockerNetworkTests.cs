@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Reeve.Workloads.Abstractions;
@@ -22,7 +22,6 @@ using Reeve.Workloads.Domain;
 using Reeve.Workloads.Domain.Network;
 using Reeve.Workloads.Providers.Docker;
 using Reeve.Workloads.Providers.Kubernetes;
-using Xunit.Abstractions;
 
 using Reeve.Workloads.Abstractions.Providers;
 
@@ -48,9 +47,9 @@ public sealed class DockerNetworkTests : IAsyncLifetime
         _output = output;
     }
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_docker.Client is not { } client)
         {
@@ -75,7 +74,7 @@ public sealed class DockerNetworkTests : IAsyncLifetime
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task EnsureSharedNetwork_creates_the_bridge_when_absent_with_the_managed_by_label()
     {
         _docker.EnsureAvailable();
@@ -102,7 +101,7 @@ public sealed class DockerNetworkTests : IAsyncLifetime
             "the shared network carries the reeve managed-by ownership marker");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task EnsureSharedNetwork_is_idempotent_and_never_removes_the_network()
     {
         _docker.EnsureAvailable();
@@ -127,7 +126,7 @@ public sealed class DockerNetworkTests : IAsyncLifetime
             .Which.ID.Should().Be(originalId, "the SAME network survives — it is never removed and recreated");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task EnsureSharedNetwork_defaults_to_the_operator_supplied_name_verbatim()
     {
         _docker.EnsureAvailable();
@@ -316,7 +315,7 @@ public sealed class DockerNetworkTests : IAsyncLifetime
             .Should().BeNull("a complete configuration must RUN, or the live legs are unreachable by construction");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Live_enumeration_lists_every_named_network_including_the_shared_bridge_reeve_labelled_and_self_attached_ones()
     {
         var macvlan = _docker.EnsureMacvlanParent();
@@ -365,7 +364,7 @@ public sealed class DockerNetworkTests : IAsyncLifetime
         names.Should().Contain(["host", "none"]);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Live_operatorNetwork_workload_has_both_endpoints_a_bridge_default_route_a_reachable_gateway_a_published_hostPort_and_survives_teardown()
     {
         var macvlan = _docker.EnsureMacvlanParent();

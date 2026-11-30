@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Workloads.Abstractions;
@@ -55,7 +55,7 @@ public sealed class OffMarketplaceAcceptanceTests
 
         var instances = await host.InstancesOfAsync(groupInstanceId);
         instances.Select(i => i.WorkloadId).Should().BeEquivalentTo(["db", "api"]);
-        instances.Should().AllSatisfy(i => host.Provider.ApplyCountFor(i.Id).Should().BePositive(
+        instances.Should().NotBeEmpty().And.AllSatisfy(i => host.Provider.ApplyCountFor(i.Id).Should().BePositive(
             "nothing but the host's own call stood between the install and the apply"));
         (await host.InstalledVersionOfAsync(GroupId)).Should().Be("1.0.0");
     }
@@ -134,7 +134,7 @@ public sealed class OffMarketplaceAcceptanceTests
         started.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.Started, started.RefusalMessage);
         var outcomes = await host.DriveCohortAsync(ids, maxPasses: 30);
 
-        outcomes.Should().OnlyContain(outcome => outcome == WorkloadUpdateOutcome.Completed);
+        outcomes.Should().NotBeEmpty().And.OnlyContain(outcome => outcome == WorkloadUpdateOutcome.Completed);
         (await host.InstalledVersionOfAsync(GroupId)).Should().Be("1.1.0");
     }
 
@@ -171,7 +171,7 @@ public sealed class OffMarketplaceAcceptanceTests
             }
         });
 
-        outcomes.Should().OnlyContain(outcome => outcome == WorkloadUpdateOutcome.RolledBack,
+        outcomes.Should().NotBeEmpty().And.OnlyContain(outcome => outcome == WorkloadUpdateOutcome.RolledBack,
             "the failed gate rolls its member back and the veto rolls the other back; none completes");
         (await host.InstalledVersionOfAsync(GroupId)).Should().Be("1.0.0");
         foreach (var id in ids)
@@ -318,7 +318,7 @@ public sealed class OffMarketplaceAcceptanceTests
         await host.RunLeaderPassAsync();
         await host.RunLeaderPassAsync();
 
-        (await host.InstancesOfAsync(groupInstanceId)).Should().AllSatisfy(i =>
+        (await host.InstancesOfAsync(groupInstanceId)).Should().NotBeEmpty().And.AllSatisfy(i =>
         {
             i.State.Should().Be(WorkloadInstanceState.Suspended);
             i.StateReason.Should().Be(WorkloadStateReason.SuspendedByHost, "the reconciler leaves the host's hold as it is");

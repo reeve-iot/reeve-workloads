@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Pipeline;
 using Reeve.Workloads.Abstractions.Update;
 using Reeve.Workloads.Core.Update;

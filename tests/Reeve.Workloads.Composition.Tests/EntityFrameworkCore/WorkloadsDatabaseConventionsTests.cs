@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -29,9 +29,9 @@ public sealed class WorkloadsDatabaseConventionsTests
     {
         var model = PostgresModel();
 
-        DocumentStoreTypes(model).Should().OnlyContain(column => column.StoreType == "jsonb")
+        DocumentStoreTypes(model).Should().NotBeEmpty().And.OnlyContain(column => column.StoreType == "jsonb")
             .And.HaveCount(WorkloadsModelContract.JsonDocumentColumns.Count);
-        ListStoreTypes(model).Should().OnlyContain(column => column.StoreType == "text[]")
+        ListStoreTypes(model).Should().NotBeEmpty().And.OnlyContain(column => column.StoreType == "text[]")
             .And.Contain(column => column.Column == "last_scan_failed_nodes")
             .And.Contain(column => column.Column == "adopted_resource_workload_ids");
     }

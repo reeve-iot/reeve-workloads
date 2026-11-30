@@ -1,6 +1,6 @@
 using System;
 using System.Linq;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Providers.Docker;
 using Xunit;
 

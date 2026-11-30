@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Pipeline;
 using Reeve.Workloads.Abstractions;
@@ -51,7 +51,7 @@ public sealed class WorkloadUpdateOrchestratorEndingTests
         result.IsTerminal.Should().BeTrue();
         intent.Outcome.Should().Be(WorkloadUpdateOutcome.RollbackFailed);
         intent.Error.Should().Contain("'stage.host.newer'").And.Contain("nothing was undone").And.Contain("redeploy");
-        intent.Steps.Should().OnlyContain(step => step.State == WorkloadUpdateStepState.Failed);
+        intent.Steps.Should().NotBeEmpty().And.OnlyContain(step => step.State == WorkloadUpdateStepState.Failed);
         var journal = intent.ReadStageJournal().Value!;
         journal.State.Should().Be(PipelineState.Failed);
         journal.Direction.Should().Be(PipelineDirection.Forward, "an ending is not an unwind");

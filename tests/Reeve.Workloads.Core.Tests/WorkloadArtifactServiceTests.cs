@@ -6,7 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -570,9 +570,9 @@ public sealed class WorkloadArtifactServiceTests
         result.SecretsRevealed.Should().BeTrue();
         Revealed(rendererRegistry.OptionsByWorkload["gateway"]).Should().Be($"token-{InstanceId:N}");
         Revealed(rendererRegistry.OptionsByWorkload["bridge"]).Should().Be($"token-{bridgeId:N}");
-        rendererRegistry.OptionsByWorkload.Values.Should().AllSatisfy(o => o.ExternalSecretMode.Should().BeFalse());
+        rendererRegistry.OptionsByWorkload.Values.Should().NotBeEmpty().And.AllSatisfy(o => o.ExternalSecretMode.Should().BeFalse());
         credentialPort.Asks.Select(a => a.InstanceId).Should().BeEquivalentTo([InstanceId, bridgeId]);
-        credentialPort.Asks.Select(a => a.Existing).Should().AllSatisfy(m => m.Should().BeNull(
+        credentialPort.Asks.Select(a => a.Existing).Should().NotBeEmpty().And.AllSatisfy(m => m.Should().BeNull(
             "resolving a sibling's token must mint beside its live credential, never rotate it"));
     }
 
@@ -586,9 +586,9 @@ public sealed class WorkloadArtifactServiceTests
 
         await Build().RenderAsync(InstanceId, WorkloadArtifactFormatId.Parse("compose"), revealSecrets: true, actorUserId: null);
 
-        auditSink.Entries.Should().AllSatisfy(e => e.Action.Should().Be("workloads.artifact.revealed"));
+        auditSink.Entries.Should().NotBeEmpty().And.AllSatisfy(e => e.Action.Should().Be("workloads.artifact.revealed"));
         auditSink.Entries.Select(e => e.EntityId).Should().BeEquivalentTo([InstanceId, bridgeId]);
-        auditSink.Entries.Should().AllSatisfy(e => System.Text.Json.JsonSerializer.Serialize(e.Metadata)
+        auditSink.Entries.Should().NotBeEmpty().And.AllSatisfy(e => System.Text.Json.JsonSerializer.Serialize(e.Metadata)
             .Should().Contain($"\"instanceId\":\"{e.EntityId}\""));
     }
 
@@ -1018,7 +1018,7 @@ public sealed class WorkloadArtifactServiceTests
             () => _ = new WorkloadArtifactService(repository, inputsProvider, host, rendererRegistry, credentialPort, providerRegistry, namerRegistry, auditSink, parameterSecrets, parameterReferences, intents, manifests, null!, log),
         };
 
-        attempts.Should().AllSatisfy(attempt => attempt.Should().Throw<ArgumentNullException>());
+        attempts.Should().NotBeEmpty().And.AllSatisfy(attempt => attempt.Should().Throw<ArgumentNullException>());
     }
 
     private static string? Revealed(WorkloadArtifactRenderOptions options)

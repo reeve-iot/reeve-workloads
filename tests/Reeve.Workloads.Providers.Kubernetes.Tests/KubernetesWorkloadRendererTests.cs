@@ -1,7 +1,7 @@
 using Reeve.Workloads.Abstractions.Providers;
 using System.Collections.Generic;
 using System.Linq;
-using FluentAssertions;
+using AwesomeAssertions;
 using k8s.Models;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -316,8 +316,8 @@ public sealed class KubernetesWorkloadRendererTests
 
         var names = r.Jobs.Select(j => j.Metadata.Name).ToList();
         names.Should().OnlyHaveUniqueItems();
-        names.Should().OnlyContain(n => n.Length <= WorkloadResourceNaming.Dns1123MaxLength);
-        names.Should().OnlyContain(n => n.Contains("run-42"));
+        names.Should().NotBeEmpty().And.OnlyContain(n => n.Length <= WorkloadResourceNaming.Dns1123MaxLength);
+        names.Should().NotBeEmpty().And.OnlyContain(n => n.Contains("run-42"));
 
         var run1 = Renderer.Render(Spec(kind: WorkloadKind.ScanPerNode), Ctx, new[] { "node-a" }, "run-1").Jobs.Single().Metadata.Name;
         var run2 = Renderer.Render(Spec(kind: WorkloadKind.ScanPerNode), Ctx, new[] { "node-a" }, "run-2").Jobs.Single().Metadata.Name;
@@ -346,7 +346,7 @@ public sealed class KubernetesWorkloadRendererTests
             .Be(WorkloadResourceNaming.TruncateForDns(WorkloadResourceNaming.Sanitize(longNode)));
         labels[WorkloadResourceLabels.ScanNodeLabelKey].Should().MatchRegex("^[a-z0-9-]+$").And.NotEndWith("-");
         labels.Should().ContainKey(WorkloadResourceLabels.ScanRunLabelKey);
-        labels.Values.Should().OnlyContain(v => v.Length <= WorkloadResourceNaming.Dns1123MaxLength);
+        labels.Values.Should().NotBeEmpty().And.OnlyContain(v => v.Length <= WorkloadResourceNaming.Dns1123MaxLength);
 
         job.Spec.Template.Metadata.Labels.Should().BeEquivalentTo(labels);
 
