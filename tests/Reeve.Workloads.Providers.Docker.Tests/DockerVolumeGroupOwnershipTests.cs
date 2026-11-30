@@ -84,7 +84,7 @@ public sealed class DockerVolumeGroupOwnershipTests
     }
 
     [Fact]
-    public async Task The_group_is_applied_by_a_confined_helper_from_the_workload_image_over_exactly_its_writable_volumes()
+    public async Task The_group_is_applied_by_a_confined_helper_from_a_pinned_trusted_image_over_exactly_its_writable_volumes()
     {
         var daemon = new FakeDaemon();
         var spec = Spec(1000, Volume("data", "/data"), Volume("ota", "/ota-images"));
@@ -94,7 +94,10 @@ public sealed class DockerVolumeGroupOwnershipTests
         result.Succeeded.Should().BeTrue();
         var helper = daemon.Created.Should().ContainSingle().Which;
 
-        helper.Image.Should().Be(WorkloadImage);
+        helper.Image.Should().Be(DockerVolumeGroupOwnership.TrustedHelperImage,
+            "the helper runs as root with CHOWN/FOWNER/DAC_OVERRIDE, so it never runs the publisher's image");
+        helper.Image.Should().NotBe(WorkloadImage);
+        helper.Image.Should().MatchRegex("@sha256:[0-9a-f]{64}$", "the trusted helper is pinned by digest");
         helper.User.Should().Be("0");
 
         helper.Entrypoint.TakeLast(3).Should().Equal("1000", "/data", "/ota-images");
@@ -115,6 +118,24 @@ public sealed class DockerVolumeGroupOwnershipTests
 
         await daemon.Client.Containers.Received(1).StartContainerAsync("helper-1", Arg.Any<ContainerStartParameters>(), Arg.Any<CancellationToken>());
         await daemon.RemovedHelper();
+    }
+
+    [Fact]
+    public async Task A_missing_trusted_helper_image_is_pulled_by_digest_before_the_helper_runs()
+    {
+        var daemon = new FakeDaemon();
+        daemon.Client.Images.InspectImageAsync(DockerVolumeGroupOwnership.TrustedHelperImage, Arg.Any<CancellationToken>())
+            .Returns<Task<ImageInspectResponse>>(_ => throw new DockerApiException(HttpStatusCode.NotFound, "no such image"));
+
+        var result = await new DockerVolumeGroupOwnership().EnsureAsync(daemon.Client, Spec(1000, Volume("data", "/data")), CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+        await daemon.Client.Images.Received(1).CreateImageAsync(
+            Arg.Is<ImagesCreateParameters>(p => p.FromImage == DockerVolumeGroupOwnership.TrustedHelperImage),
+            Arg.Any<AuthConfig?>(),
+            Arg.Any<IProgress<JSONMessage>>(),
+            Arg.Any<CancellationToken>());
+        daemon.Created.Should().ContainSingle().Which.Image.Should().Be(DockerVolumeGroupOwnership.TrustedHelperImage);
     }
 
     [Fact]

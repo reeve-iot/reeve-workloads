@@ -32,14 +32,25 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
 
     public const string HelperInstanceLabelKey = "dev.reeve-iot.volume-ownership.instance";
 
+    /// <summary>The helper runs as root with CHOWN, FOWNER and DAC_OVERRIDE, so it runs a fixed image pinned by
+    /// digest (busybox 1.37.0), never the publisher's workload image, whose <c>/bin/sh</c> could be anything.</summary>
+    public const string TrustedHelperImage =
+        "docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec";
+
     private readonly TimeSpan _runTimeout;
+
+    private readonly string _helperImage;
 
     public DockerVolumeGroupOwnership()
         : this(DefaultRunTimeout)
     {
     }
 
-    internal DockerVolumeGroupOwnership(TimeSpan runTimeout) => _runTimeout = runTimeout;
+    internal DockerVolumeGroupOwnership(TimeSpan runTimeout, string helperImage = TrustedHelperImage)
+    {
+        _runTimeout = runTimeout;
+        _helperImage = helperImage;
+    }
 
     private const long LogByteCap = 16 * 1024;
 
@@ -83,9 +94,10 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         try
         {
             await RemoveLeftoverHelpersAsync(client, spec.InstanceId, cancellationToken).ConfigureAwait(false);
+            await EnsureHelperImageAsync(client, _helperImage, cancellationToken).ConfigureAwait(false);
 
             var created = await client.Containers
-                .CreateContainerAsync(BuildHelper(spec.Image, spec.InstanceId, fsGroup, writable), cancellationToken)
+                .CreateContainerAsync(BuildHelper(_helperImage, spec.InstanceId, fsGroup, writable), cancellationToken)
                 .ConfigureAwait(false);
             containerId = created?.ID;
             if (string.IsNullOrEmpty(containerId))
@@ -131,7 +143,7 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
                 DockerFailureKind.Rejected,
                 $"giving the volumes of workload '{spec.WorkloadId}' to group {fsGroup.ToString(CultureInfo.InvariantCulture)} failed "
                 + $"(exit {exit.StatusCode.ToString(CultureInfo.InvariantCulture)}{(string.IsNullOrEmpty(exit.Error?.Message) ? string.Empty : ", " + Summarize(exit.Error.Message))}). "
-                + "The image must provide sh, find, chgrp and chmod."
+                + $"The helper image '{_helperImage}' must provide sh, find, chgrp and chmod."
                 + (string.IsNullOrWhiteSpace(detail) ? string.Empty : " " + detail));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -193,6 +205,25 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
                 AutoRemove = false,
             },
         };
+    }
+
+    private static async Task EnsureHelperImageAsync(IDockerClient client, string image, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await client.Images.InspectImageAsync(image, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+        catch (DockerApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+        }
+
+        var parsed = DockerRegistryAuth.ParseReference(image);
+        await client.Images.CreateImageAsync(
+            new ImagesCreateParameters { FromImage = parsed.FromImage, Tag = parsed.Tag },
+            authConfig: null,
+            new Progress<JSONMessage>(),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task RemoveLeftoverHelpersAsync(IDockerClient client, Guid instanceId, CancellationToken cancellationToken)

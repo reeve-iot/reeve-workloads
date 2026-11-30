@@ -129,6 +129,7 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
             Binds = privilegeHostConfig.Binds,
             Devices = privilegeHostConfig.Devices,
             GroupAdd = privilegeHostConfig.GroupAdd,
+            SecurityOpt = privilegeHostConfig.SecurityOpt ?? new List<string> { DockerPrivilegeRenderer.NoNewPrivileges },
 
             Memory = resourceHostConfig.Memory,
             MemoryReservation = resourceHostConfig.MemoryReservation,
@@ -158,6 +159,40 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
         }
 
         return parameters;
+    }
+
+    /// <summary>A container without an explicit user has no consent to run as root: the image's own user is kept
+    /// only when it is a numeric non-root UID, an image that runs as root falls back to
+    /// <see cref="DockerPrivilegeRenderer.NonRootFallbackUser"/>, and a named user is refused because nothing
+    /// short of reading the image's passwd file tells whether it maps to UID 0.</summary>
+    internal static async Task<(bool Succeeded, string? User, DockerFailureKind FailureKind, string? Message)> ResolveNonRootUserAsync(
+        IDockerClient client, string? image, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(image))
+        {
+            return (true, DockerPrivilegeRenderer.NonRootFallbackUser, default, null);
+        }
+
+        ImageInspectResponse inspected;
+        try
+        {
+            inspected = await client.Images.InspectImageAsync(image, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return (false, null, Classify(ex), $"the image user of '{image}' could not be read to enforce non-root: {ex.Message}");
+        }
+
+        var decision = DockerImageUserPolicy.Decide(inspected?.Config?.User);
+        return decision.User is { } user
+            ? (true, user, default, null)
+            : (false, null, DockerFailureKind.Rejected,
+                $"image '{image}' runs as the named user '{inspected?.Config?.User}', which cannot be verified as non-root; "
+                + "the image must declare a numeric non-root USER, or the workload must declare privileges.runAsRoot.");
     }
 
     public async Task<DockerContainerRef?> FindContainerAsync(
@@ -273,6 +308,17 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(attachments);
+
+        if (string.IsNullOrEmpty(parameters.User))
+        {
+            var user = await ResolveNonRootUserAsync(client, parameters.Image, cancellationToken).ConfigureAwait(false);
+            if (!user.Succeeded)
+            {
+                return DockerContainerMutationResult.Fail(user.FailureKind, user.Message);
+            }
+
+            parameters.User = user.User;
+        }
 
         CreateContainerResponse created;
         try
