@@ -4,7 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Providers;

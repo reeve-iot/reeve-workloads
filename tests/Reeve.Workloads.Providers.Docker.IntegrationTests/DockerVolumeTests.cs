@@ -1,7 +1,7 @@
 using System.Net;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
@@ -25,9 +25,9 @@ public sealed class DockerVolumeTests : IAsyncLifetime
 
     public DockerVolumeTests(DockerDaemonFixture docker) => _docker = docker;
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_docker.Client is not { } client)
         {
@@ -46,7 +46,7 @@ public sealed class DockerVolumeTests : IAsyncLifetime
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Ensure_precreates_named_volume_with_instance_label_and_is_idempotent()
     {
         _docker.EnsureAvailable();
@@ -72,7 +72,7 @@ public sealed class DockerVolumeTests : IAsyncLifetime
         reinspected.CreatedAt.Should().Be(created.CreatedAt);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Ensure_adopts_existing_claim_without_recreating()
     {
         _docker.EnsureAvailable();
@@ -97,7 +97,7 @@ public sealed class DockerVolumeTests : IAsyncLifetime
                 "adoption keys on the deterministic name and must not relabel (recreate) the retained volume");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Ensure_fails_closed_when_existing_claim_volume_absent()
     {
         _docker.EnsureAvailable();
@@ -119,7 +119,7 @@ public sealed class DockerVolumeTests : IAsyncLifetime
             .Should().BeFalse("must-exist-else-fail must NEVER create a fresh empty volume");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Remove_deletes_this_instances_labelled_volumes()
     {
         _docker.EnsureAvailable();
@@ -140,7 +140,7 @@ public sealed class DockerVolumeTests : IAsyncLifetime
             .Should().BeFalse("teardown removes this instance's labelled named volume");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Remove_never_touches_another_instances_labelled_volume()
     {
         _docker.EnsureAvailable();
@@ -187,12 +187,12 @@ public sealed class DockerVolumeTests : IAsyncLifetime
     private const string BusyboxImage = "busybox:latest";
     private const int VolumeGroup = 4242;
 
-    [SkippableFact]
+    [Fact]
     public async Task A_root_populated_volume_that_predates_the_volume_group_becomes_writable_to_a_non_root_user()
     {
         _docker.EnsureAvailable();
         var client = _docker.Client!;
-        Skip.IfNot(await EnsureBusyboxAsync(client), $"'{BusyboxImage}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(await EnsureBusyboxAsync(client), $"'{BusyboxImage}' unavailable and not pullable on this runner.");
 
         var (plain, volumeName) = SingleVolumeSpec(Guid.NewGuid(), "data", existingClaim: false);
         plain = plain with { Image = BusyboxImage };
@@ -213,12 +213,12 @@ public sealed class DockerVolumeTests : IAsyncLifetime
             .Should().Be(0, "the new group owns the volume root and everything in it");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_new_volume_is_writable_to_a_non_root_user_from_its_first_start()
     {
         _docker.EnsureAvailable();
         var client = _docker.Client!;
-        Skip.IfNot(await EnsureBusyboxAsync(client), $"'{BusyboxImage}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(await EnsureBusyboxAsync(client), $"'{BusyboxImage}' unavailable and not pullable on this runner.");
 
         var (plain, volumeName) = SingleVolumeSpec(Guid.NewGuid(), "data", existingClaim: false);
         var spec = plain with { Image = BusyboxImage, Privileges = new ResolvedPrivileges { FsGroup = VolumeGroup } };
@@ -230,12 +230,12 @@ public sealed class DockerVolumeTests : IAsyncLifetime
         (await RunOnceAsync(client, $"1234:{VolumeGroup}", volumeName, "touch /data/new && mkdir /data/d && touch /data/d/e")).Should().Be(0);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_helper_that_cannot_run_fails_the_volume_step_instead_of_starting_an_unwritable_workload()
     {
         _docker.EnsureAvailable();
         var client = _docker.Client!;
-        Skip.IfNot(await EnsureBusyboxAsync(client), $"'{BusyboxImage}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(await EnsureBusyboxAsync(client), $"'{BusyboxImage}' unavailable and not pullable on this runner.");
 
         var (plain, volumeName) = SingleVolumeSpec(Guid.NewGuid(), "data", existingClaim: false);
         _volumesToCleanup.Add(volumeName);

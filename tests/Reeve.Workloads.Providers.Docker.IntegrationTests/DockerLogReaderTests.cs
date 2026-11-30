@@ -7,7 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Providers.Docker;
@@ -27,12 +27,12 @@ public sealed class DockerLogReaderTests
 
     public DockerLogReaderTests(DockerDaemonFixture docker) => _docker = docker;
 
-    [SkippableFact]
+    [Fact]
     public async Task ReadAsync_current_container_returns_clean_demuxed_stdout_and_is_tail_limited()
     {
         _docker.EnsureAvailable();
         var client = _docker.Client!;
-        Skip.IfNot(await EnsureImageAsync(client, CancellationToken.None), $"'{Image}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(await EnsureImageAsync(client, CancellationToken.None), $"'{Image}' unavailable and not pullable on this runner.");
 
         var reader = new DockerLogReader();
         var reference = NewReference(out var instanceId);
@@ -78,12 +78,12 @@ public sealed class DockerLogReaderTests
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task ReadAsync_with_previous_prepends_previous_tail_behind_restart_marker_current_last()
     {
         _docker.EnsureAvailable();
         var client = _docker.Client!;
-        Skip.IfNot(await EnsureImageAsync(client, CancellationToken.None), $"'{Image}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(await EnsureImageAsync(client, CancellationToken.None), $"'{Image}' unavailable and not pullable on this runner.");
 
         var reader = new DockerLogReader();
         var reference = NewReference(out var instanceId);
@@ -132,7 +132,7 @@ public sealed class DockerLogReaderTests
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task ReadAsync_unknown_instance_returns_empty_and_never_throws()
     {
         _docker.EnsureAvailable();

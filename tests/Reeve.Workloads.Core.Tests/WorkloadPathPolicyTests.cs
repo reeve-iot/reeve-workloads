@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Manifest;
 
 namespace Reeve.Workloads.Core.Tests;

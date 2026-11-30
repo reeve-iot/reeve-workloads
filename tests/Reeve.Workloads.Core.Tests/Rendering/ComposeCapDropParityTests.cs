@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using static Reeve.Workloads.Core.Tests.Rendering.ArtifactSpecFactory;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Rendering;

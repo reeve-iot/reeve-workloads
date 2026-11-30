@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Pipeline;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.Entities;

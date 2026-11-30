@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json;
-using FluentAssertions;
-using FluentAssertions.Execution;
+using AwesomeAssertions;
+using AwesomeAssertions.Execution;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Workloads.Abstractions;

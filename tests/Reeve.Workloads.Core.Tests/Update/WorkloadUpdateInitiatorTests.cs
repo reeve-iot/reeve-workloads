@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.DataProtection;
 using Reeve.Workloads.Core.Update.Stages;
 using Reeve.Pipeline;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using static Reeve.Workloads.Core.Tests.Update.WorkloadUpdatePlanBuilder;
 using Reeve.Workloads.Abstractions;

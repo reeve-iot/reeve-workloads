@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using static Reeve.Workloads.Core.Tests.Update.WorkloadUpdatePlanBuilder;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Update;

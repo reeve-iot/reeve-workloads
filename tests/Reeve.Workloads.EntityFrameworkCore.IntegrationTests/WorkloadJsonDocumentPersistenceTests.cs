@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -17,7 +17,7 @@ public sealed class WorkloadJsonDocumentPersistenceTests
 
     public WorkloadJsonDocumentPersistenceTests(PostgresFixture postgres) => this.postgres = postgres;
 
-    [SkippableFact]
+    [Fact]
     public async Task An_instance_reads_back_every_document_it_wrote()
     {
         var store = await postgres.CreateStoreAsync();
@@ -51,7 +51,7 @@ public sealed class WorkloadJsonDocumentPersistenceTests
         loaded.RetainedVolumesSnapshotDocument.Should().BeEquivalentTo(instance.RetainedVolumesSnapshotDocument);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task An_instance_with_nothing_recorded_reads_back_no_documents()
     {
         var store = await postgres.CreateStoreAsync();
@@ -71,7 +71,7 @@ public sealed class WorkloadJsonDocumentPersistenceTests
         loaded.RetainedVolumesSnapshotDocument.Should().BeNull();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Clearing_a_document_is_written_as_a_null()
     {
         var store = await postgres.CreateStoreAsync();

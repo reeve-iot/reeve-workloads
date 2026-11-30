@@ -4,7 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Providers.Docker;
 
@@ -315,7 +315,7 @@ public sealed class DockerImagePullTests
 
     public DockerImagePullTests(DockerDaemonFixture docker) => _docker = docker;
 
-    [SkippableFact]
+    [Fact]
     public async Task PullAsync_public_image_without_credentials_succeeds_and_image_is_present()
     {
         _docker.EnsureAvailable();
@@ -326,7 +326,7 @@ public sealed class DockerImagePullTests
 
         if (!result.Succeeded)
         {
-            Skip.If(
+            Assert.SkipWhen(
                 result.FailureKind == DockerFailureKind.Unreachable,
                 $"Registry not reachable from this runner: {result.Message}");
         }
@@ -345,7 +345,7 @@ public sealed class DockerImagePullTests
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task PullAsync_relays_live_layer_progress_to_the_reporter()
     {
         _docker.EnsureAvailable();
@@ -361,7 +361,7 @@ public sealed class DockerImagePullTests
 
         if (!result.Succeeded)
         {
-            Skip.If(
+            Assert.SkipWhen(
                 result.FailureKind == DockerFailureKind.Unreachable,
                 $"Registry not reachable from this runner: {result.Message}");
         }
@@ -382,7 +382,7 @@ public sealed class DockerImagePullTests
         public void Report(DockerPullProgress value) => sink.Add(value);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task PullAsync_nonexistent_reference_is_rejected_with_a_named_credential_free_message()
     {
         _docker.EnsureAvailable();
@@ -395,7 +395,7 @@ public sealed class DockerImagePullTests
 
         result.Succeeded.Should().BeFalse("a nonexistent image cannot be pulled");
 
-        Skip.If(
+        Assert.SkipWhen(
             result.FailureKind == DockerFailureKind.Unreachable,
             $"Registry not reachable from this runner: {result.Message}");
 

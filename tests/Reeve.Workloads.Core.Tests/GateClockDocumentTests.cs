@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Core.HealthGate;
 using Reeve.Workloads.Core.Update;

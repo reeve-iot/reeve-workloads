@@ -1,6 +1,6 @@
 using Reeve.Workloads.Abstractions;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Pipeline;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Domain.Entities.Documents;

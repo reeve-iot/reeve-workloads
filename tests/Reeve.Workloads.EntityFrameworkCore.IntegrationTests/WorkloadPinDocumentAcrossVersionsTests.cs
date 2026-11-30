@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -28,7 +28,7 @@ public sealed class WorkloadPinDocumentAcrossVersionsTests
             .SqlQuery<bool>($"SELECT jsonb_exists(attachment_pin_document, 'ConfigDigest') AS \"Value\" FROM workloads.workload_instances WHERE id = {id}")
             .SingleAsync();
 
-    [SkippableFact]
+    [Fact]
     public async Task A_pin_document_18_0_0_wrote_with_a_ConfigDigest_key_reads_back_and_is_rewritten_without_it()
     {
         var store = await postgres.CreateStoreAsync();

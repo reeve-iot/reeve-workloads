@@ -1,6 +1,6 @@
 using System;
 using System.Linq;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Providers.Kubernetes;
 using Xunit;

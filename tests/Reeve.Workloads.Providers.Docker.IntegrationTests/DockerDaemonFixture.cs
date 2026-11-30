@@ -56,7 +56,7 @@ public sealed class DockerDaemonFixture : IAsyncLifetime
         var ipRange = ReadEnvironment(MacvlanIpRangeEnvironmentVariable);
 
         var gap = DescribeMacvlanConfigurationGap(nic, parentInterface, subnet, ipRange);
-        Skip.If(gap is not null, gap ?? string.Empty);
+        Assert.SkipWhen(gap is not null, gap ?? string.Empty);
 
         return new MacvlanFixtureConfiguration(
             parentInterface!,
@@ -260,7 +260,7 @@ public sealed class DockerDaemonFixture : IAsyncLifetime
             .ToList();
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         IDockerClient? client = null;
         try
@@ -286,7 +286,7 @@ public sealed class DockerDaemonFixture : IAsyncLifetime
         }
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (Client is { } client)
         {
@@ -297,7 +297,7 @@ public sealed class DockerDaemonFixture : IAsyncLifetime
         }
     }
 
-    public void EnsureAvailable() => Skip.IfNot(IsDockerAvailable, SkipReason);
+    public void EnsureAvailable() => Assert.SkipUnless(IsDockerAvailable, SkipReason);
 
     public async Task<string> CreateLabeledNetworkAsync(string? nameHint = null, CancellationToken cancellationToken = default)
     {

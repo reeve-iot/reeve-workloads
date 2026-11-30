@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -35,12 +35,12 @@ public sealed class DockerRollbackEvidenceTests
     public DockerRollbackEvidenceTests(DockerDaemonFixture docker) => _docker = docker;
 
 
-    [SkippableFact]
+    [Fact]
     public async Task RollbackAsync_captures_failed_candidate_evidence_before_removing_it()
     {
         _docker.EnsureAvailable();
         var client = _docker.Client!;
-        Skip.IfNot(await EnsureImageAsync(client), $"'{Image}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(await EnsureImageAsync(client), $"'{Image}' unavailable and not pullable on this runner.");
 
         var instanceId = Guid.NewGuid();
         var spec = BuildSpec(instanceId, "hash-candidate");
@@ -72,12 +72,12 @@ public sealed class DockerRollbackEvidenceTests
     }
 
 
-    [SkippableFact]
+    [Fact]
     public async Task RollbackAsync_restores_a_stopped_previous_container_to_running()
     {
         _docker.EnsureAvailable();
         var client = _docker.Client!;
-        Skip.IfNot(await EnsureImageAsync(client), $"'{Image}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(await EnsureImageAsync(client), $"'{Image}' unavailable and not pullable on this runner.");
 
         var instanceId = Guid.NewGuid();
         var spec = BuildSpec(instanceId, "hash-candidate");
@@ -112,12 +112,12 @@ public sealed class DockerRollbackEvidenceTests
     }
 
 
-    [SkippableFact]
+    [Fact]
     public async Task RollbackAsync_retains_the_shared_network_and_the_previous_named_volume()
     {
         _docker.EnsureAvailable();
         var client = _docker.Client!;
-        Skip.IfNot(await EnsureImageAsync(client), $"'{Image}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(await EnsureImageAsync(client), $"'{Image}' unavailable and not pullable on this runner.");
 
         var instanceId = Guid.NewGuid();
         var spec = BuildSpec(instanceId, "hash-candidate");
@@ -164,7 +164,7 @@ public sealed class DockerRollbackEvidenceTests
     }
 
 
-    [SkippableFact]
+    [Fact]
     public async Task RollbackAsync_tolerates_an_unreachable_daemon_without_throwing()
     {
         var instanceId = Guid.NewGuid();

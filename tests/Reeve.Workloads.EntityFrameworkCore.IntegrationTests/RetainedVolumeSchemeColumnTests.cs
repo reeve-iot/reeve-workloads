@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -21,7 +21,7 @@ public sealed class RetainedVolumeSchemeColumnTests
 
     public RetainedVolumeSchemeColumnTests(PostgresFixture postgres) => this.postgres = postgres;
 
-    [SkippableTheory]
+    [Theory]
     [InlineData("docker", "Docker")]
     [InlineData("kubernetes", "Kubernetes")]
     [InlineData("acme.nomad", "acme.nomad")]
@@ -52,7 +52,7 @@ public sealed class RetainedVolumeSchemeColumnTests
             .Should().Be(RetainedVolumeSchemeId.Parse(scheme));
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task The_column_default_is_still_the_6_x_spelling_so_the_hosts_model_snapshot_does_not_move()
     {
         var store = await postgres.CreateStoreAsync();

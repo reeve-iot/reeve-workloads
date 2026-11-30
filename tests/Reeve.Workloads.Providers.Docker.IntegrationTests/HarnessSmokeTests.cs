@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using FluentAssertions;
+using AwesomeAssertions;
 
 namespace Reeve.Workloads.Providers.Docker.IntegrationTests;
 
@@ -11,7 +11,7 @@ public sealed class HarnessSmokeTests
 
     public HarnessSmokeTests(DockerDaemonFixture docker) => _docker = docker;
 
-    [SkippableFact]
+    [Fact]
     [Trait("lane", "smoke")]
     public void Daemon_reports_a_plausible_version()
     {
@@ -24,7 +24,7 @@ public sealed class HarnessSmokeTests
         _docker.ApiVersion.Should().MatchRegex(@"^\d+\.\d+", "the daemon should report a numeric API version");
     }
 
-    [SkippableFact]
+    [Fact]
     [Trait("lane", "smoke")]
     public async Task Labeled_network_and_volume_roundtrip_and_clean_up()
     {

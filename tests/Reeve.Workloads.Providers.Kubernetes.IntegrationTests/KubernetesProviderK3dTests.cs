@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
+using AwesomeAssertions;
 using k8s;
 using k8s.Autorest;
 using Microsoft.Extensions.Configuration;
@@ -19,7 +19,6 @@ using Reeve.Workloads.Domain;
 using Reeve.Workloads.Providers.Kubernetes;
 using Reeve.Workloads.Tests.Shared;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Reeve.Workloads.Providers.Kubernetes.IntegrationTests;
 
@@ -41,11 +40,11 @@ public sealed class KubernetesProviderK3dTests
 
     private static string? KubeconfigPath => Environment.GetEnvironmentVariable("REEVE_E2E_KUBECONFIG");
 
-    [SkippableFact]
+    [Fact]
     public async Task Full_lifecycle_apply_status_suspend_resume_teardown_against_live_k3d()
     {
         var kubeconfig = KubeconfigPath;
-        Skip.If(string.IsNullOrWhiteSpace(kubeconfig),
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(kubeconfig),
             "Set REEVE_E2E_KUBECONFIG=<kubeconfig> (pointing at a live cluster, for example k3d or kind, with a 'reeve-e2e' namespace) to run the live-cluster e2e.");
 
         var instanceId = Guid.NewGuid();
@@ -153,11 +152,11 @@ public sealed class KubernetesProviderK3dTests
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Preflight_reports_api_reachable_and_flags_topology_bound_default_storageclass()
     {
         var kubeconfig = KubeconfigPath;
-        Skip.If(string.IsNullOrWhiteSpace(kubeconfig),
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(kubeconfig),
             "Set REEVE_E2E_KUBECONFIG=<kubeconfig> to run the live-cluster e2e.");
 
         var instanceId = Guid.NewGuid();
@@ -184,11 +183,11 @@ public sealed class KubernetesProviderK3dTests
         result.HasBlockingError.Should().BeFalse("no preflight check blocks a plain workload on a default kind or k3d cluster");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_user_namespace_reaches_the_cluster_and_the_preflight_reads_the_server_version()
     {
         var kubeconfig = KubeconfigPath;
-        Skip.If(string.IsNullOrWhiteSpace(kubeconfig), "Set REEVE_E2E_KUBECONFIG=<kubeconfig> to run the live-cluster e2e.");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(kubeconfig), "Set REEVE_E2E_KUBECONFIG=<kubeconfig> to run the live-cluster e2e.");
 
         var instanceId = Guid.NewGuid();
         var inst8 = instanceId.ToString("N")[..8];
@@ -222,11 +221,11 @@ public sealed class KubernetesProviderK3dTests
     }
 
 
-    [SkippableFact]
+    [Fact]
     public async Task PerNode_daemonset_lifecycle_apply_status_suspend_resume_teardown_against_live_k3d()
     {
         var kubeconfig = KubeconfigPath;
-        Skip.If(string.IsNullOrWhiteSpace(kubeconfig),
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(kubeconfig),
             "Set REEVE_E2E_KUBECONFIG=<kubeconfig> (pointing at a live cluster, for example k3d or kind, with a 'reeve-e2e' namespace) to run the live-cluster e2e.");
 
         var instanceId = Guid.NewGuid();
@@ -364,11 +363,11 @@ public sealed class KubernetesProviderK3dTests
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task ScanPerNode_job_lifecycle_apply_status_suspend_resume_teardown_against_live_k3d()
     {
         var kubeconfig = KubeconfigPath;
-        Skip.If(string.IsNullOrWhiteSpace(kubeconfig),
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(kubeconfig),
             "Set REEVE_E2E_KUBECONFIG=<kubeconfig> (pointing at a live cluster, for example k3d or kind, with a 'reeve-e2e' namespace) to run the live-cluster e2e.");
 
         var instanceId = Guid.NewGuid();

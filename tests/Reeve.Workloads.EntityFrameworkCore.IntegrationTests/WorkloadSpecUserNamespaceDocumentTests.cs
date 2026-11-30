@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -11,7 +11,7 @@ public sealed class WorkloadSpecUserNamespaceDocumentTests(PostgresFixture postg
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 1, 12, 0, 0, TimeSpan.Zero);
 
-    [SkippableFact]
+    [Fact]
     public async Task The_flag_round_trips_through_the_document()
     {
         var store = await postgres.CreateStoreAsync();
@@ -21,7 +21,7 @@ public sealed class WorkloadSpecUserNamespaceDocumentTests(PostgresFixture postg
         loaded.ReadTargetSpecs().Value!["gateway"].UserNamespace.Should().BeTrue();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_document_without_the_keys_reads_back_false()
     {
         var store = await postgres.CreateStoreAsync();
@@ -45,7 +45,7 @@ public sealed class WorkloadSpecUserNamespaceDocumentTests(PostgresFixture postg
         spec.UserNamespaceSkippedForHostNetwork.Should().BeFalse();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_document_with_the_flag_reads_through_a_credential_free_shape()
     {
         var store = await postgres.CreateStoreAsync();

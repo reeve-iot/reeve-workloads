@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
@@ -39,9 +39,9 @@ public sealed class DockerContainerLifecycleTests : IAsyncLifetime
 
     public DockerContainerLifecycleTests(DockerDaemonFixture docker) => _docker = docker;
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_docker.Client is not { } client)
         {
@@ -231,7 +231,7 @@ public sealed class DockerContainerLifecycleTests : IAsyncLifetime
         parameters.HostConfig!.Mounts.Should().BeNullOrEmpty("an empty Volumes set must not fabricate mounts");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task CreateStart_find_read_token_stop_remove_full_lifecycle()
     {
         _docker.EnsureAvailable();
@@ -282,7 +282,7 @@ public sealed class DockerContainerLifecycleTests : IAsyncLifetime
         afterRemove.Should().BeNull("the removed container is no longer addressable");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Volume_mount_persists_workload_data_across_a_recreate()
     {
         _docker.EnsureAvailable();
@@ -358,7 +358,7 @@ public sealed class DockerContainerLifecycleTests : IAsyncLifetime
             .Should().BeTrue("the marker written before the recreate must persist on the re-mounted volume");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Remove_is_idempotent_when_the_container_is_already_gone()
     {
         _docker.EnsureAvailable();
@@ -382,7 +382,7 @@ public sealed class DockerContainerLifecycleTests : IAsyncLifetime
             .Succeeded.Should().BeTrue("remove is idempotent — an already-gone container is the desired state");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task CreateAndStart_returns_the_created_ref_when_start_fails()
     {
         _docker.EnsureAvailable();

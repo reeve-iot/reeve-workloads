@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.DataProtection;
 using Reeve.Workloads.Providers.Docker;
 using AuditEntry = Reeve.Workloads.Abstractions.WorkloadAuditEntry;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -1160,7 +1160,7 @@ public sealed class WorkloadLifecycleServiceTests
         await svc.BeginTeardownAsync(row, WorkloadWithCriticalVolume(WorkloadId), "unused", "2.0.0");
 
         var stored = (await h.Repository.GetByIdAsync(row.Id))!;
-        using var scope = new FluentAssertions.Execution.AssertionScope();
+        using var scope = new AwesomeAssertions.Execution.AssertionScope();
         stored.State.Should().Be(WorkloadInstanceState.Terminating, "the teardown pass removes the runtime and the row");
         stored.StateMessage.Should().Contain("2.0.0");
         stored.Retention.Should().Be(WorkloadRetention.RetainAll, "a release dropping a workload never deletes its data");

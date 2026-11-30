@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json;
 using Reeve.Workloads.Abstractions.Domain.Entities;

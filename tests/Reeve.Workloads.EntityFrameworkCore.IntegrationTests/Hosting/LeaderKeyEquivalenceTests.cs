@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -22,7 +22,7 @@ public sealed class LeaderKeyEquivalenceTests
 
     public LeaderKeyEquivalenceTests(PostgresFixture postgres) => this.postgres = postgres;
 
-    [SkippableFact]
+    [Fact]
     public async Task A_holder_of_the_old_statement_is_the_package_key_and_refuses_the_package()
     {
         postgres.EnsureAvailable();
@@ -39,7 +39,7 @@ public sealed class LeaderKeyEquivalenceTests
             "the package contends with a replica that still runs the old statement");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_holder_of_the_package_key_refuses_the_old_statement()
     {
         postgres.EnsureAvailable();
@@ -54,7 +54,7 @@ public sealed class LeaderKeyEquivalenceTests
             "a replica that still runs the old statement is refused by one running the package");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task The_election_is_refused_while_an_old_statement_holds_the_key_and_refuses_one_while_it_leads()
     {
         postgres.EnsureAvailable();

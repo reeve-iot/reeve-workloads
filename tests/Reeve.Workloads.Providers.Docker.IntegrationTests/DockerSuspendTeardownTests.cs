@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -41,9 +41,9 @@ public sealed class DockerSuspendTeardownTests : IAsyncLifetime
 
     public DockerSuspendTeardownTests(DockerDaemonFixture docker) => _docker = docker;
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         try
         {
@@ -74,7 +74,7 @@ public sealed class DockerSuspendTeardownTests : IAsyncLifetime
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Suspend_stops_without_removing_then_resume_restarts_and_both_are_idempotent()
     {
         var client = await ArrangeDaemonAsync();
@@ -104,7 +104,7 @@ public sealed class DockerSuspendTeardownTests : IAsyncLifetime
         (await IsRunningAsync(client, containerId)).Should().BeTrue("a second resume is an idempotent no-op");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Provider_container_has_unless_stopped_policy_and_a_suspended_container_stays_stopped()
     {
         var client = await ArrangeDaemonAsync();
@@ -130,7 +130,7 @@ public sealed class DockerSuspendTeardownTests : IAsyncLifetime
             "unless-stopped honours an explicit stop — a suspended container stays down");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Teardown_retaining_volumes_removes_the_container_but_keeps_the_named_volume()
     {
         var client = await ArrangeDaemonAsync();
@@ -152,7 +152,7 @@ public sealed class DockerSuspendTeardownTests : IAsyncLifetime
             "retainVolumes=true keeps the named volume (data survives teardown)");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Teardown_not_retaining_volumes_removes_our_volume_but_never_another_instances()
     {
         var client = await ArrangeDaemonAsync();
@@ -195,7 +195,7 @@ public sealed class DockerSuspendTeardownTests : IAsyncLifetime
             "a volume labelled with a DIFFERENT instance id must survive teardown (cross-claim refusal)");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Teardown_leaves_the_shared_network_in_place()
     {
         var client = await ArrangeDaemonAsync();
@@ -249,7 +249,7 @@ public sealed class DockerSuspendTeardownTests : IAsyncLifetime
     {
         _docker.EnsureAvailable();
         var client = _factory.CreateClient(null);
-        Skip.IfNot(
+        Assert.SkipUnless(
             await IsReachableAsync(client),
             "the provider's DockerClientFactory client (platform-default socket) is not reachable on this runner.");
         await EnsureBusyboxAsync(client);

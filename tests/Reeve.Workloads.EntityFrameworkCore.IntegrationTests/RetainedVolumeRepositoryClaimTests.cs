@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -29,7 +29,7 @@ public sealed class RetainedVolumeRepositoryClaimTests
             RetainedVolumeSchemeId.Kubernetes,
             sourceGroupInstanceId: Guid.NewGuid(), sourceWorkloadInstanceId: Guid.NewGuid(), Now);
 
-    [SkippableFact]
+    [Fact]
     public async Task Two_concurrent_claims_on_one_row_exactly_one_wins()
     {
         var store = await postgres.CreateStoreAsync();
@@ -59,7 +59,7 @@ public sealed class RetainedVolumeRepositoryClaimTests
         new[] { instanceA, instanceB }.Should().Contain(row.ClaimedByWorkloadInstanceId!.Value);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Release_makes_a_claimed_row_claimable_again()
     {
         var store = await postgres.CreateStoreAsync();
@@ -82,7 +82,7 @@ public sealed class RetainedVolumeRepositoryClaimTests
             "after release the row is claimable again — B now wins it");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Offer_query_excludes_a_claimed_row()
     {
         var store = await postgres.CreateStoreAsync();
@@ -101,7 +101,7 @@ public sealed class RetainedVolumeRepositoryClaimTests
             .Which.Id.Should().Be(free.Id);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task AnyActiveClaimForResourceName_sees_another_instances_claim_and_excludes_the_holder()
     {
         var store = await postgres.CreateStoreAsync();
@@ -125,7 +125,7 @@ public sealed class RetainedVolumeRepositoryClaimTests
             .Should().BeFalse("an unrelated name has no claim");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Partial_unique_index_refuses_a_second_active_row_sharing_a_resource_name()
     {
         var store = await postgres.CreateStoreAsync();
@@ -143,7 +143,7 @@ public sealed class RetainedVolumeRepositoryClaimTests
             "the partial-unique index (ux_retained_volumes_active_resource_name) forbids a 2nd ACTIVE row sharing a physical ResourceName");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task RecordRetained_ABSORBS_a_would_be_duplicate_active_name_instead_of_violating_the_index()
     {
         var store = await postgres.CreateStoreAsync();
@@ -169,7 +169,7 @@ public sealed class RetainedVolumeRepositoryClaimTests
             .Which.ResourceName.Should().Be(sharedName);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Offer_query_EXCLUDES_any_row_whose_source_instance_still_exists_only_orphaned_rows_are_offerable()
     {
         var store = await postgres.CreateStoreAsync();
@@ -196,7 +196,7 @@ public sealed class RetainedVolumeRepositoryClaimTests
             "restore validation for a fresh install also excludes every source-still-exists row");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Per_install_validation_still_sees_the_installs_OWN_claimed_row_even_when_its_source_exists()
     {
         var store = await postgres.CreateStoreAsync();
@@ -217,7 +217,7 @@ public sealed class RetainedVolumeRepositoryClaimTests
             "a row this install already claimed is visible to its own re-validation even though its source instance still exists");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task D9_scan_query_EXCLUDES_a_source_alive_row_but_INCLUDES_a_source_gone_row_and_a_claimed_row()
     {
         var store = await postgres.CreateStoreAsync();
@@ -268,7 +268,7 @@ public sealed class RetainedVolumeRepositoryClaimTests
             RetainedVolumeSchemeId.Kubernetes,
             sourceGroupInstanceId: Guid.NewGuid(), sourceWorkloadInstanceId: sourceWorkloadInstanceId, retainedAt ?? Now);
 
-    [SkippableFact]
+    [Fact]
     public async Task RecordRetained_re_records_a_FRESH_active_row_after_a_reattach_of_the_same_source_and_volume()
     {
         var store = await postgres.CreateStoreAsync();
@@ -298,7 +298,7 @@ public sealed class RetainedVolumeRepositoryClaimTests
         (await ctx2.RetainedVolumes.CountAsync()).Should().Be(2, "the reattached row is retained as the audit trail; the fresh row is added");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Partial_unique_index_allows_re_recording_a_name_after_the_prior_row_is_reattached()
     {
         var store = await postgres.CreateStoreAsync();

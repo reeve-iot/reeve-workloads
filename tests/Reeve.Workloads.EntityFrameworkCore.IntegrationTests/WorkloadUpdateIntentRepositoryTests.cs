@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Reeve.Workloads.Abstractions;
@@ -42,7 +42,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         return (new WorkloadUpdateIntentRepository(context), context, store);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Add_then_get_active_round_trips_with_steps()
     {
         var (sut, context, _) = await RepositoryAsync();
@@ -60,7 +60,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         loaded.Steps.Should().ContainSingle().Which.WorkloadId.Should().Be("matter-server");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Get_active_returns_null_when_only_terminal_intents_exist()
     {
         var (sut, context, _) = await RepositoryAsync();
@@ -73,7 +73,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         (await sut.GetActiveIntentIdAsync(pluginInstanceId)).Should().BeNull();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Get_active_intent_id_returns_the_id_only_for_the_active_intent()
     {
         var (sut, context, _) = await RepositoryAsync();
@@ -87,7 +87,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         (await sut.GetActiveIntentIdAsync(pluginInstanceId)).Should().Be(active.Id);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Get_active_ignores_other_instances()
     {
         var (sut, context, _) = await RepositoryAsync();
@@ -101,7 +101,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         (await sut.GetActiveForInstanceAsync(target))!.Id.Should().Be(mine.Id);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Get_open_intents_returns_exactly_the_non_terminal_set()
     {
         var (sut, context, _) = await RepositoryAsync();
@@ -126,7 +126,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         open.Select(i => i.Id).Should().BeEquivalentTo(new[] { openA.Id, openB.Id });
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Get_by_id_includes_steps_and_returns_null_for_missing()
     {
         var (sut, context, _) = await RepositoryAsync();
@@ -140,7 +140,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         (await sut.GetByIdAsync(Guid.NewGuid())).Should().BeNull();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Update_persists_a_phase_advance_and_snapshot()
     {
         var (sut, context, _) = await RepositoryAsync();
@@ -163,7 +163,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         reloaded.ReadFromDigests()["gateway"].Should().Be("sha256:from");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Completing_a_materialised_intent_persists_the_dropped_parameter_snapshots()
     {
         var (sut, context, store) = await RepositoryAsync();
@@ -205,7 +205,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         settled.ReadOperatorParameters().Should().BeEmpty();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_swap_tick_completes_an_intent_that_carries_every_snapshot()
     {
         var (sut, context, store) = await RepositoryAsync();
@@ -253,7 +253,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         settled.ReadToDigests()["matter-adapter"].Should().Be("sha256:to", "a settled intent keeps the digests it moved between");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Get_recent_for_instance_returns_active_and_terminal_newest_first_capped()
     {
         var (sut, context, _) = await RepositoryAsync();
@@ -278,7 +278,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         recent.Should().HaveCount(3, "the other instance's intent is excluded");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Get_recent_for_instance_honours_the_limit_and_a_zero_limit_yields_empty()
     {
         var (sut, context, _) = await RepositoryAsync();
@@ -296,7 +296,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         (await sut.GetRecentForInstanceAsync(target, limit: 0)).Should().BeEmpty();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Second_active_intent_for_the_same_instance_is_rejected_by_the_partial_unique_index()
     {
         var (sut, context, _) = await RepositoryAsync();
@@ -313,7 +313,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
             .Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Terminal_history_coexists_and_a_new_active_intent_is_permitted_after_completion()
     {
         var (sut, context, _) = await RepositoryAsync();
@@ -331,7 +331,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         (await sut.GetActiveIntentIdAsync(pluginInstanceId)).Should().Be(active.Id);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Distinct_instances_each_get_their_own_active_intent()
     {
         var (sut, context, _) = await RepositoryAsync();
@@ -346,7 +346,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         await act.Should().NotThrowAsync("the uniqueness scope is per-instance, not global");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Steps_cascade_delete_with_the_intent()
     {
         var (sut, context, store) = await RepositoryAsync();
@@ -365,7 +365,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
             .Should().Be(0, "the FK is ON DELETE CASCADE — orphan steps must not survive their intent");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Add_cohort_is_atomic_when_an_active_instance_is_duplicated()
     {
         var (sut, context, store) = await RepositoryAsync();
@@ -382,7 +382,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
             .Should().BeNull("a failed batch must not leave a partial cohort");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_failed_add_cohort_leaves_nothing_added_in_the_change_tracker()
     {
         var (sut, context, store) = await RepositoryAsync();
@@ -401,7 +401,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         (await new WorkloadUpdateIntentRepository(reader).GetActiveForInstanceAsync(instance)).Should().BeNull();
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_failed_add_cohort_leaves_an_unrelated_added_entity_of_the_same_context_tracked()
     {
         var (sut, context, store) = await RepositoryAsync();
@@ -425,7 +425,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
             .Should().NotBeNull("the caller's own pending add is still saved by its own next save");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Get_cohort_returns_terminal_members_in_ordinal_order_untracked()
     {
         var (sut, context, _) = await RepositoryAsync();
@@ -446,7 +446,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         members.Should().OnlyContain(member => context.Entry(member).State == EntityState.Detached);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Open_intents_walk_cohort_members_in_submitted_order()
     {
         var (sut, context, _) = await RepositoryAsync();
@@ -463,7 +463,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
             .Should().Equal(0, 1);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Save_cohort_decision_writes_the_group_token_and_refuses_a_stale_token()
     {
         var (firstRepository, firstContext, store) = await RepositoryAsync();
@@ -499,7 +499,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         savedIntent.Direction.Should().Be(WorkloadUpdateDirection.RollingBack);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Save_cohort_decision_losing_on_the_intent_row_names_the_intent_not_the_group()
     {
         var (firstRepository, firstContext, store) = await RepositoryAsync();

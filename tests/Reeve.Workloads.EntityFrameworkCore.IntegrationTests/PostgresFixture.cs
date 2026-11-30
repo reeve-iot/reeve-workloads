@@ -18,7 +18,7 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     public string SkipReason { get; private set; } = string.Empty;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         try
         {
@@ -36,7 +36,7 @@ public sealed class PostgresFixture : IAsyncLifetime
         }
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (container is { } running)
         {
@@ -45,7 +45,7 @@ public sealed class PostgresFixture : IAsyncLifetime
         }
     }
 
-    public void EnsureAvailable() => Skip.IfNot(IsAvailable, SkipReason);
+    public void EnsureAvailable() => Assert.SkipUnless(IsAvailable, SkipReason);
 
     public async Task<WorkloadsStore> CreateStoreAsync(CancellationToken cancellationToken = default)
     {

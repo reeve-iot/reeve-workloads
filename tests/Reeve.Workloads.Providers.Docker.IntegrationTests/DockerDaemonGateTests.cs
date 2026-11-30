@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using NSubstitute.Core;
 using Reeve.Workloads.Abstractions.Contracts;
@@ -188,7 +188,7 @@ public sealed class DockerDaemonGateTests
             Arg.Any<NetworksListParameters>(), Arg.Any<CancellationToken>());
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Platform_matching_the_real_daemon_arch_has_no_blocking_check()
     {
         _docker.EnsureAvailable();
@@ -204,7 +204,7 @@ public sealed class DockerDaemonGateTests
         checks.Should().Contain(c => c.Id == DockerDaemonGate.ArchMatchCheckId && c.Passed);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Foreign_platform_mismatches_the_real_daemon_with_a_blocking_error()
     {
         _docker.EnsureAvailable();
@@ -220,14 +220,14 @@ public sealed class DockerDaemonGateTests
             .Which.Severity.Should().Be(PreflightSeverity.Error);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Linux_amd64_platform_has_no_mismatch_on_an_amd64_daemon()
     {
         _docker.EnsureAvailable();
         var client = _docker.Client!;
 
         var daemonArch = await DaemonGoArchAsync(client);
-        Skip.IfNot(string.Equals(daemonArch, "amd64", StringComparison.OrdinalIgnoreCase),
+        Assert.SkipUnless(string.Equals(daemonArch, "amd64", StringComparison.OrdinalIgnoreCase),
             $"this literal-acceptance test targets an amd64 daemon; this daemon is '{daemonArch}'.");
 
         var checks = await _sut.EvaluateAsync(client, Spec(platforms: new[] { "linux/amd64" }), CancellationToken.None);
@@ -236,14 +236,14 @@ public sealed class DockerDaemonGateTests
         checks.Should().NotContain(c => !c.Passed && c.Severity == PreflightSeverity.Error);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Linux_arm64_platform_mismatches_an_amd64_daemon()
     {
         _docker.EnsureAvailable();
         var client = _docker.Client!;
 
         var daemonArch = await DaemonGoArchAsync(client);
-        Skip.IfNot(string.Equals(daemonArch, "amd64", StringComparison.OrdinalIgnoreCase),
+        Assert.SkipUnless(string.Equals(daemonArch, "amd64", StringComparison.OrdinalIgnoreCase),
             $"this literal-acceptance test targets an amd64 daemon; this daemon is '{daemonArch}'.");
 
         var checks = await _sut.EvaluateAsync(client, Spec(platforms: new[] { "linux/arm64" }), CancellationToken.None);
@@ -252,7 +252,7 @@ public sealed class DockerDaemonGateTests
             .Which.Severity.Should().Be(PreflightSeverity.Error);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Empty_platforms_produce_no_arch_check_against_the_real_daemon()
     {
         _docker.EnsureAvailable();
@@ -263,7 +263,7 @@ public sealed class DockerDaemonGateTests
         checks.Should().NotContain(c => c.Id.StartsWith("docker-arch", StringComparison.Ordinal));
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task HostNetwork_on_the_linux_dev_daemon_raises_no_non_linux_error()
     {
         _docker.EnsureAvailable();

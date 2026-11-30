@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using k8s.Models;
 using Reeve.Workloads.Providers.Kubernetes;
 using Xunit;

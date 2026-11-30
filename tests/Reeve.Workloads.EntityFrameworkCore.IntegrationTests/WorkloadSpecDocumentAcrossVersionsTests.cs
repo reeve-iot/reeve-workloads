@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -18,7 +18,7 @@ public sealed class WorkloadSpecDocumentAcrossVersionsTests
 
     public WorkloadSpecDocumentAcrossVersionsTests(PostgresFixture postgres) => this.postgres = postgres;
 
-    [SkippableFact]
+    [Fact]
     public async Task A_document_without_credential_fields_reads_back_with_no_credentials()
     {
         var store = await postgres.CreateStoreAsync();
@@ -53,7 +53,7 @@ public sealed class WorkloadSpecDocumentAcrossVersionsTests
         spec.Env.Select(env => (env.Name, env.CredentialId)).Should().Equal(("REEVE_WORKLOAD_TOKEN", null), ("LOG_LEVEL", null));
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_document_with_credentials_reads_back_with_its_credentials()
     {
         var store = await postgres.CreateStoreAsync();
@@ -67,7 +67,7 @@ public sealed class WorkloadSpecDocumentAcrossVersionsTests
         spec.Env.Select(env => env.CredentialId).Should().Equal("workload-token", null);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_document_with_credentials_reads_back_through_a_credential_free_shape()
     {
         var store = await postgres.CreateStoreAsync();

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Providers.Docker;
 using Xunit;

@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -258,11 +258,11 @@ public sealed class DockerVolumeGroupOwnershipTests
         return await stdout;
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task The_script_hands_a_mismatched_volume_to_the_group_once_and_never_follows_a_planted_symlink()
     {
         var target = ChgrpTarget();
-        Skip.If(target is null, "a single-group, non-root user cannot chgrp to anything else, so there is nothing to observe.");
+        Assert.SkipWhen(target is null, "a single-group, non-root user cannot chgrp to anything else, so there is nothing to observe.");
         var (gid, defaultGid) = target!.Value;
 
         var root = Directory.CreateTempSubdirectory("volown-").FullName;
@@ -351,11 +351,11 @@ public sealed class DockerVolumeGroupOwnershipTests
         exit.Should().NotBe(0);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_run_that_fails_midway_leaves_the_volume_unmarked_so_the_next_run_finishes_it()
     {
         var target = ChgrpTarget();
-        Skip.If(target is null, "a single-group, non-root user cannot chgrp to anything else, so there is nothing to observe.");
+        Assert.SkipWhen(target is null, "a single-group, non-root user cannot chgrp to anything else, so there is nothing to observe.");
         var (gid, _) = target!.Value;
 
         var root = Directory.CreateTempSubdirectory("volown-").FullName;

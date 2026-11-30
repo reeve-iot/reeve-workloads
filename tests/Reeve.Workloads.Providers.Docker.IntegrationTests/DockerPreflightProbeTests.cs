@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -276,7 +276,7 @@ public sealed class DockerPreflightProbeTests
         result.ApiServerReachable.Should().BeFalse("a lost socket is reported, never thrown (SPI contract)");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Real_daemon_apiVersion_passes_arch_present_and_socket_reachable()
     {
         _docker.EnsureAvailable();

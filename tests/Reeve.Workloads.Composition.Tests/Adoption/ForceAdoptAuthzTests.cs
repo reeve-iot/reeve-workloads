@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using Reeve.Workloads.Providers.Docker;
 using Reeve.Workloads.Abstractions.Providers;
 using AuditEntry = Reeve.Workloads.Abstractions.WorkloadAuditEntry;
-using FluentAssertions;
+using AwesomeAssertions;
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.Logging.Abstractions;
