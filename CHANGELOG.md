@@ -6,6 +6,66 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+Security fixes from an audit of 1.2.0. The consent model is unchanged: a plugin publisher is untrusted with respect to
+container privileges, and every update and parameter edit is compared with the profile the operator consented to.
+
+### Breaking changes
+
+- Every workload is re-applied once after the upgrade. The spec hash now carries a security-baseline version (2), so
+  the hardening below reaches workloads that are already running instead of waiting for their next change: Docker
+  containers are recreated, Kubernetes pods roll, and Manual workloads show an update to redeploy.
+- Node-local state: only `{NodeStateRoot}/{pluginTypeId}/{workloadId}` is bind-mounted (read-write, at the same path in
+  the container). `nodeLocalState.subdir` is no longer part of the host path: a subdir that walked through a symlink the
+  container had planted mounted an arbitrary host directory, the host root included, without a consent change. The
+  state stays at `{HostPath}/{subdir}` inside the container, but the workload now creates the subdir itself (Docker and
+  Kubernetes no longer create it on the node). A spec stored before this release (an update's rollback target) is cut
+  back to the per-workload directory when it is read.
+- Docker: a container without `privileges.runAsRoot` never runs as root. The image's user is kept only when it is a
+  numeric non-zero UID; an image that runs as root (no `USER`, `0` or `root`) is started as `65532:65532`; an image
+  with a named user is refused, because it cannot be verified as non-root (the same rule Kubernetes `runAsNonRoot`
+  applies). Plugin authors: declare a numeric `USER`, or declare `privileges.runAsRoot` and have the operator consent.
+- Docker and Compose: every container runs with `no-new-privileges`, so a setuid binary in the image no longer gains
+  privileges. Compose artifacts always set `user:`, `65532:65532` unless `runAsRoot` is consented.
+- Docker: the `fsGroup` volume-ownership helper runs busybox 1.37.0 pinned by digest
+  (`docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`) instead of the
+  workload's image, and pulls it when the daemon lacks it. An air-gapped host must load that image.
+- Manifests: a `type: password` parameter may not declare a default starting with `ref:` or `enc:v1:`
+  (`InvalidParameterDefault`). A `ref:` password reference is resolved only when the operator entered it; one that
+  comes from a manifest default, including a stored manifest parsed before this release, holds the workload with a
+  `Forbidden` reference failure.
+- Kubernetes: pods are rendered with `automountServiceAccountToken: false` and `enableServiceLinks: false`, and an
+  `unsupportedPodPatch` that removes or flips either is rejected.
+- An `operatorNetwork` workload with no attachment pin is no longer applied; it parks as `AttachmentConfigDrifted`
+  until its network is accepted.
+
+### Added
+
+- `IWorkloadParameterReferenceContextResolver` and `WorkloadParameterReferenceContext`: a reference resolver that also
+  implements this interface is called with the workload, parameter, group, group instance and instance the reference is
+  resolved for, so it can authorize the reference. Implementations of `IWorkloadParameterReferenceResolver` alone keep
+  working unchanged. The context carries `ActorUserId`; the library's own flows (reconcile, updates, rollout approval)
+  leave it null for now.
+- `WorkloadParameterReferenceResolutionHelper.ResolveAsync` overload that takes a `WorkloadParameterReferenceContext`.
+
+### Fixed
+
+- `unsupportedPodPatch` revalidation compares capabilities case-insensitively and without a `CAP_` prefix, so
+  `sys_admin` or `CAP_SYS_ADMIN` no longer slips past a declared set.
+
+### Known issues
+
+- A retained volume is offered for restore by plugin type id alone (`RetainedVolume.GroupId`), not by the manifest
+  source it came from. Restoring is an explicit operator choice, so this is not fixed here; binding a retained volume
+  to its source key needs a schema migration and is tracked separately.
+
+### Build
+
+- Every GitHub Action is pinned to a full commit SHA, and Renovate keeps the pins current
+  (`helpers:pinGitHubActionDigests`).
+- The release workflow builds, tests and packs in one job and publishes from a separate `publish` job in the `nuget`
+  environment that runs no repository code; only that job can mint the OIDC token for NuGet. The API key reaches the
+  push step through `env:`. The `nuget` environment must exist in the repository settings.
+
 ## 1.2.0 - 2026-11-26
 
 ### Breaking changes

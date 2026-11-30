@@ -92,7 +92,17 @@ Password parameters are stored encrypted with the Data Protection keys (`enc:v1:
 workload parameters must decrypt them or refuse to export. A stored password value that is neither ciphertext nor a
 `ref:` reference is treated as undecryptable.
 A host that lets operators use `ref:` references for password parameters registers
-`IWorkloadParameterReferenceResolver`. Without one, references fail closed.
+`IWorkloadParameterReferenceResolver`. Without one, references fail closed. The library resolves only references the
+operator entered, never a manifest default. Implement `IWorkloadParameterReferenceContextResolver` as well: the library
+then passes a `WorkloadParameterReferenceContext` (workload, parameter, group, group instance and instance) with each
+reference, so the resolver can refuse a reference that does not belong to that workload or installation instead of
+resolving any secret it can reach.
+
+The Docker provider's `fsGroup` helper runs busybox 1.37.0 pinned by digest
+(`docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`) and pulls it
+from Docker Hub when the daemon does not have it. On a
+host without access to Docker Hub, load that image into the daemon before installing a workload that declares
+`privileges.fsGroup`.
 
 An unpinned reference whose resolved value changes holds its workload in `PendingConfiguration` until an operator
 approves it. Offer that approval through `IWorkloadReferenceRolloutService.ApproveCurrentAsync`

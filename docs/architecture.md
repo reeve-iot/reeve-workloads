@@ -94,7 +94,9 @@ The spec hash is a SHA-256 over the parts of the spec that change what runs. It 
 last successful apply is stored on the row, and a different desired hash means the workload must be applied again. A
 failed apply leaves the stored hash alone. Labels, the storage-class default, the restart nonce, the deploying app
 version and environment entries a host marks as unhashed are left out, so ordinary operations do not look like drift.
-What the hash covers is a compatibility contract: changing it would re-apply every workload in the fleet.
+What the hash covers is a compatibility contract: changing it would re-apply every workload in the fleet. The hash
+also carries a security-baseline version; it is raised, on purpose, when the hardening the providers render around a
+spec changes, so that no workload keeps running under the weaker baseline.
 
 ## Reconciliation
 
@@ -208,8 +210,19 @@ one provider, and the settings choose where new installs land.
 - Password parameters are encrypted at rest, secrets reach workloads as Secrets or per-instance material and never as
   literals in the spec or its hash, and credentials are never logged. A host that issues workload credentials has
   them revoked before teardown, on hold and on uninstall.
+- A container without consent to run as root never runs as root. Kubernetes sets `runAsNonRoot`; Docker keeps the
+  image's user only when it is a numeric non-zero UID, starts an image that runs as root as `65532:65532`, and refuses
+  a named user it cannot verify; Compose artifacts always name `65532:65532`. Docker containers and Compose services
+  always run with `no-new-privileges`. The `fsGroup` helper runs a pinned busybox image, never the workload's image.
+- Node-local state bind-mounts only the fixed directory `{NodeStateRoot}/{pluginTypeId}/{workloadId}`, at the same
+  path in the container. The manifest's `subdir` is resolved inside the container, so a symlink planted in the state
+  directory cannot move the mount on the node.
+- A `ref:` password reference is resolved only when the operator entered it. A manifest default that starts with
+  `ref:` or `enc:v1:` is refused by the parser, and one that reaches the resolver anyway fails closed.
+- An `operatorNetwork` workload applies only against an accepted attachment pin; a missing pin parks it.
 - Kubernetes workloads get a hardened baseline, and a raw pod patch is allowed only when the settings enable it, then
-  re-validated against that baseline. A remote kubeconfig that skips TLS verification, relies on files or runs an
+  re-validated against that baseline. Pods mount no ServiceAccount token and get no service links, and a patch must
+  keep both off. Patched capabilities are compared case-insensitively and without a `CAP_` prefix. A remote kubeconfig that skips TLS verification, relies on files or runs an
   external credential process is refused.
 - Where evidence is missing the engine fails closed: an unreadable document or cluster is never read as "nothing
   there".
