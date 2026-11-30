@@ -185,9 +185,16 @@ internal sealed class KubernetesPatchRevalidator
             violations.Add($"patch sets pod serviceAccount='{pod.ServiceAccount}' (the deprecated alias of serviceAccountName, still honored by the API server) — the typed schema has no field for a cluster identity, so the desired spec cannot declare it.");
         }
 
-        if (pod.AutomountServiceAccountToken == true)
+        if (pod.AutomountServiceAccountToken != false)
         {
-            violations.Add("patch sets pod automountServiceAccountToken=true — workloads run without a cluster identity, so the desired spec cannot declare mounting the service-account token.");
+            var actual = pod.AutomountServiceAccountToken is null ? "absent (defaults to mounting the token)" : "true";
+            violations.Add($"patch leaves pod automountServiceAccountToken {actual} — workloads run without a cluster identity, so the renderer sets it false and the service-account token is never mounted.");
+        }
+
+        if (pod.EnableServiceLinks != false)
+        {
+            var actual = pod.EnableServiceLinks is null ? "absent (defaults to true)" : "true";
+            violations.Add($"patch leaves pod enableServiceLinks {actual} — the renderer sets it false so the namespace's services are not injected into the container's environment.");
         }
 
         if (pod.ResourceClaims is { Count: > 0 } claims)
@@ -557,7 +564,8 @@ internal sealed class KubernetesPatchRevalidator
         IReadOnlyDictionary<string, List<KubernetesWorkloadRenderer.HostPathSource>> hostPathSources,
         V1PodSpec pod, List<string> violations)
     {
-        var resolvedCaps = new HashSet<string>(priv?.Capabilities ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+        var resolvedCaps = new HashSet<string>(
+            (priv?.Capabilities ?? Enumerable.Empty<string>()).Select(CanonicalCapability), StringComparer.Ordinal);
         var declaredEnv = desired.Env
             .GroupBy(e => e.Name, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
@@ -815,6 +823,14 @@ internal sealed class KubernetesPatchRevalidator
         }
     }
 
+    /// <summary>Container runtimes accept a capability in any case and with or without the <c>CAP_</c> prefix, so
+    /// <c>sys_admin</c>, <c>CAP_SYS_ADMIN</c> and <c>SYS_ADMIN</c> are one capability and compare as one.</summary>
+    internal static string CanonicalCapability(string? capability)
+    {
+        var upper = (capability ?? string.Empty).Trim().ToUpperInvariant();
+        return upper.StartsWith("CAP_", StringComparison.Ordinal) ? upper[4..] : upper;
+    }
+
     private static void ValidateContainerSecurityContext(
         ResolvedPrivileges? priv, HashSet<string> resolvedCaps, string name, V1SecurityContext? sc, List<string> violations)
     {
@@ -857,7 +873,7 @@ internal sealed class KubernetesPatchRevalidator
 
         foreach (var cap in sc.Capabilities?.Add ?? Enumerable.Empty<string>())
         {
-            if (!resolvedCaps.Contains(cap))
+            if (!resolvedCaps.Contains(CanonicalCapability(cap)))
             {
                 violations.Add($"patch adds capability '{cap}' to container '{name}', which is not in the resolved capability set.");
             }

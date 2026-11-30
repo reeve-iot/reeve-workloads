@@ -309,7 +309,8 @@ public sealed class DockerContainerLifecycleTests : IAsyncLifetime
         };
 
         var (baseSpec, containerName1) = BuildSpec(instanceId);
-        var spec1 = baseSpec with { Volumes = volumes };
+        // The workload writes into a root-owned named volume, so it runs as root by consent.
+        var spec1 = baseSpec with { Volumes = volumes, Privileges = new ResolvedPrivileges { RunAsRoot = true } };
         var ctx1 = BuildContext(spec1, containerName1, "rwt_fixf_write_token", "bridge");
         var parameters1 = _sut.BuildContainerParameters(ctx1);
         parameters1.Cmd = new[] { "sh", "-c", $"echo '{marker}' > {mountPath}/marker.txt; echo WROTE_OK; sleep 3600" };

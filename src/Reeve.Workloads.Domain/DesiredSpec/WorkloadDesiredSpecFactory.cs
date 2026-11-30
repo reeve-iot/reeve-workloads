@@ -442,11 +442,13 @@ public static class WorkloadDesiredSpecFactory
         ResolvedNodeLocalState? nls = null;
         if (priv.NodeLocalState is { } declared)
         {
+            // Only the fixed per-workload directory is bind-mounted. The publisher-controlled subdir is never
+            // part of the host path: a bind source follows symlinks on the node, so a subdir that walks through a
+            // link the container planted earlier would mount an arbitrary host directory without a consent change.
+            // The directory is mounted at the same path inside the container, so "{HostPath}/{subdir}" is still
+            // where the workload finds its state, now resolved inside the container's own mount namespace.
             var root = provider.NodeStateRoot;
-            var basePath = $"{TrimTrailingSlash(root)}/{pluginTypeId}/{workload.Id}";
-            var hostPath = string.IsNullOrWhiteSpace(declared.Subdir)
-                ? basePath
-                : $"{basePath}/{declared.Subdir.Trim('/')}";
+            var hostPath = $"{TrimTrailingSlash(root)}/{pluginTypeId}/{workload.Id}";
             nls = new ResolvedNodeLocalState { HostPath = hostPath, Criticality = declared.Criticality };
         }
 

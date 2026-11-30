@@ -1237,7 +1237,7 @@ public sealed class WorkloadDesiredSpecFactoryTests
     }
 
     [Fact]
-    public void NodeLocalState_hostpath_is_root_slash_plugintype_slash_workload_slash_subdir()
+    public void NodeLocalState_hostpath_is_root_slash_plugintype_slash_workload_without_the_subdir()
     {
         var wl = MatterLike();
         wl = wl with
@@ -1251,7 +1251,30 @@ public sealed class WorkloadDesiredSpecFactoryTests
         var resolved = WorkloadParameterResolver.Resolve(wl, new Dictionary<string, string?>(), provider);
         var spec = Compute(wl, resolved: resolved, provider: provider);
 
-        spec.Privileges!.NodeLocalState!.HostPath.Should().Be("/srv/reeve-state/com.reeve.matter/matter/bindkeys");
+        spec.Privileges!.NodeLocalState!.HostPath.Should().Be("/srv/reeve-state/com.reeve.matter/matter",
+            "the publisher-controlled subdir is resolved inside the container, never on the node");
+    }
+
+    [Theory]
+    [InlineData("state")]
+    [InlineData("state/x")]
+    [InlineData("state/x/etc")]
+    public void NodeLocalState_subdir_cannot_move_the_bind_source(string subdir)
+    {
+        // Attack: v1 declares subdir 'state', the container plants 'state/x -> /', v2 changes only the subdir to
+        // 'state/x'. The consent profile records no subdir, so the bind source must not depend on it either.
+        var wl = MatterLike() with
+        {
+            Privileges = new WorkloadPrivileges
+            {
+                NodeLocalState = new NodeLocalState { Subdir = subdir, Criticality = VolumeCriticality.Critical },
+            },
+        };
+        var provider = StandInProviders.Kubernetes with { NodeStateRoot = "/srv/reeve-state" };
+        var resolved = WorkloadParameterResolver.Resolve(wl, new Dictionary<string, string?>(), provider);
+        var spec = Compute(wl, resolved: resolved, provider: provider);
+
+        spec.Privileges!.NodeLocalState!.HostPath.Should().Be("/srv/reeve-state/com.reeve.matter/matter");
     }
 
 

@@ -181,15 +181,17 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
     {
         sb.Append("    cap_drop:\n");
         sb.Append("      - ALL\n");
+        sb.Append("    security_opt:\n");
+        sb.Append("      - ").Append(DockerPrivilegeRenderer.NoNewPrivileges).Append(":true\n");
+
+        // Without consent to run as root the service runs as a fixed non-root user: compose cannot read the image's
+        // own USER before it starts, so the artifact never leaves the choice to the image.
+        var user = DockerPrivilegeRenderer.ContainerUser(priv) ?? DockerPrivilegeRenderer.NonRootFallbackUser;
+        sb.Append("    user: ").Append(ComposeValue(user)).Append('\n');
 
         if (priv is null)
         {
             return;
-        }
-
-        if (DockerPrivilegeRenderer.ContainerUser(priv) is { } user)
-        {
-            sb.Append("    user: ").Append(ComposeValue(user)).Append('\n');
         }
 
         if (priv.Privileged)

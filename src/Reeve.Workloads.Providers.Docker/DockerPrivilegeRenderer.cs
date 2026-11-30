@@ -20,6 +20,7 @@ internal sealed class DockerPrivilegeRenderer : IDockerPrivilegeRenderer
         var hostConfig = new HostConfig
         {
             CapDrop = new List<string> { "ALL" },
+            SecurityOpt = new List<string> { NoNewPrivileges },
         };
 
         if (priv is null)
@@ -96,6 +97,17 @@ internal sealed class DockerPrivilegeRenderer : IDockerPrivilegeRenderer
         };
     }
 
+    /// <summary>Always set: a setuid binary in a publisher's image must not regain what the consented profile
+    /// leaves out.</summary>
+    internal const string NoNewPrivileges = "no-new-privileges";
+
+    /// <summary>The user a container runs as when <see cref="ResolvedPrivileges.RunAsRoot"/> is not consented and the
+    /// image does not name a numeric non-root user of its own.</summary>
+    internal const string NonRootFallbackUser = "65532:65532";
+
+    /// <summary><c>"0"</c> when running as root is consented; otherwise <see langword="null"/>, which means the
+    /// container must run as a non-root user and <see cref="DockerImageUserPolicy"/> decides which one from the
+    /// image.</summary>
     internal static string? ContainerUser(ResolvedPrivileges? priv) => priv?.RunAsRoot == true ? "0" : null;
 
     private static DeviceMapping Device(string path) => new()

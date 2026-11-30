@@ -296,7 +296,9 @@ public sealed record ResolvedHostPath
 /// <summary>Resolved node-local hostPath persistence.</summary>
 public sealed record ResolvedNodeLocalState
 {
-    /// <summary>The resolved absolute host path <c>{nodeStateRoot}/{pluginTypeId}/{workloadId}[/subdir]</c>.</summary>
+    /// <summary>The resolved absolute host path <c>{nodeStateRoot}/{pluginTypeId}/{workloadId}</c>, mounted read-write
+    /// at the same path inside the container. The manifest's <c>subdir</c> is never part of it: the workload finds
+    /// its state at <c>{HostPath}/{subdir}</c> inside the container and creates that directory itself.</summary>
     [JsonPropertyName("hostPath")]
     public required string HostPath { get; init; }
     [JsonPropertyName("criticality")]

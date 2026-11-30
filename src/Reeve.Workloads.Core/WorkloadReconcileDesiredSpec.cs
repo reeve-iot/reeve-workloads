@@ -13,7 +13,8 @@ internal static class WorkloadReconcileDesiredSpec
         IWorkloadParameterReferenceResolver references,
         WorkloadReconcileInputs inputs,
         ActiveWorkloadIntentReplay? replay,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        WorkloadInstance? instance = null)
         => new DeployableParameterBuilder(secrets, references)
             .BuildAsync(inputs.WorkloadManifest,
                 replay?.StoredParameters ?? inputs.ResolvedParameters, inputs.EffectiveProvider,
@@ -26,7 +27,8 @@ internal static class WorkloadReconcileDesiredSpec
                     ? replay.SubmittedParameters : null,
                 storedSchema: inputs.WorkloadManifest,
                 passwordParameterNames: replay?.PasswordParameterNames,
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken,
+                referenceScope: instance is null ? null : DeployableParameterBuilder.Scope(instance));
 
     internal static IReadOnlyDictionary<string, string?> ReferencesForHash(
         WorkloadInstance instance, DeployableParameterBuilder.Result built)
@@ -58,7 +60,7 @@ internal static class WorkloadReconcileDesiredSpec
         WorkloadReconcileInputs inputs,
         CancellationToken cancellationToken)
     {
-        var built = await BuildParametersAsync(secrets, references, inputs, replay: null, cancellationToken)
+        var built = await BuildParametersAsync(secrets, references, inputs, replay: null, cancellationToken, instance)
             .ConfigureAwait(false);
         return ComputeFresh(instance, inputs, built.Values, ReferencesForHash(instance, built)).SpecHash;
     }

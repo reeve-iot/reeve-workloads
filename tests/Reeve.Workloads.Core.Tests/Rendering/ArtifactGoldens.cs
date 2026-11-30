@@ -39,6 +39,9 @@ internal static class ArtifactGoldens
               - "18080:8080/tcp"
             cap_drop:
               - ALL
+            security_opt:
+              - no-new-privileges:true
+            user: "65532:65532"
             cap_add:
               - NET_ADMIN
             devices:
@@ -67,6 +70,9 @@ internal static class ArtifactGoldens
               "REEVE_WORKLOAD_TOKEN": "rwt_goldentoken"
             cap_drop:
               - ALL
+            security_opt:
+              - no-new-privileges:true
+            user: "65532:65532"
         """;
 
     internal const string ComposeHostNetworkNodeLocalState =
@@ -85,6 +91,9 @@ internal static class ArtifactGoldens
               "REEVE_WORKLOAD_TOKEN": "<set-this-secret>"
             cap_drop:
               - ALL
+            security_opt:
+              - no-new-privileges:true
+            user: "65532:65532"
             volumes:
               - "reeve-com-reeve-matter-data-11111111:/data"
               - "/var/lib/reeve/ble/state:/var/lib/reeve/ble/state"
@@ -110,6 +119,9 @@ internal static class ArtifactGoldens
               "REEVE_WORKLOAD_TOKEN": "<set-this-secret>"
             cap_drop:
               - ALL
+            security_opt:
+              - no-new-privileges:true
+            user: "65532:65532"
         """;
 
     internal const string HelmValuesExternalSecret =
@@ -246,6 +258,7 @@ internal static class ArtifactGoldens
                 reeve-iot.dev/installation: install-1
                 reeve-iot.dev/spec-hash: abc123def456
             spec:
+              automountServiceAccountToken: false
               containers:
               - env:
                 - name: REEVE_WORKLOAD_TOKEN
@@ -269,6 +282,7 @@ internal static class ArtifactGoldens
                   runAsNonRoot: true
                   seccompProfile:
                     type: RuntimeDefault
+              enableServiceLinks: false
         """;
 
     internal const string KubernetesManifestWithPodPatch =
@@ -298,6 +312,7 @@ internal static class ArtifactGoldens
                 reeve-iot.dev/installation: install-1
                 reeve-iot.dev/spec-hash: abc123def456
             spec:
+              automountServiceAccountToken: false
               containers:
               - env:
                 - name: REEVE_WORKLOAD_TOKEN
@@ -321,6 +336,7 @@ internal static class ArtifactGoldens
                   runAsNonRoot: true
                   seccompProfile:
                     type: RuntimeDefault
+              enableServiceLinks: false
               hostname: matter-sidecar
         """;
 }

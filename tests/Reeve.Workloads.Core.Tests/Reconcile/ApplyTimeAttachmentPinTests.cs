@@ -157,17 +157,18 @@ public sealed class ApplyTimeAttachmentPinTests
     }
 
     [Fact]
-    public async Task A_workload_with_no_pin_applies_without_reading_the_network()
+    public async Task An_operatorNetwork_workload_with_no_pin_parks_drifted_and_never_applies()
     {
         var harness = new Harness { Pin = null };
         var instance = harness.NewInstance();
         var engine = harness.Build();
 
-        var outcome = await engine.ReconcileInstanceAsync(instance);
+        var parked = await engine.ReconcileInstanceAsync(instance);
 
-        outcome.Reason.Should().NotBe(WorkloadReconcileReason.AttachmentConfigDrifted);
-        outcome.Reason.Should().NotBe(WorkloadReconcileReason.AttachmentExistenceUnverifiable);
-        harness.Provider.ApplyCountFor(instance.Id).Should().Be(1);
+        parked.Reason.Should().Be(WorkloadReconcileReason.AttachmentConfigDrifted,
+            "an operatorNetwork spec applies only against a network configuration the operator accepted (fail-closed)");
+        parked.PendingApply.Should().BeTrue();
+        harness.Provider.ApplyCountFor(instance.Id).Should().Be(0);
         harness.Provider.AttachmentExistenceCallCount.Should().Be(0, "nothing is pinned, so nothing is checked");
     }
 

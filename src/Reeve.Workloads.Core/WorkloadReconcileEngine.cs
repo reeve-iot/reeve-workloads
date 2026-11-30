@@ -121,7 +121,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         try
         {
             var built = await WorkloadReconcileDesiredSpec
-                .BuildParametersAsync(parameterSecrets, parameterReferenceResolver, inputs, replay, cancellationToken)
+                .BuildParametersAsync(parameterSecrets, parameterReferenceResolver, inputs, replay, cancellationToken, instance)
                 .ConfigureAwait(false);
             if (built.StoredSpecPolicyFallbackParameter is { } fallbackParameter)
             {
@@ -862,13 +862,22 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         }
 
         var pinned = instance.ReadAttachmentPin();
-        if (pinned.Verdict == WorkloadDocumentVerdict.Absent)
-        {
-            return null;
-        }
-
         var attachments = network.Attachments;
         var named = attachments.Count == 0 ? "(none)" : string.Join(", ", attachments);
+
+        if (pinned.Verdict == WorkloadDocumentVerdict.Absent)
+        {
+            // Fail-closed: an operatorNetwork spec only applies against a network configuration the operator accepted.
+            logger.LogWarning(
+                "Workload {InstanceId} applies an operatorNetwork spec ({Attachments}) but has no attachment pin — refusing the apply (fail-closed).",
+                instance.Id, named);
+            return AttachmentPark(
+                instance,
+                desired,
+                WorkloadReconcileReason.AttachmentConfigDrifted,
+                $"This workload is to be attached to the operator network(s) {named}, but no network configuration has been accepted for it. " +
+                "It is applied once the network is accepted.");
+        }
 
         if (pinned.Value is not { } pin)
         {

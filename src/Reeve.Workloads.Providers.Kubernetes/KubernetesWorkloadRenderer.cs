@@ -236,6 +236,10 @@ internal sealed class KubernetesWorkloadRenderer
         {
             Containers = new List<V1Container> { container },
             Volumes = volumes.Count > 0 ? volumes : null,
+            // Workloads run without a cluster identity: the namespace's default ServiceAccount token is not mounted,
+            // and the namespace's services are not injected as environment variables.
+            AutomountServiceAccountToken = false,
+            EnableServiceLinks = false,
         };
 
         pod.SecurityContext = RenderPodSecurityContext(spec.Privileges);
