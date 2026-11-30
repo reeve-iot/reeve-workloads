@@ -22,6 +22,12 @@ public static class SpecHasher
     public static string Compute(WorkloadDesiredSpec spec)
         => Compute(spec, null);
 
+    /// <summary>The version of the runtime hardening the providers render around a spec (non-root user,
+    /// <c>no-new-privileges</c>, no ServiceAccount token, the node-local state mount). It is hashed so that raising it
+    /// re-applies every workload once: the engine applies only on a hash change, and a workload left running under an
+    /// older baseline would keep the privileges the newer one takes away. 2 is the 1.2.0 audit baseline.</summary>
+    internal const int SecurityBaseline = 2;
+
     /// <summary>Computes the hash and includes opaque parameter references while excluding their resolved values.</summary>
     public static string Compute(WorkloadDesiredSpec spec, IReadOnlyDictionary<string, string?>? parameterReferencesForHash)
     {
@@ -49,6 +55,7 @@ public static class SpecHasher
                 w.WriteEndObject();
             }
 
+            w.WriteNumber("securityBaseline", SecurityBaseline);
             w.WriteString(GroupIdCanonicalKey, spec.GroupId);
             w.WriteString("workloadId", spec.WorkloadId);
             w.WriteString("inst8", spec.Inst8);

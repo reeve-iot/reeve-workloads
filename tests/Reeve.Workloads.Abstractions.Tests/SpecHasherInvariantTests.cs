@@ -346,7 +346,7 @@ public sealed class SpecHasherInvariantTests
             },
         };
 
-    private const string NetworkSpecHash = "6508aeefafed9d094a03aaa79c9fff9fadd218a0ed761aecd5efe7b9e567e5c4";
+    private const string NetworkSpecHash = "025afe33100a0921201d6a62f6500fc911caffcb2cb6425b5352c23ee1448af2";
 
     [Fact]
     public void A_spec_without_attachments_hashes_byte_identically()
@@ -355,7 +355,7 @@ public sealed class SpecHasherInvariantTests
     }
 
     private const string NetworkSpecCanonicalBody = """
-        {"pluginTypeId":"com.reeve.x","workloadId":"w","inst8":"11111111","provider":"kubernetes","image":"ghcr.io/x@sha256:1111111111111111111111111111111111111111111111111111111111111111","platforms":["linux/amd64","linux/arm64"],"kind":"single-node","nodeSelector":{},"network":{"hostNetwork":true,"mdns":true,"ipv6Required":false,"ports":[{"name":"api","port":8080,"protocol":"TCP"},{"name":"mdns","port":5353,"protocol":"UDP"}]},"privileges":{"capabilities":["NET_ADMIN","NET_RAW"],"privileged":false,"runAsRoot":false,"tunDevice":false,"dbusHostPath":null,"devicePaths":["/dev/ttyUSB0","/dev/ttyUSB1"]},"volumes":[{"id":"a","mountPath":"/a","size":"1Gi","criticality":"cache","accessMode":"rwo"},{"id":"b","mountPath":"/b","size":"2Gi","criticality":"critical","accessMode":"rwo"}],"configMapMounts":[],"health":{"mode":"container","heartbeatSeconds":0},"env":[{"name":"A","kind":"literal","value":"1"},{"name":"B","kind":"literal","value":"2"}]}
+        {"securityBaseline":2,"pluginTypeId":"com.reeve.x","workloadId":"w","inst8":"11111111","provider":"kubernetes","image":"ghcr.io/x@sha256:1111111111111111111111111111111111111111111111111111111111111111","platforms":["linux/amd64","linux/arm64"],"kind":"single-node","nodeSelector":{},"network":{"hostNetwork":true,"mdns":true,"ipv6Required":false,"ports":[{"name":"api","port":8080,"protocol":"TCP"},{"name":"mdns","port":5353,"protocol":"UDP"}]},"privileges":{"capabilities":["NET_ADMIN","NET_RAW"],"privileged":false,"runAsRoot":false,"tunDevice":false,"dbusHostPath":null,"devicePaths":["/dev/ttyUSB0","/dev/ttyUSB1"]},"volumes":[{"id":"a","mountPath":"/a","size":"1Gi","criticality":"cache","accessMode":"rwo"},{"id":"b","mountPath":"/b","size":"2Gi","criticality":"critical","accessMode":"rwo"}],"configMapMounts":[],"health":{"mode":"container","heartbeatSeconds":0},"env":[{"name":"A","kind":"literal","value":"1"},{"name":"B","kind":"literal","value":"2"}]}
         """;
 
     [Fact]
@@ -368,7 +368,8 @@ public sealed class SpecHasherInvariantTests
     public void The_base_hash_is_that_body_plus_the_two_evicted_members_and_nothing_else()
     {
         const string beforeTheEviction = "b16691885f9ebf7dbc16cbd4edccd6387689d95fcc9c054c6e327b7b150ce02e";
-        var restored = NetworkSpecCanonicalBody.Replace(
+        // The historical hash predates the security baseline member as well.
+        var restored = NetworkSpecCanonicalBody.Replace("{\"securityBaseline\":2,", "{", StringComparison.Ordinal).Replace(
             "\"health\":{\"mode\":\"container\",\"heartbeatSeconds\":0}",
             "\"health\":{\"mode\":\"container\",\"adapterType\":null,\"heartbeatSeconds\":0},\"protocol\":{\"version\":\"1\",\"minSupported\":\"1\"}",
             StringComparison.Ordinal);
@@ -394,5 +395,12 @@ public sealed class SpecHasherInvariantTests
     {
         SpecHasher.Compute(NetworkSpec(["iot-macvlan"]))
             .Should().NotBe(SpecHasher.Compute(NetworkSpec()));
+    }
+
+    [Fact]
+    public void The_security_baseline_is_hashed_so_raising_it_reapplies_every_workload()
+    {
+        SpecHasher.SecurityBaseline.Should().Be(2);
+        NetworkSpecCanonicalBody.Should().StartWith("{\"securityBaseline\":2,");
     }
 }

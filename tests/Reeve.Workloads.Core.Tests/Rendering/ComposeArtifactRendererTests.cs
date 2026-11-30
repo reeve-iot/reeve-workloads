@@ -199,7 +199,19 @@ public sealed class ComposeArtifactRendererTests
         Renderer.Render(Spec(privileges: new ResolvedPrivileges { RunAsRoot = true }), External())
             .PrimaryContent.Should().Contain("    user: \"0\"");
         Renderer.Render(Spec(privileges: new ResolvedPrivileges { RunAsRoot = false }), External())
-            .PrimaryContent.Should().NotContain("user:");
+            .PrimaryContent.Should().Contain("    user: \"65532:65532\"",
+                "without consent to run as root the service runs as a fixed non-root user, never the image's choice");
+        Renderer.Render(Spec(privileges: null), External())
+            .PrimaryContent.Should().Contain("    user: \"65532:65532\"");
+    }
+
+    [Fact]
+    public void Every_service_sets_no_new_privileges()
+    {
+        Renderer.Render(Spec(privileges: null), External())
+            .PrimaryContent.Should().Contain("    security_opt:\n      - no-new-privileges:true\n");
+        Renderer.Render(Spec(privileges: new ResolvedPrivileges { RunAsRoot = true, Privileged = true }), External())
+            .PrimaryContent.Should().Contain("      - no-new-privileges:true\n");
     }
 
     [Fact]

@@ -17,11 +17,11 @@ public sealed class SpecHasherGoldenTests
     private const string MatterDigest = "sha256:" + "1111111111111111111111111111111111111111111111111111111111111111";
     private const string BleDigest = "sha256:" + "2222222222222222222222222222222222222222222222222222222222222222";
 
-    private const string MatterGoldenHash = "0f34d52ab3d2dadffd9a3370798e6b5ed2bd2b4effa1d666a8122fa8bb0c1ba4";
+    private const string MatterGoldenHash = "11a058e52d1d500f642a717e5155349493098363dc302e2175dc235274db4c12";
 
-    private const string BluetoothGoldenHash = "4d0dde112ae43defb64b013c5b1105ba77eb22f3734548f1bff5d73801568f03";
+    private const string BluetoothGoldenHash = "c720458803c32b17301b2165db00d167aa35f8d97a2d94ecf390c199ffad6bdb";
 
-    private const string ScanPerNodeGoldenHash = "7193b2c7314be9140e876a1757964e2e22998639c751dec6c3df5488b1717e2f";
+    private const string ScanPerNodeGoldenHash = "de9b822505ff77d1cc378c1c66d5e637b35d4582924a176e62e8953df2c596e8";
 
     [Fact]
     public void The_canonical_key_for_the_owning_plugin_type_is_frozen()
