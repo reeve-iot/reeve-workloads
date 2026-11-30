@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.3.0 - 2026-11-30
+
 Security fixes from an audit of 1.2.0. The consent model is unchanged: a plugin publisher is untrusted with respect to
 container privileges, and every update and parameter edit is compared with the profile the operator consented to.
 

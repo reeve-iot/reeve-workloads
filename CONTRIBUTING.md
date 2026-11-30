@@ -145,14 +145,15 @@ provider package of your own is described in [Writing a provider](docs/writing-a
    records what a consumer or operator must change.
 3. Merge to `main`, then push the tag `vX.Y.Z` on `main`.
 
-The `Release` workflow takes the version from the tag, builds, runs the unit tests, packs, and pushes every package,
-symbols included, to nuget.org. A second job then creates the GitHub Release for the tag, with the tag's `CHANGELOG.md`
-section as its notes; the first job checks that the section exists before anything is pushed. If only the second job
-fails, re-run that job. The push does not skip duplicates: a stable version is published once, and a re-cut release
-needs a new version.
+The `Release` workflow takes the version from the tag. Its `build` job builds, runs the unit tests and packs, and hands
+the packages to the `publish` job as a workflow artifact. `publish` runs in the `nuget` environment, checks out no
+repository code, and pushes every package, symbols included, to nuget.org. A third job then creates the GitHub Release
+for the tag, with the tag's `CHANGELOG.md` section as its notes; the `build` job checks that the section exists before
+anything is pushed. If only the GitHub Release job fails, re-run that job. The push does not skip duplicates: a stable
+version is published once, and a re-cut release needs a new version.
 
-Publishing uses nuget.org trusted publishing. `NuGet/login@v1` exchanges the workflow's GitHub OIDC token for a
-short-lived API key, so no key is stored. The account name is the `NUGET_USER` Actions variable, and the account
+Publishing uses nuget.org trusted publishing. `NuGet/login` (pinned by SHA) exchanges the workflow's GitHub OIDC
+token for a short-lived API key, so no key is stored. The account name is the `NUGET_USER` Actions variable, and the account
 holds a trusted publishing policy for this repository and `release.yml`.
 
 `README.md` is packed into every package as the NuGet readme, so every link in it is absolute.
