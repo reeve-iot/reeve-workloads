@@ -159,6 +159,21 @@ internal static partial class WorkloadDocumentMapper
         SpecHash = spec.SpecHash,
     };
 
+    /// <summary>Specs stored before 1.2.1 carry <c>{root}/{pluginTypeId}/{workloadId}/{subdir}</c>. The subdir is
+    /// publisher-controlled and a bind source follows symlinks on the node, so a restored spec is cut back to the
+    /// fixed per-workload directory, exactly as a freshly computed spec is.</summary>
+    internal static string CanonicalNodeLocalStatePath(string hostPath, string groupId, string workloadId)
+    {
+        if (string.IsNullOrEmpty(hostPath) || string.IsNullOrEmpty(groupId) || string.IsNullOrEmpty(workloadId))
+        {
+            return hostPath;
+        }
+
+        var anchor = $"/{groupId}/{workloadId}";
+        var at = hostPath.IndexOf(anchor + "/", StringComparison.Ordinal);
+        return at < 0 ? hostPath : hostPath[..(at + anchor.Length)];
+    }
+
     private static WorkloadDesiredSpec FromDocument(WorkloadSpecDocument document) => new()
     {
         GroupInstanceId = document.ModuleInstanceId,
@@ -220,7 +235,11 @@ internal static partial class WorkloadDocumentMapper
                     .Select(path => new ResolvedHostPath { HostPath = path.HostPath, MountPath = path.MountPath })
                     .ToList(),
                 NodeLocalState = privileges.NodeLocalState is { } state
-                    ? new ResolvedNodeLocalState { HostPath = state.HostPath, Criticality = Parse<VolumeCriticality>(state.Criticality) }
+                    ? new ResolvedNodeLocalState
+                    {
+                        HostPath = CanonicalNodeLocalStatePath(state.HostPath, document.ModuleId, document.WorkloadId),
+                        Criticality = Parse<VolumeCriticality>(state.Criticality),
+                    }
                     : null,
             }
             : null,
