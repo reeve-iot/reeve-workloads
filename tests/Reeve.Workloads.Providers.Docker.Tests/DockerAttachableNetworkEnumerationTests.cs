@@ -72,7 +72,7 @@ public sealed class DockerAttachableNetworkEnumerationTests
     {
         var declared = typeof(IDockerNetworkManager).GetMethods();
 
-        declared.Should().OnlyContain(m => m.IsAbstract, "no member may carry a default implementation");
+        declared.Should().NotBeEmpty().And.OnlyContain(m => m.IsAbstract, "no member may carry a default implementation");
         declared.Select(m => m.Name).Should().BeEquivalentTo(
             [nameof(IDockerNetworkManager.EnsureSharedNetworkAsync),
              nameof(IDockerNetworkManager.ListAttachableNetworksAsync),

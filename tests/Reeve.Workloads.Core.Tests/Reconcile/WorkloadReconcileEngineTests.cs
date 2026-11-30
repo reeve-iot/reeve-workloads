@@ -1853,8 +1853,8 @@ public sealed class WorkloadReconcileEngineTests
         }
 
         harness.Provider.ApplyCountFor(instance.Id).Should().BeGreaterThan(10, "every pass re-applied");
-        states.Take(4).Should().AllSatisfy(s => s.State.Should().Be(WorkloadInstanceState.Deploying));
-        states.Skip(5).Should().AllSatisfy(s => s.Should().Be((WorkloadInstanceState.Degraded, WorkloadStateReason.Provisioning)),
+        states.Take(4).Should().NotBeEmpty().And.AllSatisfy(s => s.State.Should().Be(WorkloadInstanceState.Deploying));
+        states.Skip(5).Should().NotBeEmpty().And.AllSatisfy(s => s.Should().Be((WorkloadInstanceState.Degraded, WorkloadStateReason.Provisioning)),
             "a re-apply of the held spec neither moves a stalled deploy back to Deploying nor restarts its clock");
         instance.DeployStartedAtUtc.Should().Be(StallT0);
         instance.StateMessage.Should().Contain("unbound immediate PersistentVolumeClaims");

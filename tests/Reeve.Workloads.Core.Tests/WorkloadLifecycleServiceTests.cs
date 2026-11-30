@@ -1041,9 +1041,9 @@ public sealed class WorkloadLifecycleServiceTests
         await svc.BeginUninstallAsync(pluginInstanceId, WorkloadRetention.PurgeAll);
 
         var rows = await h.Repository.ListByPluginInstanceAsync(pluginInstanceId);
-        rows.Should().OnlyContain(r => r.State == WorkloadInstanceState.Terminating);
-        rows.Should().OnlyContain(r => r.StateReason == WorkloadStateReason.Uninstalling);
-        rows.Should().OnlyContain(r => r.Retention == WorkloadRetention.PurgeAll, "the chosen retention is persisted on each row");
+        rows.Should().NotBeEmpty().And.OnlyContain(r => r.State == WorkloadInstanceState.Terminating);
+        rows.Should().NotBeEmpty().And.OnlyContain(r => r.StateReason == WorkloadStateReason.Uninstalling);
+        rows.Should().NotBeEmpty().And.OnlyContain(r => r.Retention == WorkloadRetention.PurgeAll, "the chosen retention is persisted on each row");
         h.Bus.Published.Should().Contain(p => p.Channel == WorkloadClusterChannels.ReconcileRequest,
             "uninstall nudges the reconciler to run the teardown");
     }
@@ -1061,7 +1061,7 @@ public sealed class WorkloadLifecycleServiceTests
         await svc.BeginUninstallAsync(pluginInstanceId, WorkloadRetention.RetainAll);
 
         (await h.Repository.ListByPluginInstanceAsync(pluginInstanceId))
-            .Should().OnlyContain(r => r.State == WorkloadInstanceState.Terminating);
+            .Should().NotBeEmpty().And.OnlyContain(r => r.State == WorkloadInstanceState.Terminating);
     }
 
     [Fact]
@@ -1405,7 +1405,7 @@ public sealed class WorkloadLifecycleServiceTests
 
         await svc.CompleteTeardownAsync(instance);
 
-        h.Sinks.CreatedFor.Should().OnlyContain(id => id == instance.GroupInstanceId);
+        h.Sinks.CreatedFor.Should().NotBeEmpty().And.OnlyContain(id => id == instance.GroupInstanceId);
         h.Issues.Cleared.Should().BeEquivalentTo(new[]
         {
             WorkloadRepairsScanner.StuckCode(instance.WorkloadId),
@@ -1718,7 +1718,7 @@ public sealed class WorkloadLifecycleServiceTests
 
         await svc.BeginUninstallAsync(pluginInstanceId, WorkloadRetention.RetainAll);
 
-        h.Sinks.CreatedFor.Should().OnlyContain(id => id == pluginInstanceId);
+        h.Sinks.CreatedFor.Should().NotBeEmpty().And.OnlyContain(id => id == pluginInstanceId);
         h.Issues.Cleared.Should().Contain(WorkloadRepairsScanner.StuckCode(instance.WorkloadId));
     }
 
@@ -2054,7 +2054,7 @@ public sealed class WorkloadLifecycleServiceTests
         await svc.BeginUninstallAsync(pluginInstanceId, WorkloadRetention.RetainAll);
 
         (await h.Repository.ListByPluginInstanceAsync(pluginInstanceId))
-            .Should().OnlyContain(r => r.State == WorkloadInstanceState.Terminating,
+            .Should().NotBeEmpty().And.OnlyContain(r => r.State == WorkloadInstanceState.Terminating,
                 "a token-service fault is logged, never fatal to the uninstall — every row is still flipped Terminating");
     }
 

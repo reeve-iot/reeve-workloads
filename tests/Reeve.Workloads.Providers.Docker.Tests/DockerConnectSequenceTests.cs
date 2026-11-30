@@ -56,7 +56,7 @@ public sealed class DockerConnectSequenceTests
             "declared order is the connect sequence, and the connect sequence is what decides which endpoint the "
             + "daemon elects as the default gateway — a sorted list would read alpha, mid, zeta");
 
-        daemon.ConnectedContainerIds.Should().OnlyContain(id => id == ContainerId,
+        daemon.ConnectedContainerIds.Should().NotBeEmpty().And.OnlyContain(id => id == ContainerId,
             "each attachment is joined to the container that was just created");
     }
 

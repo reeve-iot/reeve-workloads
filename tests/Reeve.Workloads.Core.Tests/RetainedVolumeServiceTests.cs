@@ -192,10 +192,10 @@ public sealed class RetainedVolumeServiceTests
 
         reattached.Should().Be(2, "both of the re-granted instance's active rows are marked reattached");
         var active = await svc.ListActiveAsync();
-        active.Should().OnlyContain(r => r.SourceWorkloadInstanceId == other.Id,
+        active.Should().NotBeEmpty().And.OnlyContain(r => r.SourceWorkloadInstanceId == other.Id,
             "the re-granted instance's rows left the active set; the OTHER instance's row is untouched");
         var scan = await svc.ListOlderThanAsync(TimeSpan.FromDays(90), Now);
-        scan.Should().OnlyContain(r => r.SourceWorkloadInstanceId == other.Id,
+        scan.Should().NotBeEmpty().And.OnlyContain(r => r.SourceWorkloadInstanceId == other.Id,
             "the reattached now-live volumes are excluded from the 90-day informational scan");
 
         (await svc.MarkReattachedForInstanceAsync(regranted.Id, Now.AddDays(1))).Should().Be(0);
@@ -219,10 +219,10 @@ public sealed class RetainedVolumeServiceTests
 
         purged.Should().Be(2, "both of the PurgeAll-uninstalled instance's active rows are marked purged");
         var active = await svc.ListActiveAsync();
-        active.Should().OnlyContain(r => r.SourceWorkloadInstanceId == other.Id,
+        active.Should().NotBeEmpty().And.OnlyContain(r => r.SourceWorkloadInstanceId == other.Id,
             "the PurgeAll-uninstalled instance's rows left the active set; the OTHER instance's row is untouched");
         var scan = await svc.ListOlderThanAsync(TimeSpan.FromDays(90), Now);
-        scan.Should().OnlyContain(r => r.SourceWorkloadInstanceId == other.Id,
+        scan.Should().NotBeEmpty().And.OnlyContain(r => r.SourceWorkloadInstanceId == other.Id,
             "the purged nonexistent volumes are excluded from the 90-day informational scan");
         (await svc.ListAsync()).Should().HaveCount(3, "the records are NEVER deleted — they remain as the audit trail");
 

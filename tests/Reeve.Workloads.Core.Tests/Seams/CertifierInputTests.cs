@@ -190,7 +190,7 @@ public sealed class CertifierInputTests
         var context = await StageContextFactory.BuildAsync(plan);
 
         plan.Workloads.Select(item => item.Certification)
-            .Should().OnlyContain(certification => certification == WorkloadHealthGateCertification.ProviderReady);
+            .Should().NotBeEmpty().And.OnlyContain(certification => certification == WorkloadHealthGateCertification.ProviderReady);
         (await rig.GateStage.UpAsync(context, CancellationToken.None)).Kind
             .Should().Be(Reeve.Pipeline.StageOutcomeKind.Done);
         rig.Certifier.Requests.Should().BeEmpty();

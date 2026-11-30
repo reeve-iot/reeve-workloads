@@ -70,7 +70,7 @@ public sealed class DockerStatusMapperFleetTests
             client, [Reference(Running), Reference(Exited)], CancellationToken.None);
 
         statuses.Should().HaveCount(2);
-        statuses.Values.Should().OnlyContain(s => s.Phase == WorkloadProviderPhase.Unknown);
+        statuses.Values.Should().NotBeEmpty().And.OnlyContain(s => s.Phase == WorkloadProviderPhase.Unknown);
     }
 
     [Fact]

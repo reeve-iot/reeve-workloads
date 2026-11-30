@@ -130,7 +130,7 @@ public sealed class DockerStaticValidationTests
 
         BlockingErrors(checks).Select(c => c.Id).Should()
             .BeEquivalentTo(new[] { PerNodeId, PodPatchId, ConfigMapId, HttpHealthId });
-        checks.Should().OnlyContain(c => !c.Passed && c.Severity == PreflightSeverity.Error);
+        checks.Should().NotBeEmpty().And.OnlyContain(c => !c.Passed && c.Severity == PreflightSeverity.Error);
     }
 
     private static IReadOnlyList<PreflightCheck> BlockingErrors(IReadOnlyList<PreflightCheck> checks) =>

@@ -139,7 +139,7 @@ public sealed class WorkloadUpdateAbandonServiceTests
 
         await f.Service.AbandonAsync(intent.Id, Actor);
 
-        intent.Steps.Should().OnlyContain(s => s.State == WorkloadUpdateStepState.GateWaiting);
+        intent.Steps.Should().NotBeEmpty().And.OnlyContain(s => s.State == WorkloadUpdateStepState.GateWaiting);
     }
 
     [Fact]
@@ -242,7 +242,7 @@ public sealed class WorkloadUpdateAbandonServiceTests
         result.Outcome.Should().Be(WorkloadUpdateOutcome.RollbackFailed);
         result.IsTerminal.Should().BeTrue();
         result.Message.Should().Contain("NOT restored");
-        intent.Steps.Should().OnlyContain(s =>
+        intent.Steps.Should().NotBeEmpty().And.OnlyContain(s =>
             s.State == WorkloadUpdateStepState.Failed && s.Step == WorkloadUpdatePhase.RollbackFailed);
     }
 
@@ -399,7 +399,7 @@ public sealed class WorkloadUpdateAbandonServiceTests
         result.Direction.Should().Be(WorkloadUpdateDirection.Forward, "no rollback ran");
         result.Message.Should().Contain("'stage.host.newer-build'").And.Contain("nothing was undone");
         intent.Error.Should().Contain("'stage.host.newer-build'");
-        intent.Steps.Should().OnlyContain(step => step.Progress == WorkloadUpdateStepProgress.Failed);
+        intent.Steps.Should().NotBeEmpty().And.OnlyContain(step => step.Progress == WorkloadUpdateStepProgress.Failed);
         f.Repo.UpdateCallCount.Should().Be(1, "turned and ended in one save");
         f.Audit.Entries.Should().ContainSingle();
     }

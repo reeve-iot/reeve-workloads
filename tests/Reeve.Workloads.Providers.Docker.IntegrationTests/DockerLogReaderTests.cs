@@ -57,13 +57,13 @@ public sealed class DockerLogReaderTests
 
             var texts = LineTexts(full);
             texts.Should().Contain("hello-A").And.Contain("hello-B");
-            full.Lines.Should().OnlyContain(l => !l.IsRestartMarker, "no previous container was requested");
+            full.Lines.Should().NotBeEmpty().And.OnlyContain(l => !l.IsRestartMarker, "no previous container was requested");
 
             texts.Should().Contain(t => t == "hello-A", "the line is exactly the payload, header-free");
-            full.Lines.Should().OnlyContain(
+            full.Lines.Should().NotBeEmpty().And.OnlyContain(
                 l => l.AtUtc.HasValue && l.AtUtc.Value.Offset == TimeSpan.Zero,
                 "the daemon is asked for timestamps and every line carries its UTC time with the prefix stripped");
-            full.Lines.Should().OnlyContain(
+            full.Lines.Should().NotBeEmpty().And.OnlyContain(
                 l => l.Text.All(ch => ch >= ' ' || ch == '\t'),
                 "no docker stream-framing header bytes may leak into the log text");
 

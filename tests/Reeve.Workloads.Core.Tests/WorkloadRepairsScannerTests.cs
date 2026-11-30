@@ -422,7 +422,7 @@ public sealed class WorkloadRepairsScannerTests
         var spy = h.RegistryFor(i.GroupInstanceId);
         spy.Raises.Should().ContainSingle(r => r.Code == WorkloadRepairsScanner.StuckCode(i.WorkloadId),
             "a stable stuck condition must raise/push exactly once, not once per ~2-min pass");
-        spy.RaisedCodes.Should().OnlyContain(c => c == WorkloadRepairsScanner.StuckCode(i.WorkloadId));
+        spy.RaisedCodes.Should().NotBeEmpty().And.OnlyContain(c => c == WorkloadRepairsScanner.StuckCode(i.WorkloadId));
     }
 
     [Fact]

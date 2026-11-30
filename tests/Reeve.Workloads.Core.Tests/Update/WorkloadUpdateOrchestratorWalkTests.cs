@@ -118,7 +118,7 @@ public sealed class WorkloadUpdateOrchestratorWalkTests
 
         intent.Outcome.Should().Be(WorkloadUpdateOutcome.RollbackFailed);
         intent.Error.Should().Contain("The rollback could not be walked");
-        intent.Steps.Should().OnlyContain(step => step.Progress == WorkloadUpdateStepProgress.Failed);
+        intent.Steps.Should().NotBeEmpty().And.OnlyContain(step => step.Progress == WorkloadUpdateStepProgress.Failed);
         h.Provider.AppliedInOrder.Should().BeEmpty("nothing is restored without a journal to walk back");
         result.IsTerminal.Should().BeTrue();
     }
@@ -168,7 +168,7 @@ public sealed class WorkloadUpdateOrchestratorWalkTests
 
         r.IsTerminal.Should().BeTrue();
         intent.Outcome.Should().Be(WorkloadUpdateOutcome.RolledBack);
-        intent.Steps.Should().OnlyContain(step => step.Progress == WorkloadUpdateStepProgress.Undone);
+        intent.Steps.Should().NotBeEmpty().And.OnlyContain(step => step.Progress == WorkloadUpdateStepProgress.Undone);
         h.Planner.BuildCount.Should().Be(builds, "nothing to undo needs no plan");
         h.Provider.AppliedInOrder.Should().BeEmpty();
     }
@@ -246,7 +246,7 @@ public sealed class WorkloadUpdateOrchestratorWalkTests
 
         intent.Phase.Should().Be(WorkloadUpdatePhase.RollbackFailed);
         intent.Error.Should().Contain("the host refused").And.Contain("irreversible");
-        intent.Steps.Should().OnlyContain(step => step.State == WorkloadUpdateStepState.Failed);
+        intent.Steps.Should().NotBeEmpty().And.OnlyContain(step => step.State == WorkloadUpdateStepState.Failed);
     }
 
     [Fact]

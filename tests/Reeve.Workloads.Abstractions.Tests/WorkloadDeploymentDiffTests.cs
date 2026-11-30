@@ -205,7 +205,7 @@ public sealed class WorkloadDeploymentDiffTests
         var added = diff.Workloads.Single(w => w.WorkloadId == "added");
         added.FromExtensions.Should().BeNull();
         added.ToExtensions.For("acme")!.Value.GetProperty("tier").GetString().Should().Be("platinum");
-        diff.Workloads.Should().OnlyContain(w => !w.PreviousUnreadable, "both sides were read");
+        diff.Workloads.Should().NotBeEmpty().And.OnlyContain(w => !w.PreviousUnreadable, "both sides were read");
     }
 
     [Fact]

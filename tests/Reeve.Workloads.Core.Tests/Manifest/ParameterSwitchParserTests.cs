@@ -72,7 +72,7 @@ public sealed class ParameterSwitchParserTests
         var wire = JsonSerializer.Serialize(parameters, WorkloadJsonDefaults.CanonicalWire);
         JsonSerializer.Deserialize<List<WorkloadParameter>>(wire, WorkloadJsonDefaults.CanonicalWire)
             .Should().BeEquivalentTo(parameters);
-        parameters.Skip(1).Should().OnlyContain(p => p.Widget == null && p.EnumLabels == null && p.Reveals == null);
+        parameters.Skip(1).Should().NotBeEmpty().And.OnlyContain(p => p.Widget == null && p.EnumLabels == null && p.Reveals == null);
     }
 
     [Theory]

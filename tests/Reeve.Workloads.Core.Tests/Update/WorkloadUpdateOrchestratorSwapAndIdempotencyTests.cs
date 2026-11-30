@@ -193,7 +193,7 @@ public sealed class WorkloadUpdateOrchestratorSwapAndIdempotencyTests
         r.IsTerminal.Should().BeTrue();
         intent.Outcome.Should().Be(WorkloadUpdateOutcome.RollbackFailed);
         intent.Error.Should().Contain(ScriptedHostStage.IrreversibleReason).And.Contain("nothing was undone");
-        intent.Steps.Should().OnlyContain(step => step.Progress == WorkloadUpdateStepProgress.Failed);
+        intent.Steps.Should().NotBeEmpty().And.OnlyContain(step => step.Progress == WorkloadUpdateStepProgress.Failed);
         intent.ReadStageJournal().Value!.Direction.Should().Be(Reeve.Pipeline.PipelineDirection.Forward);
         intent.Direction.Should().Be(WorkloadUpdateDirection.Forward, "no rollback ran");
         h.Effects.CommitInstalledVersionCount.Should().Be(1, "the committed version is not put back under the host stage");

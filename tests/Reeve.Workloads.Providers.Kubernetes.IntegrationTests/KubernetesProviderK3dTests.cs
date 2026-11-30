@@ -473,7 +473,7 @@ public sealed class KubernetesProviderK3dTests
 
             await provider.ResumeAsync(reference, ct);
             (await raw.BatchV1.ListNamespacedJobAsync(Namespace, labelSelector: selector, cancellationToken: ct))
-                .Items.Should().OnlyContain(j => j.Spec.Suspend != true, "resume over a finished run is a no-op too");
+                .Items.Should().NotBeEmpty().And.OnlyContain(j => j.Spec.Suspend != true, "resume over a finished run is a no-op too");
 
             const string heldRunId = "r2";
             var heldRun = BuildScanSpec(instanceId, inst8, pendingScanRunId: heldRunId, readyNodeNames: nodeNames, image: WorkloadImage);

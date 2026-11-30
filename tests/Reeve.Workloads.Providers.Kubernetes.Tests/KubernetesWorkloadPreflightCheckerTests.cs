@@ -991,7 +991,7 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
             Settings(),
             cluster);
 
-        r.Checks.Where(c => c.Id != "api-reachable").Should().OnlyContain(c => !c.Passed && c.Severity == PreflightSeverity.Info);
+        r.Checks.Where(c => c.Id != "api-reachable").Should().NotBeEmpty().And.OnlyContain(c => !c.Passed && c.Severity == PreflightSeverity.Info);
         r.AllPassed.Should().BeFalse();
         r.HasBlockingError.Should().BeFalse();
     }

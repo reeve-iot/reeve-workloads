@@ -154,7 +154,7 @@ public sealed class KubernetesObjectClientDeleteJobsTests
 
         harness.JobDeletes.Select(d => d.Name).Should().BeEquivalentTo(
             new[] { "reeve-wl-abcd1234-node1-run1", "reeve-wl-abcd1234-node1-run2" });
-        harness.JobDeletes.Should().OnlyContain(d => d.Propagation == "Background");
+        harness.JobDeletes.Should().NotBeEmpty().And.OnlyContain(d => d.Propagation == "Background");
         harness.JobListSelector.Should().Be(ExpectedInstanceSelector, "a null exceptRunId adds no notin clause");
     }
 

@@ -381,7 +381,7 @@ public sealed class DockerVolumeGroupOwnershipTests
 
             await RunScriptAsync(gid, volume);
 
-            files.Should().OnlyContain(f => File.GetUnixFileMode(f).HasFlag(UnixFileMode.GroupWrite), "the retry must not skip the volume");
+            files.Should().NotBeEmpty().And.OnlyContain(f => File.GetUnixFileMode(f).HasFlag(UnixFileMode.GroupWrite), "the retry must not skip the volume");
             File.GetUnixFileMode(volume).Should().HaveFlag(UnixFileMode.SetGroup);
         }
         finally

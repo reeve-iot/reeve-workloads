@@ -63,7 +63,7 @@ public sealed class OutgoingInstanceReconnectTests
 
         outcome.Kind.Should().Be(StageOutcomeKind.Failed);
         outcome.Detail.Should().Contain("SpecHashMismatch");
-        rig.Certifier.Requests.Should().OnlyContain(request => request.OutgoingSpecHash == null);
+        rig.Certifier.Requests.Should().NotBeEmpty().And.OnlyContain(request => request.OutgoingSpecHash == null);
     }
 
     [Fact]

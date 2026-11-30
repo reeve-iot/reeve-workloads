@@ -291,7 +291,7 @@ public sealed class WorkloadInstanceStateMachineTests
     {
         Enum.IsDefined(default(WorkloadInstanceState)).Should().BeFalse();
         WorkloadInstanceStateMachine.AllowedTargets(default).Should().BeEmpty("an unnamed state goes nowhere");
-        Enum.GetValues<WorkloadInstanceState>().Should().OnlyContain(state => (int)state > 0);
+        Enum.GetValues<WorkloadInstanceState>().Should().NotBeEmpty().And.OnlyContain(state => (int)state > 0);
     }
 
     [Fact]

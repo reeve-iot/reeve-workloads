@@ -230,7 +230,7 @@ public sealed class KubernetesLogReaderTests
         var next = WorkloadLogTail.LinesAfter(good.Lines, shown, 100);
 
         next.Lines.Select(l => l.Text).Should().Equal("cur-2");
-        next.Lines.Should().OnlyContain(l => !l.IsGapMarker);
+        next.Lines.Should().NotBeEmpty().And.OnlyContain(l => !l.IsGapMarker);
     }
 
     private sealed class FakePodLogSource : IKubernetesPodLogSource

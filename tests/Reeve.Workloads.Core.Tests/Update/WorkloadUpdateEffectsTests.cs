@@ -284,7 +284,7 @@ public sealed class WorkloadUpdateEffectsTests
             () => _ = new WorkloadUpdateEffects(parameterWriter, modules, clock, log, null!),
         };
 
-        attempts.Should().AllSatisfy(attempt => attempt.Should().Throw<ArgumentNullException>());
+        attempts.Should().NotBeEmpty().And.AllSatisfy(attempt => attempt.Should().Throw<ArgumentNullException>());
     }
 
     private static WorkloadUpdatePlan Plan(

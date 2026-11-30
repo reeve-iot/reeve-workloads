@@ -443,7 +443,7 @@ public sealed class WorkloadUpdateIntentRepositoryTests
 
         members.Select(member => member.CohortOrdinal).Should().Equal(0, 1);
         members[0].IsTerminal.Should().BeTrue();
-        members.Should().OnlyContain(member => context.Entry(member).State == EntityState.Detached);
+        members.Should().NotBeEmpty().And.OnlyContain(member => context.Entry(member).State == EntityState.Detached);
     }
 
     [Fact]
