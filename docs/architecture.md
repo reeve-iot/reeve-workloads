@@ -214,6 +214,11 @@ one provider, and the settings choose where new installs land.
   image's user only when it is a numeric non-zero UID, starts an image that runs as root as `65532:65532`, and refuses
   a named user it cannot verify; Compose artifacts always name `65532:65532`. Docker containers and Compose services
   always run with `no-new-privileges`. The `fsGroup` helper runs a pinned busybox image, never the workload's image.
+- Added capabilities come from a closed list: `NET_ADMIN`, `NET_RAW`, `SYS_ADMIN`, `NET_BIND_SERVICE`, `SETUID` and
+  `SETGID`. Every container drops all capabilities and adds back only the consented ones. `SETUID` and `SETGID` let a
+  workload that starts as root run its other processes as an unprivileged user, so the parser refuses them without
+  `privileges.runAsRoot`. `no-new-privileges` stays on: a process can give up its user, but an executable cannot raise
+  it again. Kubernetes Pod Security Admission allows both at `baseline`, not at `restricted`, and the preflight says so.
 - Node-local state bind-mounts only the fixed directory `{NodeStateRoot}/{pluginTypeId}/{workloadId}`, at the same
   path in the container. The manifest's `subdir` is resolved inside the container, so a symlink planted in the state
   directory cannot move the mount on the node.

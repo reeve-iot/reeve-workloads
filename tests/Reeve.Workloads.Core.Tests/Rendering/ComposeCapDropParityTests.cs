@@ -92,6 +92,7 @@ public sealed class ComposeCapDropParityTests
         new object?[] { new ResolvedPrivileges { Capabilities = new[] { "NET_ADMIN" } } },
         new object?[] { new ResolvedPrivileges { Capabilities = new[] { "NET_ADMIN", "NET_RAW" } } },
         new object?[] { new ResolvedPrivileges { Privileged = true, Capabilities = new[] { "SYS_ADMIN" } } },
+        new object?[] { new ResolvedPrivileges { RunAsRoot = true, Capabilities = new[] { "NET_ADMIN", "NET_RAW", "SETUID", "SETGID" } } },
     };
 
     private static ISet<string> Effective(IEnumerable<string> drop, IEnumerable<string> add)

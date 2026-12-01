@@ -515,7 +515,7 @@ public static class DeploymentManifestParser
                     }
                     else
                     {
-                        errs.Add(new(cPath, $"Unknown capability '{c.GetString()}'. Allowed: NET_ADMIN, NET_RAW, SYS_ADMIN.", DeploymentValidationCodes.UnknownEnumValue));
+                        errs.Add(new(cPath, $"Unknown capability '{c.GetString()}'. Allowed: NET_ADMIN, NET_RAW, SYS_ADMIN, NET_BIND_SERVICE, SETUID, SETGID.", DeploymentValidationCodes.UnknownEnumValue));
                     }
                     i++;
                 }
@@ -640,11 +640,23 @@ public static class DeploymentManifestParser
             };
         }
 
+        var runAsRoot = ReadOptionalBoolChecked(priv, "runAsRoot", $"{path}.runAsRoot", errs);
+        if (!runAsRoot)
+        {
+            foreach (var cap in caps.Where(RequiresRunAsRoot).Distinct())
+            {
+                errs.Add(new(
+                    $"{path}.capabilities",
+                    $"Capability '{CapabilityName(cap)}' requires privileges.runAsRoot: it only lets a process that starts as root change its user or groups.",
+                    DeploymentValidationCodes.CapabilityRequiresRunAsRoot));
+            }
+        }
+
         return new WorkloadPrivileges
         {
             Capabilities = caps,
             Privileged = ReadOptionalBoolChecked(priv, "privileged", $"{path}.privileged", errs),
-            RunAsRoot = ReadOptionalBoolChecked(priv, "runAsRoot", $"{path}.runAsRoot", errs),
+            RunAsRoot = runAsRoot,
             FsGroup = ReadFsGroup(priv, $"{path}.fsGroup", errs),
             HostDbus = ReadOptionalBoolChecked(priv, "hostDbus", $"{path}.hostDbus", errs),
             TunDevice = ReadOptionalBoolChecked(priv, "tunDevice", $"{path}.tunDevice", errs),
@@ -1574,7 +1586,19 @@ public static class DeploymentManifestParser
         "NET_RAW" => WorkloadCapability.NetRaw,
         "SYS_ADMIN" => WorkloadCapability.SysAdmin,
         "NET_BIND_SERVICE" => WorkloadCapability.NetBindService,
+        "SETUID" => WorkloadCapability.SetUid,
+        "SETGID" => WorkloadCapability.SetGid,
         _ => null,
+    };
+
+    private static bool RequiresRunAsRoot(WorkloadCapability capability) =>
+        capability is WorkloadCapability.SetUid or WorkloadCapability.SetGid;
+
+    private static string CapabilityName(WorkloadCapability capability) => capability switch
+    {
+        WorkloadCapability.SetUid => "SETUID",
+        WorkloadCapability.SetGid => "SETGID",
+        _ => capability.ToString(),
     };
 
     private static VolumeCriticality? ParseCriticality(string? s) => s switch

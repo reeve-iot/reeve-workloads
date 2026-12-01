@@ -580,6 +580,8 @@ public static class WorkloadPrivilegeRequirementsPolicy
         WorkloadCapability.NetRaw => "NET_RAW",
         WorkloadCapability.SysAdmin => "SYS_ADMIN",
         WorkloadCapability.NetBindService => "NET_BIND_SERVICE",
+        WorkloadCapability.SetUid => "SETUID",
+        WorkloadCapability.SetGid => "SETGID",
         _ => capability.ToString(),
     };
 }

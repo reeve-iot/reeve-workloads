@@ -6,6 +6,37 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.4.0 - 2026-12-01
+
+A workload that starts as root can switch its other processes to an unprivileged user.
+
+### Added
+
+- Manifests: `privileges.capabilities` accepts `SETUID` and `SETGID`, spelled as Linux spells them
+  (`WorkloadCapability.SetUid` and `WorkloadCapability.SetGid`). They let a workload that starts as root, for example
+  to run `bluetoothd` with `NET_ADMIN` and `NET_RAW`, run its other processes as an unprivileged UID and GID with
+  `setpriv --reuid 65532 --regid 65532 --clear-groups`. Docker, Compose and Kubernetes drop every capability and add
+  back the consented ones, as for the other capabilities, and `no-new-privileges` (`allowPrivilegeEscalation: false`)
+  stays on.
+- Manifests: a workload that names `SETUID` or `SETGID` without `privileges.runAsRoot` is refused with
+  `DeploymentValidationCodes.CapabilityRequiresRunAsRoot` (`DEPLOYMENT_CAPABILITY_REQUIRES_RUN_AS_ROOT`). A process
+  that does not start as root gains nothing from either.
+
+### Host authors
+
+- The privilege requirements report the new capabilities as `SETUID` and `SETGID` in `Capabilities`. An update that
+  adds either is an escalation and needs the operator's consent, like any added capability. Give both a label and
+  an explanation in the consent screen: they let the workload change the user its processes run as.
+- Kubernetes: Pod Security Admission allows `SETUID` and `SETGID` at `baseline` but not at `restricted`; the
+  `psa-enforcement` preflight check fails on a `restricted` namespace and names them.
+
+### Plugin authors
+
+- Declare `SETUID` and `SETGID` together with `privileges.runAsRoot`, and drop to the unprivileged user before
+  starting anything that does not need root. A process that switches user and still needs a capability, such as
+  `bluetoothd` with `NET_ADMIN`, keeps it only as an ambient capability (`setpriv --inh-caps +net_admin
+  --ambient-caps +net_admin`).
+
 ## 1.3.0 - 2026-11-30
 
 Security fixes from an audit of 1.2.0. The consent model is unchanged: a plugin publisher is untrusted with respect to

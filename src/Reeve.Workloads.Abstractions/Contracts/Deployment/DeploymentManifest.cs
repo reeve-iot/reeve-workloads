@@ -259,6 +259,18 @@ public enum WorkloadCapability
     /// ATT/SDP PSM for its GATT database. Low-risk; does not grant host or device access.</summary>
     [JsonStringEnumMemberName("NET_BIND_SERVICE")]
     NetBindService = 3,
+
+    /// <summary>Change the process user ID — e.g. a workload that starts as root, launches a root daemon and then
+    /// runs its other processes as an unprivileged UID. Requires <see cref="WorkloadPrivileges.RunAsRoot"/>; the
+    /// parser refuses it otherwise.</summary>
+    [JsonStringEnumMemberName("SETUID")]
+    SetUid = 4,
+
+    /// <summary>Change the process group ID and supplementary groups; the group counterpart of
+    /// <see cref="SetUid"/>. Requires <see cref="WorkloadPrivileges.RunAsRoot"/>; the parser refuses it
+    /// otherwise.</summary>
+    [JsonStringEnumMemberName("SETGID")]
+    SetGid = 5,
 }
 
 /// <summary>A host character device request bound to a device-path parameter. One slot may bind several
