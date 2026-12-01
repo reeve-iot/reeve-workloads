@@ -689,14 +689,5 @@ public static class WorkloadDesiredSpecFactory
 
     private static string TrimTrailingSlash(string s) => s.Length > 1 ? s.TrimEnd('/') : s;
 
-    private static string CapabilityWire(WorkloadCapability capability) => capability switch
-    {
-        WorkloadCapability.NetAdmin => "NET_ADMIN",
-        WorkloadCapability.NetRaw => "NET_RAW",
-        WorkloadCapability.SysAdmin => "SYS_ADMIN",
-        WorkloadCapability.NetBindService => "NET_BIND_SERVICE",
-        WorkloadCapability.SetUid => "SETUID",
-        WorkloadCapability.SetGid => "SETGID",
-        _ => capability.ToString(),
-    };
+    private static string CapabilityWire(WorkloadCapability capability) => WorkloadCapabilityNames.Wire(capability);
 }

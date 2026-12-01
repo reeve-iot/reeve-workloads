@@ -1,6 +1,8 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
+using Reeve.Workloads.Abstractions.Domain;
+using Reeve.Workloads.Domain;
 using Reeve.Workloads.Manifest;
 
 namespace Reeve.Workloads.Core.Tests;
@@ -81,7 +83,7 @@ public sealed class DeploymentManifestUserSwitchCapabilityTests
     [InlineData("SetGid")]
     [InlineData("CAP_SETUID")]
     [InlineData("SET_UID")]
-    public void Capability_names_are_matched_exactly_as_Linux_spells_them(string name)
+    public void Capability_names_are_matched_exactly_as_Docker_and_Kubernetes_spell_them(string name)
     {
         DeploymentManifestParser.Parse(
             Manifest($$"""{ "runAsRoot": true, "capabilities": ["{{name}}"] }"""), NoValidators, out var errors);
@@ -102,11 +104,31 @@ public sealed class DeploymentManifestUserSwitchCapabilityTests
     }
 
     [Fact]
-    public void The_capabilities_serialize_with_their_Linux_names()
+    public void A_wrongly_typed_runAsRoot_is_reported_once_and_not_again_as_a_missing_runAsRoot()
     {
-        var json = JsonSerializer.Serialize(new[] { WorkloadCapability.SetUid, WorkloadCapability.SetGid });
+        DeploymentManifestParser.Parse(
+            Manifest("""{ "runAsRoot": "true", "capabilities": ["SETUID"] }"""), NoValidators, out var errors);
 
-        json.Should().Be("""["SETUID","SETGID"]""");
-        JsonSerializer.Deserialize<WorkloadCapability[]>(json).Should().Equal(WorkloadCapability.SetUid, WorkloadCapability.SetGid);
+        var error = errors.Should().ContainSingle().Subject;
+        error.Code.Should().Be(DeploymentValidationCodes.WrongType);
+        error.Path.Should().Be("deployment.workloads[0].privileges.runAsRoot");
+    }
+
+    public static TheoryData<WorkloadCapability> EveryCapability() => new(Enum.GetValues<WorkloadCapability>());
+
+    [Theory]
+    [MemberData(nameof(EveryCapability))]
+    public void Every_capability_keeps_its_manifest_name_in_the_consent_profile(WorkloadCapability capability)
+    {
+        var name = JsonSerializer.Serialize(capability).Trim('"');
+
+        var parsed = DeploymentManifestParser.Parse(
+            Manifest($$"""{ "runAsRoot": true, "capabilities": ["{{name}}"] }"""), NoValidators, out var errors);
+
+        errors.Should().BeEmpty();
+        var workload = parsed!.Workloads.Single();
+        workload.Privileges!.Capabilities.Should().Equal(capability);
+        WorkloadPrivilegeRequirements.FromWorkload(workload, new Dictionary<string, string>())
+            .Capabilities.Should().BeEquivalentTo(new[] { name });
     }
 }

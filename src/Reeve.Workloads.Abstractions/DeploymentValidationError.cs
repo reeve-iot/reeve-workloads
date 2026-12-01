@@ -78,7 +78,8 @@ public static class DeploymentValidationCodes
     public const string DuplicateCapability = "DEPLOYMENT_DUPLICATE_CAPABILITY";
 
     /// <summary><c>privileges.capabilities[]</c> named <c>SETUID</c> or <c>SETGID</c> without
-    /// <c>privileges.runAsRoot</c>. Both only let a process that starts as root change its user or groups.</summary>
+    /// <c>privileges.runAsRoot</c>. Both are accepted only for a workload that starts as root and switches its other
+    /// processes to an unprivileged user.</summary>
     public const string CapabilityRequiresRunAsRoot = "DEPLOYMENT_CAPABILITY_REQUIRES_RUN_AS_ROOT";
 
     /// <summary>A path-typed parameter default violated its allowlisted prefix policy.</summary>

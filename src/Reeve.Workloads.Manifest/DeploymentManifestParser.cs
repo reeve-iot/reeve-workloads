@@ -507,7 +507,7 @@ public static class DeploymentManifestParser
                     {
                         errs.Add(new(cPath, $"Each capability must be a string but was {c.ValueKind}.", DeploymentValidationCodes.WrongType));
                     }
-                    else if (ParseCapability(c.GetString()) is { } cap)
+                    else if (WorkloadCapabilityNames.Parse(c.GetString()) is { } cap)
                     {
                         if (!seen.Add(cap))
                             errs.Add(new($"{path}.capabilities", $"Duplicate capability '{c.GetString()}'.", DeploymentValidationCodes.DuplicateCapability));
@@ -515,7 +515,7 @@ public static class DeploymentManifestParser
                     }
                     else
                     {
-                        errs.Add(new(cPath, $"Unknown capability '{c.GetString()}'. Allowed: NET_ADMIN, NET_RAW, SYS_ADMIN, NET_BIND_SERVICE, SETUID, SETGID.", DeploymentValidationCodes.UnknownEnumValue));
+                        errs.Add(new(cPath, $"Unknown capability '{c.GetString()}'. Allowed: {WorkloadCapabilityNames.Allowed}.", DeploymentValidationCodes.UnknownEnumValue));
                     }
                     i++;
                 }
@@ -640,14 +640,15 @@ public static class DeploymentManifestParser
             };
         }
 
+        var errorsBeforeRunAsRoot = errs.Count;
         var runAsRoot = ReadOptionalBoolChecked(priv, "runAsRoot", $"{path}.runAsRoot", errs);
-        if (!runAsRoot)
+        if (!runAsRoot && errs.Count == errorsBeforeRunAsRoot)
         {
-            foreach (var cap in caps.Where(RequiresRunAsRoot).Distinct())
+            foreach (var cap in caps.Where(WorkloadCapabilityNames.RequiresRunAsRoot).Distinct())
             {
                 errs.Add(new(
                     $"{path}.capabilities",
-                    $"Capability '{CapabilityName(cap)}' requires privileges.runAsRoot: it only lets a process that starts as root change its user or groups.",
+                    $"Capability '{WorkloadCapabilityNames.Wire(cap)}' is accepted only with privileges.runAsRoot: it is for a workload that starts as root and switches its other processes to an unprivileged user.",
                     DeploymentValidationCodes.CapabilityRequiresRunAsRoot));
             }
         }
@@ -1580,26 +1581,6 @@ public static class DeploymentManifestParser
         _ => null,
     };
 
-    private static WorkloadCapability? ParseCapability(string? s) => s switch
-    {
-        "NET_ADMIN" => WorkloadCapability.NetAdmin,
-        "NET_RAW" => WorkloadCapability.NetRaw,
-        "SYS_ADMIN" => WorkloadCapability.SysAdmin,
-        "NET_BIND_SERVICE" => WorkloadCapability.NetBindService,
-        "SETUID" => WorkloadCapability.SetUid,
-        "SETGID" => WorkloadCapability.SetGid,
-        _ => null,
-    };
-
-    private static bool RequiresRunAsRoot(WorkloadCapability capability) =>
-        capability is WorkloadCapability.SetUid or WorkloadCapability.SetGid;
-
-    private static string CapabilityName(WorkloadCapability capability) => capability switch
-    {
-        WorkloadCapability.SetUid => "SETUID",
-        WorkloadCapability.SetGid => "SETGID",
-        _ => capability.ToString(),
-    };
 
     private static VolumeCriticality? ParseCriticality(string? s) => s switch
     {
