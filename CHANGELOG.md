@@ -6,6 +6,41 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.4.0 - 2026-12-01
+
+A workload that starts as root can switch its other processes to an unprivileged user.
+
+### Added
+
+- Manifests: `privileges.capabilities` accepts `SETUID` and `SETGID`, spelled as Docker and Kubernetes spell them
+  (`WorkloadCapability.SetUid` and `WorkloadCapability.SetGid`). They let a workload that starts as root, for example
+  to run `bluetoothd` with `NET_ADMIN` and `NET_RAW`, run its other processes as an unprivileged UID and GID with
+  `setpriv`. Docker, Compose and Kubernetes drop every capability and add back the consented ones, as for the other
+  capabilities, and `no-new-privileges` (Kubernetes: `allowPrivilegeEscalation: false` unless the container runs
+  privileged) stays on.
+- Manifests: a workload that names `SETUID` or `SETGID` without `privileges.runAsRoot` is refused with
+  `DeploymentValidationCodes.CapabilityRequiresRunAsRoot` (`DEPLOYMENT_CAPABILITY_REQUIRES_RUN_AS_ROOT`). Both are
+  accepted only for a workload that starts as root and switches user.
+
+### Host authors
+
+- The privilege requirements report the new capabilities as `SETUID` and `SETGID` in `Capabilities`. An update that
+  adds either is an escalation and needs the operator's consent, like any added capability. Give both a label and
+  an explanation in the consent screen that states what the operator grants: the workload's root process can take
+  any user or group ID. On Docker, and on Kubernetes without a user namespace, those are the node's IDs, so toward the
+  host paths and sockets the workload is given it can act as any user on the node.
+- Kubernetes: Pod Security Admission allows `SETUID` and `SETGID` at `baseline` but not at `restricted`; the
+  `psa-enforcement` preflight check fails on a `restricted` namespace and names them.
+
+### Plugin authors
+
+- Declare `SETUID` and `SETGID` together with `privileges.runAsRoot`, and switch to the unprivileged user before
+  starting anything that does not need root, for example `setpriv --reuid 65532 --regid 65532 --groups <gids>`. Keep
+  the supplementary groups the runtime gave the container (`privileges.fsGroup` and the device groups) in `--groups`:
+  `--clear-groups` drops them, and the process loses access to its volumes and devices. `--keep-groups` also keeps
+  root's groups from the image. A process that switches user and still needs a capability, such as `bluetoothd` with
+  `NET_ADMIN`, keeps it only as an ambient capability (`setpriv --inh-caps +net_admin --ambient-caps +net_admin`).
+
 ## 1.3.0 - 2026-11-30
 
 Security fixes from an audit of 1.2.0. The consent model is unchanged: a plugin publisher is untrusted with respect to

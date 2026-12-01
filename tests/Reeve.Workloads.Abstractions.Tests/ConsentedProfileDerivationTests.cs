@@ -90,6 +90,65 @@ public sealed class ConsentedProfileDerivationTests
     }
 
     [Fact]
+    public void An_update_that_adds_user_switching_capabilities_escalates_and_names_them()
+    {
+        var before = Workload(
+            WorkloadKind.SingleNode,
+            privileges: new WorkloadPrivileges
+            {
+                RunAsRoot = true,
+                Capabilities = new[] { WorkloadCapability.NetAdmin, WorkloadCapability.NetRaw },
+            });
+        var after = before with
+        {
+            Privileges = before.Privileges! with
+            {
+                Capabilities = new[]
+                {
+                    WorkloadCapability.NetAdmin, WorkloadCapability.NetRaw,
+                    WorkloadCapability.SetUid, WorkloadCapability.SetGid,
+                },
+            },
+        };
+        var none = new Dictionary<string, string>();
+
+        var consented = WorkloadPrivilegeRequirements.FromWorkload(before, none);
+        var desired = WorkloadPrivilegeRequirements.FromWorkload(after, none);
+        var diff = WorkloadPrivilegeRequirements.Compare(consented, desired);
+
+        desired.Capabilities.Should().BeEquivalentTo(new[] { "NET_ADMIN", "NET_RAW", "SETGID", "SETUID" });
+        diff.Security.Should().Be(RequirementChangeKind.Escalation);
+        diff.EscalatedFields.Should().ContainSingle()
+            .Which.Should().Be($"{nameof(WorkloadPrivilegeRequirements.Capabilities)}: added SETGID, SETUID");
+        WorkloadPrivilegeRequirementsPolicy.Fingerprint(new Dictionary<string, WorkloadPrivilegeRequirements> { ["w"] = desired })
+            .Should().NotBe(WorkloadPrivilegeRequirementsPolicy.Fingerprint(new Dictionary<string, WorkloadPrivilegeRequirements> { ["w"] = consented }));
+    }
+
+    [Fact]
+    public void Dropping_user_switching_capabilities_narrows()
+    {
+        var withSwitch = Workload(
+            WorkloadKind.SingleNode,
+            privileges: new WorkloadPrivileges
+            {
+                RunAsRoot = true,
+                Capabilities = new[] { WorkloadCapability.NetAdmin, WorkloadCapability.SetUid, WorkloadCapability.SetGid },
+            });
+        var without = withSwitch with
+        {
+            Privileges = withSwitch.Privileges! with { Capabilities = new[] { WorkloadCapability.NetAdmin } },
+        };
+        var none = new Dictionary<string, string>();
+
+        var diff = WorkloadPrivilegeRequirements.Compare(
+            WorkloadPrivilegeRequirements.FromWorkload(withSwitch, none),
+            WorkloadPrivilegeRequirements.FromWorkload(without, none));
+
+        diff.Security.Should().Be(RequirementChangeKind.Narrowing);
+        diff.EscalatedFields.Should().BeEmpty();
+    }
+
+    [Fact]
     public void HostPaths_workload_resolves_the_host_directory_into_the_hostPaths_set()
     {
         var workload = Workload(

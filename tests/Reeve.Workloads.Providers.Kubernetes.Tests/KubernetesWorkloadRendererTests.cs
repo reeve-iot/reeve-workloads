@@ -565,6 +565,24 @@ public sealed class KubernetesWorkloadRendererTests
     }
 
     [Fact]
+    public void A_root_workload_that_switches_user_adds_SETUID_and_SETGID_after_dropping_all_and_keeps_escalation_off()
+    {
+        var r = Renderer.Render(Spec(privileges: new ResolvedPrivileges
+        {
+            RunAsRoot = true,
+            Capabilities = new[] { "NET_ADMIN", "NET_RAW", "SETUID", "SETGID" },
+        }), Ctx);
+
+        var sc = Container(r).SecurityContext;
+        sc.Capabilities.Drop.Should().Equal("ALL");
+        sc.Capabilities.Add.Should().Equal("NET_ADMIN", "NET_RAW", "SETUID", "SETGID");
+        sc.AllowPrivilegeEscalation.Should().Be(false);
+        sc.Privileged.Should().BeNull();
+        sc.RunAsUser.Should().Be(0);
+        sc.RunAsNonRoot.Should().Be(false);
+    }
+
+    [Fact]
     public void Capabilities_drop_all_by_default_even_without_adds()
     {
         var r = Renderer.Render(Spec(privileges: new ResolvedPrivileges { Privileged = false }), Ctx);

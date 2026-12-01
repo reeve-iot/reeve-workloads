@@ -38,6 +38,22 @@ public sealed class DockerPrivilegeRenderTests
     }
 
     [Fact]
+    public void A_root_workload_that_switches_user_adds_SETUID_and_SETGID_after_dropping_all_and_keeps_no_new_privileges()
+    {
+        var r = Renderer.RenderPrivileges(Spec(new ResolvedPrivileges
+        {
+            RunAsRoot = true,
+            Capabilities = new[] { "NET_ADMIN", "NET_RAW", "SETUID", "SETGID" },
+        }));
+
+        r.HostConfig.CapDrop.Should().Equal("ALL");
+        r.HostConfig.CapAdd.Should().Equal("NET_ADMIN", "NET_RAW", "SETUID", "SETGID");
+        r.HostConfig.SecurityOpt.Should().Equal("no-new-privileges");
+        r.HostConfig.Privileged.Should().BeFalse();
+        r.User.Should().Be("0");
+    }
+
+    [Fact]
     public void Full_privilege_spec_renders_every_consented_field_and_nothing_extra()
     {
         var priv = new ResolvedPrivileges

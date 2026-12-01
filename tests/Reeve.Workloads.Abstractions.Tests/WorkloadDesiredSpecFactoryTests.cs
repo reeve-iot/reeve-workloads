@@ -142,6 +142,24 @@ public sealed class WorkloadDesiredSpecFactoryTests
     }
 
     [Fact]
+    public void User_switching_capabilities_resolve_to_their_Linux_names()
+    {
+        var wl = MqttWorkload() with
+        {
+            Privileges = new WorkloadPrivileges
+            {
+                RunAsRoot = true,
+                Capabilities = [WorkloadCapability.NetAdmin, WorkloadCapability.SetUid, WorkloadCapability.SetGid],
+            },
+        };
+
+        var spec = ComputeWith(wl, new Dictionary<string, string?>());
+
+        spec.Privileges!.Capabilities.Should().Equal("NET_ADMIN", "SETUID", "SETGID");
+        spec.Privileges.RunAsRoot.Should().BeTrue();
+    }
+
+    [Fact]
     public void A_user_namespace_lands_on_the_spec_without_creating_a_privileges_block()
     {
         var spec = ComputeWith(MqttWorkload(), new Dictionary<string, string?> { ["security.userNamespace"] = "true" });

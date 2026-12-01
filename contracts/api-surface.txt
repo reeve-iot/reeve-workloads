@@ -9,7 +9,7 @@
 # IDesignTimeDbContextFactory. They are public because a TOOL requires it, are named by that tool, and
 # are found by reflection, so squashing or renaming one is not a source break. Matched by base type and
 # not by namespace, so a hand-written type never falls through. See IsScaffolded in ci/api-surface.
-# 12 packages, 5017 public members.
+# 12 packages, 5020 public members.
 
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution|protected Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution.WorkloadReferenceResolution(Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution original)
@@ -46,6 +46,8 @@ Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadCapability|Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadCapability.NetAdmin
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadCapability|Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadCapability.NetBindService
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadCapability|Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadCapability.NetRaw
+Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadCapability|Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadCapability.SetGid
+Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadCapability|Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadCapability.SetUid
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadCapability|Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadCapability.SysAdmin
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadDeviceGroup
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadDeviceGroup|Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadDeviceGroup.Auto
@@ -3728,6 +3730,7 @@ Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstrac
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.WorkloadWritePrecondition|public static bool Reeve.Workloads.Abstractions.WorkloadWritePrecondition.operator !=(Reeve.Workloads.Abstractions.WorkloadWritePrecondition? left, Reeve.Workloads.Abstractions.WorkloadWritePrecondition? right)
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.WorkloadWritePrecondition|public static bool Reeve.Workloads.Abstractions.WorkloadWritePrecondition.operator ==(Reeve.Workloads.Abstractions.WorkloadWritePrecondition? left, Reeve.Workloads.Abstractions.WorkloadWritePrecondition? right)
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes
+Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes|public const string Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes.CapabilityRequiresRunAsRoot
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes|public const string Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes.ConfigMapParameterDefault
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes|public const string Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes.ConfigMapParameterNotText
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes|public const string Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes.ControlCharacterInString

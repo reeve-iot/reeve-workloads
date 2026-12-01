@@ -574,12 +574,5 @@ public static class WorkloadPrivilegeRequirementsPolicy
         _ => criticality.ToString(),
     };
 
-    private static string ToWire(WorkloadCapability capability) => capability switch
-    {
-        WorkloadCapability.NetAdmin => "NET_ADMIN",
-        WorkloadCapability.NetRaw => "NET_RAW",
-        WorkloadCapability.SysAdmin => "SYS_ADMIN",
-        WorkloadCapability.NetBindService => "NET_BIND_SERVICE",
-        _ => capability.ToString(),
-    };
+    private static string ToWire(WorkloadCapability capability) => WorkloadCapabilityNames.Wire(capability);
 }

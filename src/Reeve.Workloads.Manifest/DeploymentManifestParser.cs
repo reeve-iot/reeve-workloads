@@ -507,7 +507,7 @@ public static class DeploymentManifestParser
                     {
                         errs.Add(new(cPath, $"Each capability must be a string but was {c.ValueKind}.", DeploymentValidationCodes.WrongType));
                     }
-                    else if (ParseCapability(c.GetString()) is { } cap)
+                    else if (WorkloadCapabilityNames.Parse(c.GetString()) is { } cap)
                     {
                         if (!seen.Add(cap))
                             errs.Add(new($"{path}.capabilities", $"Duplicate capability '{c.GetString()}'.", DeploymentValidationCodes.DuplicateCapability));
@@ -515,7 +515,7 @@ public static class DeploymentManifestParser
                     }
                     else
                     {
-                        errs.Add(new(cPath, $"Unknown capability '{c.GetString()}'. Allowed: NET_ADMIN, NET_RAW, SYS_ADMIN.", DeploymentValidationCodes.UnknownEnumValue));
+                        errs.Add(new(cPath, $"Unknown capability '{c.GetString()}'. Allowed: {WorkloadCapabilityNames.Allowed}.", DeploymentValidationCodes.UnknownEnumValue));
                     }
                     i++;
                 }
@@ -640,11 +640,24 @@ public static class DeploymentManifestParser
             };
         }
 
+        var errorsBeforeRunAsRoot = errs.Count;
+        var runAsRoot = ReadOptionalBoolChecked(priv, "runAsRoot", $"{path}.runAsRoot", errs);
+        if (!runAsRoot && errs.Count == errorsBeforeRunAsRoot)
+        {
+            foreach (var cap in caps.Where(WorkloadCapabilityNames.RequiresRunAsRoot).Distinct())
+            {
+                errs.Add(new(
+                    $"{path}.capabilities",
+                    $"Capability '{WorkloadCapabilityNames.Wire(cap)}' is accepted only with privileges.runAsRoot: it is for a workload that starts as root and switches its other processes to an unprivileged user.",
+                    DeploymentValidationCodes.CapabilityRequiresRunAsRoot));
+            }
+        }
+
         return new WorkloadPrivileges
         {
             Capabilities = caps,
             Privileged = ReadOptionalBoolChecked(priv, "privileged", $"{path}.privileged", errs),
-            RunAsRoot = ReadOptionalBoolChecked(priv, "runAsRoot", $"{path}.runAsRoot", errs),
+            RunAsRoot = runAsRoot,
             FsGroup = ReadFsGroup(priv, $"{path}.fsGroup", errs),
             HostDbus = ReadOptionalBoolChecked(priv, "hostDbus", $"{path}.hostDbus", errs),
             TunDevice = ReadOptionalBoolChecked(priv, "tunDevice", $"{path}.tunDevice", errs),
@@ -1568,14 +1581,6 @@ public static class DeploymentManifestParser
         _ => null,
     };
 
-    private static WorkloadCapability? ParseCapability(string? s) => s switch
-    {
-        "NET_ADMIN" => WorkloadCapability.NetAdmin,
-        "NET_RAW" => WorkloadCapability.NetRaw,
-        "SYS_ADMIN" => WorkloadCapability.SysAdmin,
-        "NET_BIND_SERVICE" => WorkloadCapability.NetBindService,
-        _ => null,
-    };
 
     private static VolumeCriticality? ParseCriticality(string? s) => s switch
     {

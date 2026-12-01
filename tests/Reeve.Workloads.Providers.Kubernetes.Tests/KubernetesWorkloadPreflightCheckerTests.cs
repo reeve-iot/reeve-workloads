@@ -727,6 +727,60 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
         Find(r, "psa-enforcement").Passed.Should().BeTrue();
     }
 
+    private static ResolvedPrivileges RootThatSwitchesUser() => new()
+    {
+        RunAsRoot = true,
+        Capabilities = new[] { "SETUID", "SETGID" },
+    };
+
+    [Theory]
+    [InlineData("baseline")]
+    [InlineData("privileged")]
+    public void Psa_baseline_or_above_admits_a_root_workload_that_switches_user(string enforce)
+    {
+        var cluster = Cluster(
+            nodes: new[] { Node("n1", "amd64") },
+            psaLabels: new Dictionary<string, string> { ["pod-security.kubernetes.io/enforce"] = enforce });
+
+        var r = Checker.Check(Spec(privileges: RootThatSwitchesUser()), Settings(), cluster);
+
+        Find(r, "psa-enforcement").Passed.Should().BeTrue();
+        r.HasBlockingError.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Psa_restricted_refuses_a_root_workload_that_switches_user_and_names_both_capabilities()
+    {
+        var cluster = Cluster(
+            nodes: new[] { Node("n1", "amd64") },
+            psaLabels: new Dictionary<string, string> { ["pod-security.kubernetes.io/enforce"] = "restricted" });
+
+        var r = Checker.Check(Spec(privileges: RootThatSwitchesUser()), Settings(), cluster);
+
+        var check = Find(r, "psa-enforcement");
+        check.Passed.Should().BeFalse();
+        check.Severity.Should().Be(PreflightSeverity.Error);
+        check.Message.Should().Contain("added Linux capabilities [SETUID, SETGID]");
+        check.Message.Should().Contain("runAsRoot");
+        r.HasBlockingError.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Psa_restricted_still_refuses_user_switching_capabilities_when_a_user_namespace_exempts_root()
+    {
+        var cluster = Cluster(
+            nodes: new[] { Node("n1", "amd64", userNamespaces: true) },
+            psaLabels: new Dictionary<string, string> { ["pod-security.kubernetes.io/enforce"] = "restricted" },
+            serverVersion: new System.Version(1, 35));
+
+        var r = Checker.Check(Spec(privileges: RootThatSwitchesUser()) with { UserNamespace = true }, Settings(), cluster);
+
+        var check = Find(r, "psa-enforcement");
+        check.Passed.Should().BeFalse();
+        check.Message.Should().Contain("added Linux capabilities [SETUID, SETGID]");
+        check.Message.Should().NotContain("runAsRoot");
+    }
+
     [Fact]
     public void Psa_restricted_plus_plain_non_privileged_workload_passes()
     {
