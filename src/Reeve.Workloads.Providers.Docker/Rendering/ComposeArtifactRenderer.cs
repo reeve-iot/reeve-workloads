@@ -49,7 +49,7 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         AppendServiceNetworks(sb, spec.Network);
         AppendEnvironment(sb, envEntries);
         AppendPorts(sb, spec);
-        AppendPrivileges(sb, spec.Privileges);
+        AppendPrivileges(sb, spec.Privileges, spec.AppArmorProfile);
         AppendVolumeMounts(sb, spec, namedVolumes);
 
         AppendTopLevelVolumes(sb, namedVolumes);
@@ -177,12 +177,16 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         }
     }
 
-    private static void AppendPrivileges(StringBuilder sb, ResolvedPrivileges? priv)
+    private static void AppendPrivileges(StringBuilder sb, ResolvedPrivileges? priv, string? appArmorProfile)
     {
         sb.Append("    cap_drop:\n");
         sb.Append("      - ALL\n");
         sb.Append("    security_opt:\n");
         sb.Append("      - ").Append(DockerPrivilegeRenderer.NoNewPrivileges).Append(":true\n");
+        if (appArmorProfile is not null)
+        {
+            sb.Append("      - ").Append(ComposeValue(DockerPrivilegeRenderer.AppArmorSecurityOption(appArmorProfile))).Append('\n');
+        }
 
         // Without consent to run as root the service runs as a fixed non-root user: compose cannot read the image's
         // own USER before it starts, so the artifact never leaves the choice to the image.

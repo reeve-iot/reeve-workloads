@@ -151,6 +151,31 @@ public sealed class WorkloadLifecycleServiceTests
     }
 
     [Fact]
+    public async Task SetParameters_keeps_an_AppArmor_profile_on_Docker_and_drops_it_on_Manual()
+    {
+        var pluginInstanceId = Guid.NewGuid();
+        var h = new Harness();
+        h.Context.Seed(pluginInstanceId, GroupId, DeploymentWith(Workload(WorkloadId)));
+        var svc = h.Build();
+        await h.MaterializeAsync(svc, pluginInstanceId);
+        var row = (await h.Repository.ListByPluginInstanceAsync(pluginInstanceId)).Single();
+        var values = new Dictionary<string, string?> { ["security.appArmorProfile"] = "reeve-app" };
+
+        row.SetProvider(DockerProvider.Id, h.Now);
+        await h.Repository.UpdateAsync(row);
+        await svc.SetParametersAsync(row.Id, values);
+        (await h.Repository.GetByIdAsync(row.Id))!.GetResolvedParameters()
+            .Should().ContainKey("security.appArmorProfile").WhoseValue.Should().Be("reeve-app");
+
+        row = (await h.Repository.GetByIdAsync(row.Id))!;
+        row.SetProvider(ManualProvider.Id, h.Now);
+        await h.Repository.UpdateAsync(row);
+        await svc.SetParametersAsync(row.Id, values);
+        (await h.Repository.GetByIdAsync(row.Id))!.GetResolvedParameters()
+            .Should().NotContainKey("security.appArmorProfile");
+    }
+
+    [Fact]
     public async Task SetParameters_installs_a_mixed_deployment_with_one_flat_user_namespace_value()
     {
         var pluginInstanceId = Guid.NewGuid();

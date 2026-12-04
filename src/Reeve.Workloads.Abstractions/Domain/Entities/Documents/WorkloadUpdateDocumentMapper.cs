@@ -156,6 +156,7 @@ internal static partial class WorkloadDocumentMapper
         UserNamespace = spec.UserNamespace ? true : null,
         UserNamespaceSkippedForHostNetwork = spec.UserNamespaceSkippedForHostNetwork ? true : null,
         UserNamespaceSkippedForDevicePassthrough = spec.UserNamespaceSkippedForDevicePassthrough ? true : null,
+        AppArmorProfile = spec.AppArmorProfile,
         SpecHash = spec.SpecHash,
     };
 
@@ -305,6 +306,7 @@ internal static partial class WorkloadDocumentMapper
         UserNamespace = document.UserNamespace == true,
         UserNamespaceSkippedForHostNetwork = document.UserNamespaceSkippedForHostNetwork == true,
         UserNamespaceSkippedForDevicePassthrough = document.UserNamespaceSkippedForDevicePassthrough == true,
+        AppArmorProfile = document.AppArmorProfile,
         SpecHash = document.SpecHash,
     };
 

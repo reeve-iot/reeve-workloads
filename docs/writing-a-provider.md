@@ -42,6 +42,10 @@ The other traits default to what most runtimes do:
   reserved `security.userNamespace` parameter asks for. Without it the parameter is not offered, and a submitted value
   is dropped unless the manifest declares a parameter of that name.
 
+- `SupportsAppArmorProfiles` is false. Set it only when the provider runs the container under the node AppArmor
+  profile that `WorkloadDesiredSpec.AppArmorProfile` names. Without it the reserved `security.appArmorProfile`
+  parameter is not offered and the spec never carries a profile.
+
 With `DevicePassthroughRequiresPrivileged`, a workload that binds a device requires privileged mode. Its desired spec
 carries `ResolvedPrivileges.DevicePassthroughPrivileged` next to the declared `Privileged`. A renderer that needs the
 privilege reads `EffectivePrivileged`. One whose runtime grants the device itself, such as a Compose `devices:` entry,

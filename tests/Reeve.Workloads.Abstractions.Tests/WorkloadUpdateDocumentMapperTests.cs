@@ -88,6 +88,18 @@ public sealed class WorkloadUpdateDocumentMapperTests
     }
 
     [Fact]
+    public void An_AppArmor_profile_round_trips_and_none_is_not_written()
+    {
+        var none = Specs()["matter"];
+        var pinned = none with { AppArmorProfile = "reeve-bluetooth" };
+
+        WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = none })
+            .Workloads.Single().AppArmorProfile.Should().BeNull();
+        WorkloadDocumentMapper.FromDocument(WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = pinned }))
+            ["matter"].AppArmorProfile.Should().Be("reeve-bluetooth");
+    }
+
+    [Fact]
     public void Device_passthrough_fields_round_trip_and_off_is_not_written()
     {
         var off = Specs()["zigbee"];

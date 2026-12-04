@@ -68,6 +68,10 @@ public sealed record WorkloadPrivilegeRequirements
     /// <summary>Normalized SHA-256 of the <c>unsupportedPodPatch</c> body, or null when there is none.</summary>
     public string? UnsupportedPodPatchDigest { get; init; }
 
+    /// <summary>The node AppArmor profile the container runs under instead of the runtime's default, or null. Any
+    /// new or different profile is an escalation, since Reeve cannot see what it allows; dropping it a narrowing.</summary>
+    public string? AppArmorProfile { get; init; }
+
     /// <summary>The image digest these requirements were derived from — read instead of the ref since a mirror
     /// rewrite changes the ref per registry. Purely informational: read by <c>Compare</c> for a note, never by <c>Allows</c>.</summary>
     public string? ImageDigest { get; init; }

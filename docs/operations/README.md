@@ -26,7 +26,7 @@ running it means running that host.
     single host instance, because containers on one daemon are invisible to a leader on another machine.
   - A Kubernetes cluster (`Reeve.Workloads.Providers.Kubernetes`), in-cluster through the host's ServiceAccount
     or remote through a self-contained kubeconfig. Several host replicas are supported. The per-workload
-    user-namespace option needs Kubernetes 1.33 or newer.
+    user-namespace option needs Kubernetes 1.33 or newer, and the AppArmor profile option Kubernetes 1.30 or newer.
   - An operator who applies rendered artifacts by hand (`Reeve.Workloads.Providers.Manual`).
 - An ASP.NET Core Data Protection key ring that every replica reads and that survives restarts (see
   [configuration](configuration.md#data-protection-key-ring)).

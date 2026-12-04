@@ -46,7 +46,7 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         AppendMetrics(sb, spec.Observability);
         AppendPersistence(sb, spec);
         AppendConfigMaps(sb, spec);
-        AppendSecurity(sb, spec.Privileges);
+        AppendSecurity(sb, spec.Privileges, spec.AppArmorProfile);
         AppendNodeLocalState(sb, spec.Privileges);
         AppendHostPaths(sb, spec.Privileges);
         AppendNodeSelector(sb, spec);
@@ -232,10 +232,23 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         }
     }
 
-    private static void AppendSecurity(StringBuilder sb, ResolvedPrivileges? priv)
+    private static void AppendAppArmorProfile(StringBuilder sb, string appArmorProfile)
+    {
+        sb.Append("  appArmorProfile:\n");
+        sb.Append("    type: Localhost\n");
+        sb.Append("    localhostProfile: ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(appArmorProfile)).Append('\n');
+    }
+
+    private static void AppendSecurity(StringBuilder sb, ResolvedPrivileges? priv, string? appArmorProfile)
     {
         if (priv is null)
         {
+            if (appArmorProfile is not null)
+            {
+                sb.Append("securityContext:\n");
+                AppendAppArmorProfile(sb, appArmorProfile);
+            }
+
             return;
         }
 
@@ -250,6 +263,11 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
             {
                 sb.Append("      - ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(cap)).Append('\n');
             }
+        }
+
+        if (appArmorProfile is not null)
+        {
+            AppendAppArmorProfile(sb, appArmorProfile);
         }
 
         var devices = new List<string>(priv.DevicePaths.Where(p => !string.IsNullOrEmpty(p)));

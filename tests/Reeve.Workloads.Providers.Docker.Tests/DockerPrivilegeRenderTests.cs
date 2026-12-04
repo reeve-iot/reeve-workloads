@@ -38,6 +38,21 @@ public sealed class DockerPrivilegeRenderTests
     }
 
     [Fact]
+    public void An_AppArmor_profile_the_operator_pinned_is_named_beside_no_new_privileges()
+        => Renderer.RenderPrivileges(Spec() with { AppArmorProfile = "reeve-bluetooth" })
+            .HostConfig.SecurityOpt.Should().Equal("no-new-privileges", "apparmor=reeve-bluetooth");
+
+    [Fact]
+    public void A_privileged_container_still_runs_under_the_pinned_AppArmor_profile()
+        => Renderer.RenderPrivileges(Spec(new ResolvedPrivileges { Privileged = true }) with { AppArmorProfile = "reeve-bluetooth" })
+            .HostConfig.SecurityOpt.Should().Contain("apparmor=reeve-bluetooth");
+
+    [Fact]
+    public void Without_a_pinned_profile_the_runtime_chooses()
+        => Renderer.RenderPrivileges(Spec(new ResolvedPrivileges { DbusHostPath = "/var/run/dbus" }))
+            .HostConfig.SecurityOpt.Should().Equal("no-new-privileges");
+
+    [Fact]
     public void A_root_workload_that_switches_user_adds_SETUID_and_SETGID_after_dropping_all_and_keeps_no_new_privileges()
     {
         var r = Renderer.RenderPrivileges(Spec(new ResolvedPrivileges

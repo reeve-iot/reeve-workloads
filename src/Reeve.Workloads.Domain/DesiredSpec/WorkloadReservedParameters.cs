@@ -32,6 +32,9 @@ internal static class WorkloadReservedParameters
         if (provider is null || provider.SupportsUserNamespaces)
             Add(WorkloadParameterResolver.UserNamespaceParameterName, WorkloadParameterType.Boolean);
 
+        if (provider is null || provider.SupportsAppArmorProfiles)
+            Add(WorkloadParameterResolver.AppArmorProfileParameterName, WorkloadParameterType.Text);
+
         if (workload.Network is { } network)
         {
             if (provider is null || provider.PublishesHostPorts)

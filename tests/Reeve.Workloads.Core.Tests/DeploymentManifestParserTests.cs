@@ -1191,6 +1191,16 @@ public sealed class DeploymentManifestParserTests
                 """{ "name": "security.userNamespace", "type": "boolean", "default": false, "widget": "radio" }""")
             .Should().ContainSingle();
 
+    [Fact]
+    public void An_AppArmor_profile_redeclare_with_only_a_hint_is_legal()
+        => UserNamespaceRedeclareErrors("""{ "name": "security.appArmorProfile", "type": "text", "hint": "Load deploy/app.apparmor first." }""")
+            .Should().BeEmpty();
+
+    [Fact]
+    public void An_AppArmor_profile_redeclare_with_a_default_is_refused()
+        => UserNamespaceRedeclareErrors("""{ "name": "security.appArmorProfile", "type": "text", "default": "reeve-app" }""")
+            .Should().ContainSingle().Which.Message.Should().Contain("operator's choice");
+
     private static IReadOnlyList<DeploymentValidationError> ExistingClaimRedeclareErrors(string parameterJson)
     {
         var json = NetworkModeManifest(

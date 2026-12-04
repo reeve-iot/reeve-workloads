@@ -1550,6 +1550,14 @@ public static class DeploymentManifestParser
                 DeploymentValidationCodes.ReservedParameterOverride));
         }
 
+        if (string.Equals(p.Name, WorkloadParameterResolver.AppArmorProfileParameterName, StringComparison.Ordinal)
+            && p.Default is not null)
+        {
+            errs.Add(new($"{path}.parameters[{index}]",
+                $"parameter '{p.Name}' may not declare a default: which AppArmor profile a container runs under is the operator's choice.",
+                DeploymentValidationCodes.ReservedParameterOverride));
+        }
+
         if (WorkloadReservedParameters.IsHostPortParameter(p.Name) && p.Default is not null)
         {
             errs.Add(new($"{path}.parameters[{index}]",

@@ -88,6 +88,9 @@ public sealed class WorkloadSpecDocument
     /// <summary>Skip report, written as true or null, never false.</summary>
     public bool? UserNamespaceSkippedForDevicePassthrough { get; init; }
 
+    /// <summary>Nullable so older rows omit it; null when the container runs under the runtime's default profile.</summary>
+    public string? AppArmorProfile { get; init; }
+
     public List<SpecVolumeDocument> Volumes { get; init; } = [];
 
     public List<SpecConfigMapMountDocument> ConfigMapMounts { get; init; } = [];

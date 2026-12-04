@@ -82,6 +82,12 @@ public sealed record WorkloadDesiredSpec
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool UserNamespaceSkippedForDevicePassthrough { get; init; }
 
+    /// <summary>The node AppArmor profile the operator chose for the container, or null for the runtime's default.
+    /// Hashed only when set.</summary>
+    [JsonPropertyName("appArmorProfile")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AppArmorProfile { get; init; }
+
     [JsonPropertyName("volumes")]
     public IReadOnlyList<ResolvedVolume> Volumes { get; init; } = [];
 

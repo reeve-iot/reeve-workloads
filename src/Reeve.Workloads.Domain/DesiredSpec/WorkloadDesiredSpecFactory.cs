@@ -124,6 +124,7 @@ public static class WorkloadDesiredSpecFactory
             UserNamespace = userNamespaceRequested && !userNamespaceSkipped && !userNamespaceSkippedForDevices,
             UserNamespaceSkippedForHostNetwork = userNamespaceSkipped,
             UserNamespaceSkippedForDevicePassthrough = userNamespaceSkippedForDevices,
+            AppArmorProfile = provider.SupportsAppArmorProfiles ? WorkloadParameterResolver.AppArmorProfile(resolvedParameters) : null,
             Volumes = volumes,
             ConfigMapMounts = configMapMounts,
             Health = workload.Health,

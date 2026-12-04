@@ -24,11 +24,13 @@ internal sealed class KubernetesWorkloadPreflightChecker
     private const string DeviceGroupResolvedId = "device-group-resolved";
     private const string DevicePassthroughId = "device-passthrough";
     private const string UserNamespacesId = "user-namespaces";
+    private const string AppArmorProfileId = "apparmor-profile";
 
     private const string PsaEnforceLabel = "pod-security.kubernetes.io/enforce";
     private const string ArchLabel = "kubernetes.io/arch";
     private static readonly Version UserNamespacesOnByDefault = new(1, 33);
     private static readonly Version RestrictedExemptsUserNamespaces = new(1, 35);
+    private static readonly Version AppArmorProfileField = new(1, 30);
 
     private const string PsaRestrictedAllowedCapability = "NET_BIND_SERVICE";
 
@@ -99,6 +101,11 @@ internal sealed class KubernetesWorkloadPreflightChecker
         if (spec.UserNamespace || spec.UserNamespaceSkippedForHostNetwork || spec.UserNamespaceSkippedForDevicePassthrough)
         {
             checks.Add(CheckUserNamespaces(spec, cluster));
+        }
+
+        if (spec.AppArmorProfile is { } appArmorProfile)
+        {
+            checks.Add(CheckAppArmorProfile(appArmorProfile, cluster));
         }
 
         if (spec.Kind == WorkloadKind.SingleNode)
@@ -232,6 +239,21 @@ internal sealed class KubernetesWorkloadPreflightChecker
         }
 
         return violations;
+    }
+
+    private static PreflightCheck CheckAppArmorProfile(string profile, KubernetesClusterInspection cluster)
+    {
+        if (cluster.ServerVersion is { } version && version < AppArmorProfileField)
+        {
+            return PreflightCheck.Fail(AppArmorProfileId, PreflightSeverity.Warning,
+                $"security.appArmorProfile names '{profile}', but the API server is Kubernetes {version.Major}.{version.Minor}, which drops "
+                + "securityContext.appArmorProfile, so the container runs under the runtime's default profile.",
+                fixSnippet: "Upgrade the cluster to Kubernetes 1.30 or newer, or clear security.appArmorProfile.");
+        }
+
+        return PreflightCheck.Pass(AppArmorProfileId,
+            $"The container runs under the node AppArmor profile '{profile}'. Whether the nodes run AppArmor and have loaded it is not checked; "
+            + "a node that has not does not start the pod.");
     }
 
     private static PreflightCheck CheckUserNamespaces(WorkloadDesiredSpec spec, KubernetesClusterInspection cluster)

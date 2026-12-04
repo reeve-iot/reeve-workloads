@@ -23,6 +23,11 @@ internal sealed class DockerPrivilegeRenderer : IDockerPrivilegeRenderer
             SecurityOpt = new List<string> { NoNewPrivileges },
         };
 
+        if (spec.AppArmorProfile is { } appArmorProfile)
+        {
+            hostConfig.SecurityOpt.Add(AppArmorSecurityOption(appArmorProfile));
+        }
+
         if (priv is null)
         {
             return new DockerPrivilegeRendering { HostConfig = hostConfig, User = null };
@@ -100,6 +105,8 @@ internal sealed class DockerPrivilegeRenderer : IDockerPrivilegeRenderer
     /// <summary>Always set: a setuid binary in a publisher's image must not regain what the consented profile
     /// leaves out.</summary>
     internal const string NoNewPrivileges = "no-new-privileges";
+
+    internal static string AppArmorSecurityOption(string profile) => $"apparmor={profile}";
 
     /// <summary>The user a container runs as when <see cref="ResolvedPrivileges.RunAsRoot"/> is not consented and the
     /// image does not name a numeric non-root user of its own.</summary>

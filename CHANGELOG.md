@@ -6,6 +6,55 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.5.0 - 2026-12-04
+
+An operator can run a workload under an AppArmor profile of their own.
+
+### Added
+
+- The reserved parameter `security.appArmorProfile`, empty by default, names a node AppArmor profile the container
+  runs under instead of the runtime's default (`WorkloadParameterResolver.AppArmorProfileParameterName`). Docker
+  passes it as `apparmor=<name>` in `SecurityOpt`, Compose as a `security_opt` entry, and Kubernetes and Helm as the
+  container's `securityContext.appArmorProfile` of type `Localhost` (Kubernetes 1.30 or newer). Reeve neither
+  writes nor reads the profile; the operator loads it on every node that may run the workload. The name is a plain
+  AppArmor profile name, `unconfined` is refused, and a manifest may not declare a default for it.
+- `WorkloadDesiredSpec.AppArmorProfile` carries the name, hashed only when set, and the migration
+  `WorkloadAppArmorProfile` adds it to the stored update documents.
+- `WorkloadProviderDescriptor.SupportsAppArmorProfiles`, true for Docker and Kubernetes. The parameter is offered
+  only where it is set.
+- `WorkloadPrivilegeRequirements.AppArmorProfile`. A new or different profile is an escalation, dropping it a
+  narrowing; it enters the fingerprint only when set, so existing fingerprints do not move.
+- Kubernetes preflight check `apparmor-profile`: it names the profile, and warns when the API server is older than
+  1.30 and drops the field.
+
+### Changed
+
+- `WorkloadParameterResolver.WithoutUnsupportedUserNamespace` is now `WithoutUnsupportedReservedParameters` and also
+  drops a submitted `security.appArmorProfile` on a provider without `SupportsAppArmorProfiles`, so a value stored
+  under Docker or Kubernetes does not block an update after the instance moves to such a provider.
+
+### Security
+
+- Kubernetes: a pod patch that sets `appArmorProfile` of type `Localhost` to any profile other than the one the
+  operator pinned, or without a profile name, is refused. Before, any node profile passed.
+
+### Host authors
+
+- Show `AppArmorProfile` in the consent screen when it is set: the operator grants the workload whatever that node
+  profile allows, which Reeve cannot see. Call `WithoutUnsupportedReservedParameters` where you called
+  `WithoutUnsupportedUserNamespace`.
+
+### Provider authors
+
+- Set `SupportsAppArmorProfiles` only when the provider renders `WorkloadDesiredSpec.AppArmorProfile`.
+
+### Plugin authors
+
+- A workload that needs more than the runtime's default AppArmor profile allows, for example D-Bus calls on a host
+  whose bus mediates them, ships the profile and the instructions to load it in its own documentation. The operator
+  loads it and names it in `security.appArmorProfile`. A manifest may redeclare the parameter to give it a hint, but
+  not a default.
+
 ## 1.4.0 - 2026-12-01
 
 A workload that starts as root can switch its other processes to an unprivileged user.

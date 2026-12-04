@@ -169,6 +169,25 @@ public sealed class WorkloadDesiredSpecFactoryTests
     }
 
     [Fact]
+    public void An_AppArmor_profile_the_operator_pins_lands_on_the_spec_and_moves_its_hash()
+    {
+        var pinned = ComputeWith(MqttWorkload(), new Dictionary<string, string?> { ["security.appArmorProfile"] = "reeve-bluetooth" });
+        var other = ComputeWith(MqttWorkload(), new Dictionary<string, string?> { ["security.appArmorProfile"] = "reeve-other" });
+        var none = ComputeWith(MqttWorkload(), new Dictionary<string, string?>());
+
+        pinned.AppArmorProfile.Should().Be("reeve-bluetooth");
+        pinned.Privileges.Should().BeNull();
+        none.AppArmorProfile.Should().BeNull();
+        pinned.SpecHash.Should().NotBe(none.SpecHash).And.NotBe(other.SpecHash);
+    }
+
+    [Fact]
+    public void A_stored_AppArmor_profile_on_a_provider_that_cannot_render_it_is_ignored()
+        => Compute(MqttWorkload(), resolved: new Dictionary<string, string?> { ["security.appArmorProfile"] = "reeve-bluetooth" },
+                provider: StandInProviders.Manual)
+            .AppArmorProfile.Should().BeNull();
+
+    [Fact]
     public void A_user_namespace_requested_on_a_host_network_is_skipped_and_reported()
     {
         var wl = MqttWorkload() with { Network = new WorkloadNetwork { HostNetwork = true } };

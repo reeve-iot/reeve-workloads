@@ -22,5 +22,6 @@ public static class DockerProvider
         SupportsCpuRequests = false,
         SchedulesAcrossNodes = false,
         ReadsStatusInBatches = true,
+        SupportsAppArmorProfiles = true,
     };
 }

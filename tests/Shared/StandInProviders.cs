@@ -18,6 +18,7 @@ internal static class StandInProviders
         LocationNoun = "cluster",
         ReadsStatusInBatches = true,
         SupportsUserNamespaces = true,
+        SupportsAppArmorProfiles = true,
         DevicePassthroughRequiresPrivileged = true,
     };
 
@@ -31,6 +32,7 @@ internal static class StandInProviders
         SupportsCpuRequests = false,
         SchedulesAcrossNodes = false,
         ReadsStatusInBatches = true,
+        SupportsAppArmorProfiles = true,
     };
 
     public static WorkloadProviderDescriptor Manual { get; } = new()

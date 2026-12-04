@@ -39,6 +39,7 @@ public static class WorkloadDeploymentParameterScope
             declaredNames.Add(WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter);
         }
         declaredNames.Add(WorkloadParameterResolver.UserNamespaceParameterName);
+        declaredNames.Add(WorkloadParameterResolver.AppArmorProfileParameterName);
 
         var existingClaimNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var volume in workload.Volumes)

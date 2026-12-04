@@ -156,6 +156,9 @@ public static class SpecHasher
             if (spec.UserNamespace)
                 w.WriteBoolean("userNamespace", true);
 
+            if (spec.AppArmorProfile is { } appArmorProfile)
+                w.WriteString("appArmorProfile", appArmorProfile);
+
             w.WriteStartArray("volumes");
             foreach (var v in spec.Volumes.OrderBy(v => v.Id, StringComparer.Ordinal))
             {

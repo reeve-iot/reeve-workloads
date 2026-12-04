@@ -223,6 +223,12 @@ one provider, and the settings choose where new installs land.
   unless the container runs privileged) stays on, so a process that gave up root cannot regain it through a setuid
   binary or file capabilities. Kubernetes Pod Security Admission allows both at `baseline`, not at `restricted`, and
   the preflight says so.
+- A container runs under the container runtime's default AppArmor profile, or under the node profile the operator
+  names in the reserved `security.appArmorProfile` parameter on Docker and Kubernetes. Reeve neither writes nor reads
+  the profile: loading it on the node, and what it allows, is the operator's. Because Reeve cannot see what a profile
+  allows, a new or different profile is an escalation in the privilege requirements, and dropping it a narrowing. A
+  manifest cannot give the parameter a default, `unconfined` is refused, and a Kubernetes patch may name no node
+  profile other than the operator's.
 - Node-local state bind-mounts only the fixed directory `{NodeStateRoot}/{pluginTypeId}/{workloadId}`, at the same
   path in the container. The manifest's `subdir` is resolved inside the container, so a symlink planted in the state
   directory cannot move the mount on the node.

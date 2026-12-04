@@ -257,7 +257,7 @@ internal sealed class KubernetesPatchRevalidator
                 violations.Add($"patch sets pod securityContext.fsGroup={fsGroup.ToString(CultureInfo.InvariantCulture)}, which the typed spec did not declare — fsGroup re-owns the mounted volumes and joins the container to that group.");
             }
 
-            ValidateConfinementProfiles("pod", psc.AppArmorProfile?.Type, psc.SeLinuxOptions is not null, violations);
+            ValidateConfinementProfiles("pod", psc.AppArmorProfile, desired.AppArmorProfile, psc.SeLinuxOptions is not null, violations);
         }
 
         ValidatePodPlacementAndRuntime(desired, pod, violations);
@@ -573,7 +573,7 @@ internal sealed class KubernetesPatchRevalidator
         foreach (var c in EnumerateContainers(pod))
         {
             ValidateContainerPorts(c.Name, c.Ports, violations);
-            ValidateContainerSecurityContext(priv, resolvedCaps, c.Name, c.SecurityContext, violations);
+            ValidateContainerSecurityContext(priv, desired.AppArmorProfile, resolvedCaps, c.Name, c.SecurityContext, violations);
             ValidateContainerImageAndEntrypoint(desired, c, violations);
             ValidateContainerEnv(desired, declaredEnv, c, violations);
             ValidateContainerHooksAndProbes(c, violations);
@@ -832,7 +832,8 @@ internal sealed class KubernetesPatchRevalidator
     }
 
     private static void ValidateContainerSecurityContext(
-        ResolvedPrivileges? priv, HashSet<string> resolvedCaps, string name, V1SecurityContext? sc, List<string> violations)
+        ResolvedPrivileges? priv, string? desiredAppArmorProfile, HashSet<string> resolvedCaps, string name,
+        V1SecurityContext? sc, List<string> violations)
     {
         var resolvedPrivileged = priv?.EffectivePrivileged == true;
         var resolvedRunAsRoot = priv?.RunAsRoot == true;
@@ -899,15 +900,21 @@ internal sealed class KubernetesPatchRevalidator
             violations.Add($"patch sets container '{name}' securityContext.procMount='{sc.ProcMount}' — it unmasks the /proc entries the runtime hides by default (kcore, sys, sysrq-trigger).");
         }
 
-        ValidateConfinementProfiles($"container '{name}'", sc.AppArmorProfile?.Type, sc.SeLinuxOptions is not null, violations);
+        ValidateConfinementProfiles($"container '{name}'", sc.AppArmorProfile, desiredAppArmorProfile, sc.SeLinuxOptions is not null, violations);
     }
 
     private static void ValidateConfinementProfiles(
-        string scope, string? appArmorType, bool hasSeLinuxOptions, List<string> violations)
+        string scope, V1AppArmorProfile? appArmor, string? desiredAppArmorProfile, bool hasSeLinuxOptions, List<string> violations)
     {
-        if (string.Equals(appArmorType, "Unconfined", StringComparison.Ordinal))
+        if (string.Equals(appArmor?.Type, "Unconfined", StringComparison.Ordinal))
         {
             violations.Add($"patch sets {scope} securityContext.appArmorProfile.type=Unconfined — it drops the kubelet's default AppArmor confinement, widening the same syscall and file surface the seccomp baseline closes.");
+        }
+        else if (string.Equals(appArmor?.Type, KubernetesWorkloadRenderer.AppArmorLocalhost, StringComparison.Ordinal)
+                 && (string.IsNullOrEmpty(appArmor?.LocalhostProfile)
+                     || !string.Equals(appArmor.LocalhostProfile, desiredAppArmorProfile, StringComparison.Ordinal)))
+        {
+            violations.Add($"patch sets {scope} securityContext.appArmorProfile to the node profile '{appArmor?.LocalhostProfile}' — only the operator chooses a node profile, through security.appArmorProfile.");
         }
 
         if (hasSeLinuxOptions)

@@ -11,7 +11,7 @@ namespace Reeve.Workloads.Domain.DesiredSpec;
 
 /// <summary>Pure resolution of a workload's install-time parameters into a name→value map (feeds both the
 /// desired spec and WorkloadPrivilegeRequirements). Resolved path and network values are re-validated here, fail-closed, against the OPERATOR's input — manifest parsing only ever checks the author's declared default.</summary>
-public static class WorkloadParameterResolver
+public static partial class WorkloadParameterResolver
 {
     /// <summary>Resolves a workload's parameters against operator values for the given provider, returning
     /// the fully-resolved set (declared + reserved). A value may be null for an optional parameter with no default and no operator value.</summary>
@@ -97,6 +97,7 @@ public static class WorkloadParameterResolver
 
             EnforceNetworkAttachmentGrammar(workload, resolved, provider);
             EnforceUserNamespace(resolved, provider);
+            EnforceAppArmorProfile(resolved, provider);
             EnforceHostPorts(workload, resolved);
             EnforceConfigMapNames(workload, resolved);
         }
@@ -125,19 +126,42 @@ public static class WorkloadParameterResolver
         return resolved.TryGetValue(UserNamespaceParameterName, out var raw) && bool.TryParse(raw, out var on) && on;
     }
 
-    /// <summary>Drops a submitted switch the provider cannot render, unless the manifest declares the name.</summary>
-    public static IReadOnlyDictionary<string, string?> WithoutUnsupportedUserNamespace(
+    /// <summary>The reserved node AppArmor profile name, synthesized only where the provider supports it.</summary>
+    public const string AppArmorProfileParameterName = "security.appArmorProfile";
+
+    /// <summary>The node AppArmor profile the resolved map names, or null for the runtime's default.</summary>
+    public static string? AppArmorProfile(IReadOnlyDictionary<string, string?> resolved)
+    {
+        ArgumentNullException.ThrowIfNull(resolved);
+        return resolved.TryGetValue(AppArmorProfileParameterName, out var raw) && !string.IsNullOrWhiteSpace(raw)
+            ? raw.Trim()
+            : null;
+    }
+
+    /// <summary>Drops a submitted <c>security.userNamespace</c> or <c>security.appArmorProfile</c> the provider cannot
+    /// render, unless the manifest declares the name.</summary>
+    public static IReadOnlyDictionary<string, string?> WithoutUnsupportedReservedParameters(
         IReadOnlyDictionary<string, string?> values, WorkloadManifest workload, WorkloadProviderDescriptor provider)
     {
         ArgumentNullException.ThrowIfNull(values);
         ArgumentNullException.ThrowIfNull(workload);
         ArgumentNullException.ThrowIfNull(provider);
 
-        if (provider.SupportsUserNamespaces || !values.ContainsKey(UserNamespaceParameterName)
-            || workload.Parameters.Any(p => string.Equals(p.Name, UserNamespaceParameterName, StringComparison.Ordinal)))
+        var unsupported = new List<string>(2);
+        if (!provider.SupportsUserNamespaces)
+            unsupported.Add(UserNamespaceParameterName);
+        if (!provider.SupportsAppArmorProfiles)
+            unsupported.Add(AppArmorProfileParameterName);
+
+        var dropped = unsupported
+            .Where(name => values.ContainsKey(name)
+                && !workload.Parameters.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal)))
+            .ToList();
+        if (dropped.Count == 0)
             return values;
         var kept = new Dictionary<string, string?>(values, StringComparer.Ordinal);
-        kept.Remove(UserNamespaceParameterName);
+        foreach (var name in dropped)
+            kept.Remove(name);
         return kept;
     }
 
@@ -271,6 +295,25 @@ public static class WorkloadParameterResolver
             && !bool.TryParse(raw, out _))
             throw new WorkloadParameterResolutionException(UserNamespaceParameterName, $"value '{raw}' is not 'true' or 'false'.");
     }
+
+    private static void EnforceAppArmorProfile(Dictionary<string, string?> resolved, WorkloadProviderDescriptor provider)
+    {
+        if (!provider.SupportsAppArmorProfiles || AppArmorProfile(resolved) is not { } profile)
+            return;
+        if (profile.Length > MaxAppArmorProfileLength || !AppArmorProfileRegex().IsMatch(profile))
+            throw new WorkloadParameterResolutionException(AppArmorProfileParameterName,
+                $"'{profile}' is not an AppArmor profile name: letters, digits, '.', '_', '+' and '-', starting with a letter or digit, at most {MaxAppArmorProfileLength} characters.");
+        if (string.Equals(profile, UnconfinedAppArmorProfile, StringComparison.Ordinal))
+            throw new WorkloadParameterResolutionException(AppArmorProfileParameterName,
+                "'unconfined' drops AppArmor confinement; leave the parameter empty for the runtime's default profile.");
+    }
+
+    private const int MaxAppArmorProfileLength = 253;
+
+    private const string UnconfinedAppArmorProfile = "unconfined";
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._+-]*$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex AppArmorProfileRegex();
 
     private static void EnforceHostPorts(WorkloadManifest workload, Dictionary<string, string?> resolved)
     {
