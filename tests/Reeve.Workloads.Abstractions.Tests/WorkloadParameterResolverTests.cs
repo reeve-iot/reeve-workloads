@@ -117,17 +117,29 @@ public sealed class WorkloadParameterResolverTests
     }
 
     [Fact]
-    public void WithoutUnsupportedUserNamespace_drops_values_only_when_provider_cannot_render_and_name_is_reserved()
+    public void WithoutUnsupportedReservedParameters_drops_values_only_when_provider_cannot_render_and_name_is_reserved()
     {
         var submitted = Values(("security.userNamespace", "true"), ("other", "x"));
-        WorkloadParameterResolver.WithoutUnsupportedUserNamespace(submitted, Workload(), StandInProviders.Docker)
+        WorkloadParameterResolver.WithoutUnsupportedReservedParameters(submitted, Workload(), StandInProviders.Docker)
             .Should().NotContainKey("security.userNamespace").And.ContainKey("other");
-        WorkloadParameterResolver.WithoutUnsupportedUserNamespace(submitted, Workload(), StandInProviders.Kubernetes)
+        WorkloadParameterResolver.WithoutUnsupportedReservedParameters(submitted, Workload(), StandInProviders.Kubernetes)
             .Should().BeSameAs(submitted);
 
         var declared = Workload(parameters: [new WorkloadParameter
             { Name = "security.userNamespace", Type = WorkloadParameterType.Boolean, Hint = "h" }]);
-        WorkloadParameterResolver.WithoutUnsupportedUserNamespace(submitted, declared, StandInProviders.Docker)
+        WorkloadParameterResolver.WithoutUnsupportedReservedParameters(submitted, declared, StandInProviders.Docker)
+            .Should().BeSameAs(submitted);
+    }
+
+    [Fact]
+    public void WithoutUnsupportedReservedParameters_drops_an_AppArmor_profile_only_where_the_provider_cannot_render_it()
+    {
+        var submitted = Values(("security.appArmorProfile", "reeve-app"), ("other", "x"));
+        WorkloadParameterResolver.WithoutUnsupportedReservedParameters(submitted, Workload(), StandInProviders.Manual)
+            .Should().NotContainKey("security.appArmorProfile").And.ContainKey("other");
+        WorkloadParameterResolver.WithoutUnsupportedReservedParameters(submitted, Workload(), StandInProviders.Docker)
+            .Should().BeSameAs(submitted);
+        WorkloadParameterResolver.WithoutUnsupportedReservedParameters(submitted, Workload(), StandInProviders.Kubernetes)
             .Should().BeSameAs(submitted);
     }
 

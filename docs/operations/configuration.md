@@ -165,6 +165,10 @@ neither protects nor masks such keys.
 | `networkName` | `reeve-workloads` | The Docker network workloads attach to. |
 | `registryCredentials` | empty | Per-registry pull credentials: `hostPattern` (glob), `username`, `token` (secret), `authType` (`basic`, the default, or `bearer`). A credential is refused for `localhost` and loopback addresses, which Docker reaches over plain HTTP. For any other host the daemon chooses the scheme, so do not configure a credential for a registry listed in the daemon's `insecure-registries`. |
 
+With the reserved `security.appArmorProfile` parameter set, Docker starts the container with
+`--security-opt apparmor=<name>`. A host with AppArmor that has not loaded the profile refuses to start it; a host
+without AppArmor ignores the option.
+
 ### Kubernetes (`providers.kubernetes`)
 
 | Key | Default | Effect |
@@ -232,8 +236,9 @@ or use `connectionMode: remoteKubeconfig`.
   says so.
 - AppArmor profiles. The reserved `security.appArmorProfile` parameter, empty by default, names a profile the
   operator has loaded on every node that may run the workload. Reeve sets it as the container's `appArmorProfile`
-  (`Localhost`), which needs Kubernetes 1.30 or newer. A node without AppArmor, or without that profile, does not
-  start the container. On Docker the profile is passed as `--security-opt apparmor=<name>`.
+  (`Localhost`), which needs Kubernetes 1.30 or newer; an older API server drops the field, and the
+  `apparmor-profile` preflight check warns. The kubelet refuses the pod on a node without AppArmor, and the
+  container does not start on a node that has not loaded the profile.
 - Operator networks. A network attachment is judged by its name and whether it exists. Reeve reads nothing of what
   the network contains, so its driver, routes and addressing are the operator's to get right. A setup that cannot
   work fails when the container starts.

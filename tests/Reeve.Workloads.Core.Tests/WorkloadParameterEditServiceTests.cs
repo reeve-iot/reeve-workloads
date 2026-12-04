@@ -452,6 +452,37 @@ public sealed class WorkloadParameterEditServiceTests
     }
 
     [Fact]
+    public async Task Pinning_an_AppArmor_profile_in_an_edit_is_an_escalation_the_host_judges()
+    {
+        var instance = SeedHealthy(new Dictionary<string, string?> { ["serialPort"] = "/dev/ttyUSB0" });
+        inputsProvider.Provider = DockerProvider.Descriptor;
+        var values = new Dictionary<string, string?> { ["serialPort"] = "/dev/ttyUSB0", ["security.appArmorProfile"] = "reeve-app" };
+
+        var read = (await new WorkloadRequirementsService(null!, null!, null!, repository, inputsProvider, null!)
+            .ForParameterEditAsync(instance.Id, values)).Read!;
+
+        read.After.Values.Single().AppArmorProfile.Should().Be("reeve-app");
+        read.Changes.Values.Single().Security.Should().Be(RequirementChangeKind.Escalation);
+        (await EditJudgedAsync(CreateService(), instance.Id, values)).Outcome.Should().Be(WorkloadParameterEditOutcome.Success);
+        (await repository.GetByIdAsync(instance.Id))!.GetResolvedParameters()
+            .Should().ContainKey("security.appArmorProfile").WhoseValue.Should().Be("reeve-app");
+    }
+
+    [Fact]
+    public async Task A_Manual_edit_drops_an_AppArmor_profile_value()
+    {
+        var instance = SeedHealthy(new Dictionary<string, string?> { ["serialPort"] = "/dev/ttyUSB0" });
+        inputsProvider.Provider = ManualProvider.Descriptor;
+
+        var result = await EditJudgedAsync(CreateService(), instance.Id,
+            new Dictionary<string, string?> { ["serialPort"] = "/dev/ttyUSB0", ["security.appArmorProfile"] = "reeve-app" });
+
+        result.Outcome.Should().Be(WorkloadParameterEditOutcome.Success);
+        (await repository.GetByIdAsync(instance.Id))!.GetResolvedParameters()
+            .Should().NotContainKey("security.appArmorProfile");
+    }
+
+    [Fact]
     public async Task A_password_only_edit_bumps_the_restart_generation()
     {
         var instance = SeedHealthy(new Dictionary<string, string?>

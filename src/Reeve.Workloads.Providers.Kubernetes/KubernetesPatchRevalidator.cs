@@ -911,7 +911,8 @@ internal sealed class KubernetesPatchRevalidator
             violations.Add($"patch sets {scope} securityContext.appArmorProfile.type=Unconfined — it drops the kubelet's default AppArmor confinement, widening the same syscall and file surface the seccomp baseline closes.");
         }
         else if (string.Equals(appArmor?.Type, KubernetesWorkloadRenderer.AppArmorLocalhost, StringComparison.Ordinal)
-                 && !string.Equals(appArmor?.LocalhostProfile, desiredAppArmorProfile, StringComparison.Ordinal))
+                 && (string.IsNullOrEmpty(appArmor?.LocalhostProfile)
+                     || !string.Equals(appArmor.LocalhostProfile, desiredAppArmorProfile, StringComparison.Ordinal)))
         {
             violations.Add($"patch sets {scope} securityContext.appArmorProfile to the node profile '{appArmor?.LocalhostProfile}' — only the operator chooses a node profile, through security.appArmorProfile.");
         }

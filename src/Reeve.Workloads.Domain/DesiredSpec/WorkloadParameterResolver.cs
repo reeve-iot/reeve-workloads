@@ -138,19 +138,30 @@ public static partial class WorkloadParameterResolver
             : null;
     }
 
-    /// <summary>Drops a submitted switch the provider cannot render, unless the manifest declares the name.</summary>
-    public static IReadOnlyDictionary<string, string?> WithoutUnsupportedUserNamespace(
+    /// <summary>Drops a submitted <c>security.userNamespace</c> or <c>security.appArmorProfile</c> the provider cannot
+    /// render, unless the manifest declares the name.</summary>
+    public static IReadOnlyDictionary<string, string?> WithoutUnsupportedReservedParameters(
         IReadOnlyDictionary<string, string?> values, WorkloadManifest workload, WorkloadProviderDescriptor provider)
     {
         ArgumentNullException.ThrowIfNull(values);
         ArgumentNullException.ThrowIfNull(workload);
         ArgumentNullException.ThrowIfNull(provider);
 
-        if (provider.SupportsUserNamespaces || !values.ContainsKey(UserNamespaceParameterName)
-            || workload.Parameters.Any(p => string.Equals(p.Name, UserNamespaceParameterName, StringComparison.Ordinal)))
+        var unsupported = new List<string>(2);
+        if (!provider.SupportsUserNamespaces)
+            unsupported.Add(UserNamespaceParameterName);
+        if (!provider.SupportsAppArmorProfiles)
+            unsupported.Add(AppArmorProfileParameterName);
+
+        var dropped = unsupported
+            .Where(name => values.ContainsKey(name)
+                && !workload.Parameters.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal)))
+            .ToList();
+        if (dropped.Count == 0)
             return values;
         var kept = new Dictionary<string, string?>(values, StringComparer.Ordinal);
-        kept.Remove(UserNamespaceParameterName);
+        foreach (var name in dropped)
+            kept.Remove(name);
         return kept;
     }
 

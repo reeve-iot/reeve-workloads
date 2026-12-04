@@ -143,10 +143,12 @@ binds a device, runs without a user namespace regardless, and the preflight says
 Symptom: Docker refuses to start the container, or the pod stays in `CreateContainerError` or is refused with
 `Cannot enforce AppArmor`.
 
-Cause: the node has no AppArmor, or has not loaded the profile the parameter names. Reeve does not load it.
+Cause: the host or node has not loaded the profile the parameter names, or, on Kubernetes, the node has no
+AppArmor. Reeve does not load the profile. A Docker host without AppArmor ignores the parameter instead.
 
-Fix: load the profile on every node that may run the workload (`sudo apparmor_parser -r -W <file>`), or clear the
-parameter to run under the runtime's default profile.
+Fix: load the profile on every host or node that may run the workload (`sudo apparmor_parser -r -W <file>`), or
+clear the parameter to run under the runtime's default profile. On Kubernetes, set `nodeSelector` to nodes that
+run AppArmor.
 
 ### A daemon or cluster test suite passes with every test skipped
 

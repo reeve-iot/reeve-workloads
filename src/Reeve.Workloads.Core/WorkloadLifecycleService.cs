@@ -530,7 +530,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         }
 
         var provider = await ResolveEffectiveProviderAsync(instance, cancellationToken).ConfigureAwait(false);
-        var applicable = WorkloadParameterResolver.WithoutUnsupportedUserNamespace(resolvedParameters, manifest, provider);
+        var applicable = WorkloadParameterResolver.WithoutUnsupportedReservedParameters(resolvedParameters, manifest, provider);
         IReadOnlyDictionary<string, string?> resolved;
         try
         {

@@ -22,11 +22,27 @@ An operator can run a workload under an AppArmor profile of their own.
   `WorkloadAppArmorProfile` adds it to the stored update documents.
 - `WorkloadProviderDescriptor.SupportsAppArmorProfiles`, true for Docker and Kubernetes. The parameter is offered
   only where it is set.
+- `WorkloadPrivilegeRequirements.AppArmorProfile`. A new or different profile is an escalation, dropping it a
+  narrowing; it enters the fingerprint only when set, so existing fingerprints do not move.
+- Kubernetes preflight check `apparmor-profile`: it names the profile, and warns when the API server is older than
+  1.30 and drops the field.
+
+### Changed
+
+- `WorkloadParameterResolver.WithoutUnsupportedUserNamespace` is now `WithoutUnsupportedReservedParameters` and also
+  drops a submitted `security.appArmorProfile` on a provider without `SupportsAppArmorProfiles`, so a value stored
+  under Docker or Kubernetes does not block an update after the instance moves to such a provider.
 
 ### Security
 
 - Kubernetes: a pod patch that sets `appArmorProfile` of type `Localhost` to any profile other than the one the
-  operator pinned is refused. Before, any node profile passed.
+  operator pinned, or without a profile name, is refused. Before, any node profile passed.
+
+### Host authors
+
+- Show `AppArmorProfile` in the consent screen when it is set: the operator grants the workload whatever that node
+  profile allows, which Reeve cannot see. Call `WithoutUnsupportedReservedParameters` where you called
+  `WithoutUnsupportedUserNamespace`.
 
 ### Provider authors
 

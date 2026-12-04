@@ -225,8 +225,10 @@ one provider, and the settings choose where new installs land.
   the preflight says so.
 - A container runs under the container runtime's default AppArmor profile, or under the node profile the operator
   names in the reserved `security.appArmorProfile` parameter on Docker and Kubernetes. Reeve neither writes nor reads
-  the profile: loading it on the node, and what it allows, is the operator's. A manifest cannot give the parameter a
-  default, `unconfined` is refused, and a Kubernetes patch may name no node profile other than the operator's.
+  the profile: loading it on the node, and what it allows, is the operator's. Because Reeve cannot see what a profile
+  allows, a new or different profile is an escalation in the privilege requirements, and dropping it a narrowing. A
+  manifest cannot give the parameter a default, `unconfined` is refused, and a Kubernetes patch may name no node
+  profile other than the operator's.
 - Node-local state bind-mounts only the fixed directory `{NodeStateRoot}/{pluginTypeId}/{workloadId}`, at the same
   path in the container. The manifest's `subdir` is resolved inside the container, so a symlink planted in the state
   directory cannot move the mount on the node.

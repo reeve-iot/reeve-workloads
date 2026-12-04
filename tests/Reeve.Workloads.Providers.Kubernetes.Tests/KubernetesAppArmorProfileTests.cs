@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using k8s.Models;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
+using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Providers.Kubernetes;
 
 namespace Reeve.Workloads.Providers.Kubernetes.Tests;
@@ -83,6 +84,47 @@ public sealed class KubernetesAppArmorProfileTests
     public void A_patch_that_names_a_node_profile_the_operator_did_not_pin_is_a_violation()
         => Violations(Spec(null), pod => pod.Containers[0].SecurityContext.AppArmorProfile = Localhost(Profile))
             .Should().ContainSingle().Which.Should().Contain(Profile);
+
+    [Fact]
+    public void A_patch_that_names_a_node_profile_without_a_name_is_a_violation()
+        => Violations(Spec(null), pod => pod.Containers[0].SecurityContext.AppArmorProfile = new V1AppArmorProfile { Type = "Localhost" })
+            .Should().ContainSingle().Which.Should().Contain("appArmorProfile");
+
+    [Fact]
+    public void The_preflight_names_the_profile()
+        => Preflight(Spec(Profile), new Version(1, 31)).Checks.Single(c => c.Id == "apparmor-profile")
+            .Should().Match<PreflightCheck>(c => c.Passed && c.Message.Contains(Profile));
+
+    [Fact]
+    public void The_preflight_warns_on_a_cluster_that_drops_the_field()
+    {
+        var check = Preflight(Spec(Profile), new Version(1, 29)).Checks.Single(c => c.Id == "apparmor-profile");
+
+        check.Passed.Should().BeFalse();
+        check.Severity.Should().Be(PreflightSeverity.Warning);
+        check.Message.Should().Contain("1.29");
+    }
+
+    [Fact]
+    public void The_preflight_says_nothing_without_a_profile()
+        => Preflight(Spec(null), new Version(1, 31)).Checks.Should().NotContain(c => c.Id == "apparmor-profile");
+
+    private static WorkloadPreflightResult Preflight(WorkloadDesiredSpec spec, Version serverVersion)
+        => new KubernetesWorkloadPreflightChecker().Check(
+            spec,
+            new KubernetesProviderSettings(),
+            new KubernetesClusterInspection
+            {
+                ApiReachable = true,
+                ServerVersion = serverVersion,
+                Nodes = new List<ClusterNodeInfo>(),
+                NodesAvailable = true,
+                NamespacePsaLabels = new Dictionary<string, string>(),
+                NamespacePsaAvailable = true,
+                StorageClasses = new List<ClusterStorageClassInfo>(),
+                StorageClassesAvailable = true,
+                ResourceQuotaAvailable = true,
+            });
 
     [Fact]
     public void A_pod_level_node_profile_is_held_to_the_same_rule()

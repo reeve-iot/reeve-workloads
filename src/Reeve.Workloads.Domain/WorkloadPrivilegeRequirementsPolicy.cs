@@ -76,6 +76,14 @@ public static class WorkloadPrivilegeRequirementsPolicy
                     $"!= covered '{profile.UnsupportedPodPatchDigest ?? "(none)"}'.");
             }
 
+            if (desired.AppArmorProfile is { } desiredAppArmorProfile
+                && !string.Equals(desiredAppArmorProfile, profile.AppArmorProfile, StringComparison.Ordinal))
+            {
+                reasons.Add(
+                    $"{nameof(WorkloadPrivilegeRequirements.AppArmorProfile)}: desired '{desiredAppArmorProfile}' " +
+                    $"!= covered '{profile.AppArmorProfile ?? "(runtime default)"}'.");
+            }
+
             violations = reasons;
             return reasons.Count == 0;
         }
@@ -116,6 +124,8 @@ public static class WorkloadPrivilegeRequirementsPolicy
                 }
 
                 writer.WriteString("unsupportedPodPatchDigest", profile.UnsupportedPodPatchDigest);
+                if (profile.AppArmorProfile is { } appArmorProfile)
+                    writer.WriteString("appArmorProfile", appArmorProfile);
                 writer.WriteEndObject();
             }
 
@@ -204,6 +214,13 @@ public static class WorkloadPrivilegeRequirementsPolicy
                     $"'{@new.UnsupportedPodPatchDigest ?? "(none)"}'");
             }
 
+            if (!string.Equals(old.AppArmorProfile, @new.AppArmorProfile, StringComparison.Ordinal))
+            {
+                var change = $"{nameof(WorkloadPrivilegeRequirements.AppArmorProfile)}: " +
+                    $"'{old.AppArmorProfile ?? "(runtime default)"}' → '{@new.AppArmorProfile ?? "(runtime default)"}'";
+                (@new.AppArmorProfile is null ? narrowed : escalated).Add(change);
+            }
+
             if (!string.Equals(old.ImageDigest, @new.ImageDigest, StringComparison.Ordinal))
             {
                 infoNotes.Add(
@@ -238,6 +255,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
             return declared with
             {
                 Privileged = declared.Privileged || WorkloadDevicePassthrough.NeedsPrivileged(provider, declared.DevicePaths.Count),
+                AppArmorProfile = provider.SupportsAppArmorProfiles ? declared.AppArmorProfile : null,
             };
         }
 
@@ -333,6 +351,9 @@ public static class WorkloadPrivilegeRequirementsPolicy
                 HostPaths = hostPaths,
                 NodeLocalState = nodeLocalState,
                 UnsupportedPodPatchDigest = WorkloadPatchDigest.Normalize(workload.UnsupportedPodPatch),
+                AppArmorProfile = resolvedParameters.TryGetValue(WorkloadParameterResolver.AppArmorProfileParameterName, out var appArmorProfile)
+                    ? NullIfBlank(appArmorProfile?.Trim())
+                    : null,
                 ImageDigest = NullIfBlank(workload.Image?.Digest),
                 Volumes = volumes,
             };
@@ -396,6 +417,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
                 HostPaths = hostPaths,
                 NodeLocalState = nodeLocalState,
                 UnsupportedPodPatchDigest = patchDigest,
+                AppArmorProfile = spec.AppArmorProfile,
                 ImageDigest = DigestFromImageReference(spec.Image),
                 Volumes = volumes,
             };
