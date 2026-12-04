@@ -88,6 +88,9 @@ public sealed class WorkloadSpecDocument
     /// <summary>Skip report, written as true or null, never false.</summary>
     public bool? UserNamespaceSkippedForDevicePassthrough { get; init; }
 
+    /// <summary>Nullable so older rows omit it; null when the container runs under the runtime's default profile.</summary>
+    public string? AppArmorProfile { get; init; }
+
     public List<SpecVolumeDocument> Volumes { get; init; } = [];
 
     public List<SpecConfigMapMountDocument> ConfigMapMounts { get; init; } = [];
@@ -175,12 +178,6 @@ public sealed class SpecPrivilegesDocument
     public bool CallsBackendRest { get; init; }
 
     public string? DbusHostPath { get; init; }
-
-    /// <summary>Nullable so older rows omit it; null when the workload calls no host D-Bus service.</summary>
-    public List<string>? DbusDestinations { get; init; }
-
-    /// <summary>Nullable so older rows omit it; null when no AppArmor profile is rendered.</summary>
-    public string? DbusAppArmorProfile { get; init; }
 
     public List<string> DevicePaths { get; init; } = [];
 

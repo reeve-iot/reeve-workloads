@@ -46,7 +46,7 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         AppendMetrics(sb, spec.Observability);
         AppendPersistence(sb, spec);
         AppendConfigMaps(sb, spec);
-        AppendSecurity(sb, spec.Privileges);
+        AppendSecurity(sb, spec.Privileges, spec.AppArmorProfile);
         AppendNodeLocalState(sb, spec.Privileges);
         AppendHostPaths(sb, spec.Privileges);
         AppendNodeSelector(sb, spec);
@@ -232,23 +232,29 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         }
     }
 
-    private static void AppendSecurity(StringBuilder sb, ResolvedPrivileges? priv)
+    private static void AppendAppArmorProfile(StringBuilder sb, string appArmorProfile)
+    {
+        sb.Append("  appArmorProfile:\n");
+        sb.Append("    type: Localhost\n");
+        sb.Append("    localhostProfile: ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(appArmorProfile)).Append('\n');
+    }
+
+    private static void AppendSecurity(StringBuilder sb, ResolvedPrivileges? priv, string? appArmorProfile)
     {
         if (priv is null)
         {
+            if (appArmorProfile is not null)
+            {
+                sb.Append("securityContext:\n");
+                AppendAppArmorProfile(sb, appArmorProfile);
+            }
+
             return;
         }
 
         sb.Append("securityContext:\n");
         sb.Append("  privileged: ").Append(priv.EffectivePrivileged ? "true" : "false").Append('\n');
         sb.Append("  runAsNonRoot: ").Append(priv.RunAsRoot ? "false" : "true").Append('\n');
-        if (KubernetesWorkloadRenderer.AppArmorProfile(priv) is { } appArmorProfile)
-        {
-            sb.Append("  appArmorProfile:\n");
-            sb.Append("    type: ").Append(KubernetesWorkloadRenderer.AppArmorLocalhost).Append('\n');
-            sb.Append("    localhostProfile: ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(appArmorProfile)).Append('\n');
-        }
-
         if (priv.Capabilities.Count > 0)
         {
             sb.Append("  capabilities:\n");
@@ -257,6 +263,11 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
             {
                 sb.Append("      - ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(cap)).Append('\n');
             }
+        }
+
+        if (appArmorProfile is not null)
+        {
+            AppendAppArmorProfile(sb, appArmorProfile);
         }
 
         var devices = new List<string>(priv.DevicePaths.Where(p => !string.IsNullOrEmpty(p)));
@@ -355,11 +366,6 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         {
             "If this values file carries the revealed token, do NOT commit it to git — treat it as a secret and restrict access (chmod 600).",
         };
-
-        if (KubernetesWorkloadRenderer.AppArmorProfile(spec.Privileges) is { } appArmorProfile)
-        {
-            notes.Add(ManualArtifactAppArmorNotes.LoadProfile(appArmorProfile));
-        }
 
         var placeholders = env.Where(e => e.IsSecretPlaceholder).Select(e => e.Name).ToList();
         if (placeholders.Count > 0)

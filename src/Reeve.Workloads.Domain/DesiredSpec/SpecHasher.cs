@@ -123,10 +123,6 @@ public static class SpecHasher
                     w.WriteNumber("fsGroup", fsGroup);
                 w.WriteBoolean("tunDevice", priv.TunDevice);
                 WriteNullableString(w, "dbusHostPath", priv.DbusHostPath);
-                if (priv.DbusDestinations.Count > 0)
-                    WriteSortedStringArray(w, "dbusDestinations", priv.DbusDestinations);
-                if (priv.DbusAppArmorProfile is { } dbusAppArmorProfile)
-                    w.WriteString("dbusAppArmorProfile", dbusAppArmorProfile);
                 WriteSortedStringArray(w, "devicePaths", priv.DevicePaths);
                 if (priv.DeviceGroupIds.Count > 0)
                 {
@@ -159,6 +155,9 @@ public static class SpecHasher
 
             if (spec.UserNamespace)
                 w.WriteBoolean("userNamespace", true);
+
+            if (spec.AppArmorProfile is { } appArmorProfile)
+                w.WriteString("appArmorProfile", appArmorProfile);
 
             w.WriteStartArray("volumes");
             foreach (var v in spec.Volumes.OrderBy(v => v.Id, StringComparer.Ordinal))

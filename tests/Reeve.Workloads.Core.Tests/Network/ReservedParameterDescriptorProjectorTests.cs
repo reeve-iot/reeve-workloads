@@ -53,24 +53,6 @@ public sealed class ReservedParameterDescriptorProjectorTests
                 .Select(pair => (pair.Key, pair.Value)));
     }
 
-    [Theory]
-    [MemberData(nameof(Providers))]
-    public void A_hostDbus_workload_offers_its_AppArmor_switch_on_by_default(string providerName)
-    {
-        var descriptor = ReservedParameterDescriptorProjector.Project(EveryReservedName, Describe(providerName))
-            .Single(d => d.Name == WorkloadParameterResolver.HostDbusAppArmorParameterName);
-
-        descriptor.Type.Should().Be(WorkloadParameterType.Boolean);
-        descriptor.Default.Should().Be("true");
-        descriptor.Renderable.Should().BeTrue();
-        descriptor.ProviderApplicable.Should().BeTrue();
-    }
-
-    [Fact]
-    public void A_workload_without_hostDbus_has_no_AppArmor_switch()
-        => ReservedParameterDescriptorProjector.Project(DeploymentManifestBuilder.Workload(), KubernetesProvider.Descriptor)
-            .Should().NotContain(d => d.Name == WorkloadParameterResolver.HostDbusAppArmorParameterName);
-
     private static WorkloadProviderDescriptor Describe(string name) => name switch
     {
         "kubernetes" => KubernetesProvider.Descriptor,

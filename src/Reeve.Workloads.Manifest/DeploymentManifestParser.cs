@@ -219,7 +219,6 @@ public static class DeploymentManifestParser
         RejectEvictedFields(wl, path, errs);
         var extensions = ParseExtensions(wl, path, errs, extensionValidators);
         var hostRequirements = ParseHostRequirements(wl, path, errs);
-        ValidateHostDbusDestinations(privileges, hostRequirements, path, errs);
         var observability = ParseObservability(wl, path, errs);
         var env = ParseEnv(wl, path, errs);
         var parameters = ParseParameters(wl, path, errs);
@@ -992,59 +991,6 @@ public static class DeploymentManifestParser
         return list;
     }
 
-    private static void ValidateHostDbusDestinations(
-        WorkloadPrivileges? privileges, IReadOnlyList<HostRequirement> hostRequirements, string parent,
-        List<DeploymentValidationError> errs)
-    {
-        if (privileges?.HostDbus != true)
-            return;
-
-        var names = new List<string>();
-        var refused = false;
-        foreach (var requirement in hostRequirements)
-        {
-            if (requirement.Kind != HostRequirementKind.DbusService || string.IsNullOrWhiteSpace(requirement.Name))
-                continue;
-
-            if (!HostDbusAppArmorProfile.IsAllowedDestination(requirement.Name))
-            {
-                refused = true;
-                errs.Add(new(
-                    $"{parent}.hostRequirements",
-                    $"dbus-service '{requirement.Name}' of a hostDbus workload must be the well-known bus name it calls, such as "
-                    + "org.bluez: two or more dot-separated elements of letters, digits, '_' and '-', none starting with a digit, "
-                    + $"at most {HostDbusAppArmorProfile.MaxBusNameLength} characters, and not {HostDbusAppArmorProfile.BusDriverName}.",
-                    DeploymentValidationCodes.InvalidDbusServiceName));
-                continue;
-            }
-
-            names.Add(requirement.Name);
-        }
-
-        if (names.Count == 0)
-        {
-            if (!refused)
-            {
-                errs.Add(new(
-                    $"{parent}.privileges.hostDbus",
-                    "privileges.hostDbus needs at least one hostRequirements entry of kind 'dbus-service' naming the well-known "
-                    + "bus name the workload calls, such as org.bluez: its AppArmor profile lets it call only those names.",
-                    DeploymentValidationCodes.HostDbusWithoutDbusService));
-            }
-
-            return;
-        }
-
-        if (!refused && HostDbusAppArmorProfile.NameFor(names).Length > HostDbusAppArmorProfile.MaxNameLength)
-        {
-            errs.Add(new(
-                $"{parent}.hostRequirements",
-                $"the dbus-service names of this hostDbus workload make an AppArmor profile name longer than "
-                + $"{HostDbusAppArmorProfile.MaxNameLength} characters; declare fewer services.",
-                DeploymentValidationCodes.InvalidDbusServiceName));
-        }
-    }
-
     private static WorkloadObservability? ParseObservability(JsonElement wl, string parent, List<DeploymentValidationError> errs)
     {
         var path = $"{parent}.observability";
@@ -1604,12 +1550,11 @@ public static class DeploymentManifestParser
                 DeploymentValidationCodes.ReservedParameterOverride));
         }
 
-        if (string.Equals(p.Name, WorkloadParameterResolver.HostDbusAppArmorParameterName, StringComparison.Ordinal)
-            && p.Default is { } hostDbusAppArmorDefault
-            && !(bool.TryParse(hostDbusAppArmorDefault, out var hostDbusAppArmorOn) && hostDbusAppArmorOn))
+        if (string.Equals(p.Name, WorkloadParameterResolver.AppArmorProfileParameterName, StringComparison.Ordinal)
+            && p.Default is not null)
         {
             errs.Add(new($"{path}.parameters[{index}]",
-                $"parameter '{p.Name}' may not change its default: the default stays 'true'.",
+                $"parameter '{p.Name}' may not declare a default: which AppArmor profile a container runs under is the operator's choice.",
                 DeploymentValidationCodes.ReservedParameterOverride));
         }
 

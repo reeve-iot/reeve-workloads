@@ -8,62 +8,36 @@ All notable changes to this project are documented in this file. The format foll
 
 ## 1.5.0 - 2026-12-04
 
-A workload that declares `privileges.hostDbus` works on a host whose system bus enforces AppArmor D-Bus mediation,
-such as Ubuntu and Debian, without running unconfined. It runs under a Reeve-generated AppArmor profile that keeps
-the runtime's default rules and allows D-Bus calls only to the bus itself and to the services it declares. The
-operator loads that profile on each host or node. See [host D-Bus and AppArmor](docs/operations/host-dbus.md).
-
-### Breaking changes
-
-- Manifests: a `hostDbus` workload must declare at least one `hostRequirements` entry of kind `dbus-service` whose
-  `name` is the well-known bus name it calls, such as `org.bluez` rather than `bluetoothd`. A workload without one is
-  refused with `DeploymentValidationCodes.HostDbusWithoutDbusService`
-  (`DEPLOYMENT_HOST_DBUS_WITHOUT_DBUS_SERVICE`), and a name that is not a well-known bus name, is
-  `org.freedesktop.DBus`, or makes the profile name longer than 255 characters with
-  `DeploymentValidationCodes.InvalidDbusServiceName` (`DEPLOYMENT_INVALID_DBUS_SERVICE_NAME`). A workload without
-  `hostDbus` is unaffected.
-- Every `hostDbus` workload is applied again once: its spec now carries the profile, so its hash changes. Docker
-  containers are recreated, Kubernetes pods roll and Manual workloads show an update to redeploy. Load the profile on
-  every host or node with AppArmor before upgrading, or the workload does not start there.
-- The requirements of a `hostDbus` workload gain the declared names (`DbusDestinations`), so a consent recorded
-  before this release no longer covers them and the operator decides again.
+An operator can run a workload under an AppArmor profile of their own.
 
 ### Added
 
-- Docker and Compose render `apparmor=<profile>` in the container's security options, and Kubernetes and the Helm
-  values render `securityContext.appArmorProfile` with `type: Localhost` (Kubernetes 1.30 or newer). The profile is
-  named `reeve-dbus-v1-<names>`, for example `reeve-dbus-v1-org.bluez`. A container that runs privileged gets none,
-  because the runtime already runs it unconfined.
-- `HostDbusAppArmorProfile` renders the profile text and its name. The new `apparmor` artifact format
-  (`AppArmorProfileArtifactRenderer`) gives the operator the profile of a workload, and the Compose, Kubernetes and
-  Helm values artifacts carry a note naming it.
-- `ResolvedPrivileges.DbusDestinations` and `ResolvedPrivileges.DbusAppArmorProfile` in the desired spec, both hashed
-  only when set, so no other workload is applied again.
-- The reserved Boolean parameter `security.hostDbusAppArmor`, synthesized for every `hostDbus` workload and on by
-  default. Turn it off for a workload that runs on a Kubernetes node without AppArmor, where the kubelet refuses a pod
-  that names a profile. A manifest cannot change its default.
-- Preflight: `docker-hostdbus-apparmor` and `hostdbus-apparmor` name the profile a workload needs, or say that it runs
-  without one.
-- A migration, `HostDbusDestinations`, records the two new fields of a stored spec. It changes no table.
+- The reserved parameter `security.appArmorProfile`, empty by default, names a node AppArmor profile the container
+  runs under instead of the runtime's default (`WorkloadParameterResolver.AppArmorProfileParameterName`). Docker
+  passes it as `apparmor=<name>` in `SecurityOpt`, Compose as a `security_opt` entry, and Kubernetes and Helm as the
+  container's `securityContext.appArmorProfile` of type `Localhost` (Kubernetes 1.30 or newer). Reeve neither
+  writes nor reads the profile; the operator loads it on every node that may run the workload. The name is a plain
+  AppArmor profile name, `unconfined` is refused, and a manifest may not declare a default for it.
+- `WorkloadDesiredSpec.AppArmorProfile` carries the name, hashed only when set, and the migration
+  `WorkloadAppArmorProfile` adds it to the stored update documents.
+- `WorkloadProviderDescriptor.SupportsAppArmorProfiles`, true for Docker and Kubernetes. The parameter is offered
+  only where it is set.
 
 ### Security
 
-- Kubernetes: an `unsupportedPodPatch` that sets `appArmorProfile.type: Localhost` is refused unless it names the
-  profile the typed spec renders. A node profile the spec does not name could confine less than the runtime default,
-  up to running unconfined, which the revalidator already refused by name.
+- Kubernetes: a pod patch that sets `appArmorProfile` of type `Localhost` to any profile other than the one the
+  operator pinned is refused. Before, any node profile passed.
 
-### Host authors
+### Provider authors
 
-- Show `WorkloadPrivilegeRequirements.DbusDestinations` in the consent screen as the host services the workload may
-  call. An update that adds a name is an escalation.
-- Offer the `apparmor` artifact to the operator of a `hostDbus` workload, with the instruction to load it on each host
-  or node, and give `security.hostDbusAppArmor` a label.
+- Set `SupportsAppArmorProfiles` only when the provider renders `WorkloadDesiredSpec.AppArmorProfile`.
 
 ### Plugin authors
 
-- Declare each host service a `hostDbus` workload calls as a `dbus-service` host requirement named by its well-known
-  bus name, and address the service by that name: the profile does not allow calls to a unique name (`:1.42`), to the
-  bus beyond connecting and subscribing, or to any other service.
+- A workload that needs more than the runtime's default AppArmor profile allows, for example D-Bus calls on a host
+  whose bus mediates them, ships the profile and the instructions to load it in its own documentation. The operator
+  loads it and names it in `security.appArmorProfile`. A manifest may redeclare the parameter to give it a hint, but
+  not a default.
 
 ## 1.4.0 - 2026-12-01
 

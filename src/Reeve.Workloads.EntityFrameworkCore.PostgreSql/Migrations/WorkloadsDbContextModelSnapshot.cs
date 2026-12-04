@@ -17,7 +17,7 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261204110050_HostDbusDestinations";
+    public override string LastMigrationId => "20261204113646_WorkloadAppArmorProfile";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -665,6 +665,8 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
                             {
                                 b2.IsRequired();
 
+                                b2.Property<string>("AppArmorProfile");
+
                                 b2.Property<string>("Image")
                                     .IsRequired();
 
@@ -847,10 +849,6 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
                                         b3.PrimitiveCollection<string>("Capabilities")
                                             .IsRequired();
 
-                                        b3.Property<string>("DbusAppArmorProfile");
-
-                                        b3.PrimitiveCollection<string>("DbusDestinations");
-
                                         b3.Property<string>("DbusHostPath");
 
                                         b3.PrimitiveCollection<string>("DeviceGroupIds")
@@ -993,6 +991,8 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
                         b1.ComplexCollection(typeof(List<Dictionary<string, object>>), "Workloads", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.TargetSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument", b2 =>
                             {
                                 b2.IsRequired();
+
+                                b2.Property<string>("AppArmorProfile");
 
                                 b2.Property<string>("Image")
                                     .IsRequired();
@@ -1175,10 +1175,6 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
 
                                         b3.PrimitiveCollection<string>("Capabilities")
                                             .IsRequired();
-
-                                        b3.Property<string>("DbusAppArmorProfile");
-
-                                        b3.PrimitiveCollection<string>("DbusDestinations");
 
                                         b3.Property<string>("DbusHostPath");
 

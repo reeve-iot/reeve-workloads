@@ -42,15 +42,14 @@ The other traits default to what most runtimes do:
   reserved `security.userNamespace` parameter asks for. Without it the parameter is not offered, and a submitted value
   is dropped unless the manifest declares a parameter of that name.
 
+- `SupportsAppArmorProfiles` is false. Set it only when the provider runs the container under the node AppArmor
+  profile that `WorkloadDesiredSpec.AppArmorProfile` names. Without it the reserved `security.appArmorProfile`
+  parameter is not offered and the spec never carries a profile.
+
 With `DevicePassthroughRequiresPrivileged`, a workload that binds a device requires privileged mode. Its desired spec
 carries `ResolvedPrivileges.DevicePassthroughPrivileged` next to the declared `Privileged`. A renderer that needs the
 privilege reads `EffectivePrivileged`. One whose runtime grants the device itself, such as a Compose `devices:` entry,
 reads `Privileged`. The factory also skips a requested user namespace for such a workload and reports it.
-
-`ResolvedPrivileges.DbusAppArmorProfile` names the AppArmor profile a `hostDbus` workload runs under (see
-[host D-Bus and AppArmor](operations/host-dbus.md)). Render it as the container's AppArmor profile, in place of the
-runtime's default, unless the container you render runs privileged, which the runtime already runs unconfined. A
-runtime without AppArmor ignores it.
 
 ## Registration
 

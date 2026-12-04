@@ -228,7 +228,7 @@ internal sealed class KubernetesWorkloadRenderer
             Image = spec.Image,
             Env = RenderEnv(spec),
             Resources = RenderResources(spec.Resources),
-            SecurityContext = RenderSecurityContext(spec.Privileges),
+            SecurityContext = RenderSecurityContext(spec.Privileges, spec.AppArmorProfile),
             VolumeMounts = mounts.Count > 0 ? mounts : null,
         };
 
@@ -448,7 +448,9 @@ internal sealed class KubernetesWorkloadRenderer
         return context;
     }
 
-    private static V1SecurityContext RenderSecurityContext(ResolvedPrivileges? priv)
+    internal const string AppArmorLocalhost = "Localhost";
+
+    private static V1SecurityContext RenderSecurityContext(ResolvedPrivileges? priv, string? appArmorProfile)
     {
         var sc = new V1SecurityContext
         {
@@ -460,6 +462,9 @@ internal sealed class KubernetesWorkloadRenderer
             AllowPrivilegeEscalation = false,
             RunAsNonRoot = true,
             SeccompProfile = new V1SeccompProfile { Type = "RuntimeDefault" },
+            AppArmorProfile = appArmorProfile is null
+                ? null
+                : new V1AppArmorProfile { Type = AppArmorLocalhost, LocalhostProfile = appArmorProfile },
         };
 
         if (priv is null)
@@ -479,21 +484,9 @@ internal sealed class KubernetesWorkloadRenderer
             sc.RunAsNonRoot = false;
         }
 
-        if (AppArmorProfile(priv) is { } profile)
-        {
-            sc.AppArmorProfile = new V1AppArmorProfile { Type = AppArmorLocalhost, LocalhostProfile = profile };
-        }
-
         return sc;
     }
 
-
-    internal const string AppArmorLocalhost = "Localhost";
-
-    /// <summary>The node-loaded AppArmor profile a container runs under, or null for the runtime's default. A
-    /// privileged container is left out: the runtime runs it unconfined, and a profile would confine it again.</summary>
-    internal static string? AppArmorProfile(ResolvedPrivileges? priv)
-        => priv is { EffectivePrivileged: false, DbusAppArmorProfile: { Length: > 0 } profile } ? profile : null;
 
     private static void BuildStorage(WorkloadDesiredSpec spec, List<V1Volume> volumes, List<V1VolumeMount> mounts)
     {

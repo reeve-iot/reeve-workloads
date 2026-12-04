@@ -49,7 +49,7 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         AppendServiceNetworks(sb, spec.Network);
         AppendEnvironment(sb, envEntries);
         AppendPorts(sb, spec);
-        AppendPrivileges(sb, spec.Privileges);
+        AppendPrivileges(sb, spec.Privileges, spec.AppArmorProfile);
         AppendVolumeMounts(sb, spec, namedVolumes);
 
         AppendTopLevelVolumes(sb, namedVolumes);
@@ -177,13 +177,13 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         }
     }
 
-    private static void AppendPrivileges(StringBuilder sb, ResolvedPrivileges? priv)
+    private static void AppendPrivileges(StringBuilder sb, ResolvedPrivileges? priv, string? appArmorProfile)
     {
         sb.Append("    cap_drop:\n");
         sb.Append("      - ALL\n");
         sb.Append("    security_opt:\n");
         sb.Append("      - ").Append(DockerPrivilegeRenderer.NoNewPrivileges).Append(":true\n");
-        if (DockerPrivilegeRenderer.AppArmorProfile(priv) is { } appArmorProfile)
+        if (appArmorProfile is not null)
         {
             sb.Append("      - ").Append(ComposeValue(DockerPrivilegeRenderer.AppArmorSecurityOption(appArmorProfile))).Append('\n');
         }
@@ -327,11 +327,6 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
             "This compose file may contain the workload's credentials in plaintext — restrict it: chmod 600 the compose file.",
             "The image is pinned by digest (ref@digest); Reeve cannot verify your out-of-band pull path — ensure the digest is reachable from this host.",
         };
-
-        if (DockerPrivilegeRenderer.AppArmorProfile(spec.Privileges) is { } appArmorProfile)
-        {
-            notes.Add(ManualArtifactAppArmorNotes.LoadProfile(appArmorProfile));
-        }
 
         var placeholders = env.Where(e => e.IsSecretPlaceholder).Select(e => e.Name).ToList();
         if (placeholders.Count > 0)

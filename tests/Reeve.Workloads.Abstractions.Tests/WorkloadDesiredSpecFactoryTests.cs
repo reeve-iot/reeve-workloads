@@ -169,6 +169,25 @@ public sealed class WorkloadDesiredSpecFactoryTests
     }
 
     [Fact]
+    public void An_AppArmor_profile_the_operator_pins_lands_on_the_spec_and_moves_its_hash()
+    {
+        var pinned = ComputeWith(MqttWorkload(), new Dictionary<string, string?> { ["security.appArmorProfile"] = "reeve-bluetooth" });
+        var other = ComputeWith(MqttWorkload(), new Dictionary<string, string?> { ["security.appArmorProfile"] = "reeve-other" });
+        var none = ComputeWith(MqttWorkload(), new Dictionary<string, string?>());
+
+        pinned.AppArmorProfile.Should().Be("reeve-bluetooth");
+        pinned.Privileges.Should().BeNull();
+        none.AppArmorProfile.Should().BeNull();
+        pinned.SpecHash.Should().NotBe(none.SpecHash).And.NotBe(other.SpecHash);
+    }
+
+    [Fact]
+    public void A_stored_AppArmor_profile_on_a_provider_that_cannot_render_it_is_ignored()
+        => Compute(MqttWorkload(), resolved: new Dictionary<string, string?> { ["security.appArmorProfile"] = "reeve-bluetooth" },
+                provider: StandInProviders.Manual)
+            .AppArmorProfile.Should().BeNull();
+
+    [Fact]
     public void A_user_namespace_requested_on_a_host_network_is_skipped_and_reported()
     {
         var wl = MqttWorkload() with { Network = new WorkloadNetwork { HostNetwork = true } };
@@ -1252,97 +1271,6 @@ public sealed class WorkloadDesiredSpecFactoryTests
         var spec = Compute(wl, resolved: resolved);
 
         spec.Privileges!.DbusHostPath.Should().Be(WorkloadPrivilegeRequirements.DefaultDbusHostPath);
-    }
-
-    private static WorkloadManifest HostDbusWorkload(params string[] dbusServices)
-        => MatterLike() with
-        {
-            Privileges = new WorkloadPrivileges { HostDbus = true },
-            HostRequirements = dbusServices
-                .Select(name => new HostRequirement { Kind = HostRequirementKind.DbusService, Name = name })
-                .Append(new HostRequirement { Kind = HostRequirementKind.Multicast, Description = "mDNS" })
-                .ToList(),
-        };
-
-    [Fact]
-    public void A_hostDbus_workload_runs_under_the_profile_named_after_its_dbus_services()
-    {
-        var wl = HostDbusWorkload("org.freedesktop.NetworkManager", "org.bluez", "org.bluez");
-        var resolved = WorkloadParameterResolver.Resolve(wl, new Dictionary<string, string?>(), StandInProviders.Kubernetes);
-
-        var spec = Compute(wl, resolved: resolved);
-
-        spec.Privileges!.DbusDestinations.Should().Equal("org.bluez", "org.freedesktop.NetworkManager");
-        spec.Privileges.DbusAppArmorProfile.Should().Be("reeve-dbus-v1-org.bluez+org.freedesktop.NetworkManager");
-    }
-
-    [Fact]
-    public void Turning_the_hostDbus_AppArmor_switch_off_drops_the_profile_but_keeps_the_destinations()
-    {
-        var wl = HostDbusWorkload("org.bluez");
-        var resolved = WorkloadParameterResolver.Resolve(
-            wl,
-            new Dictionary<string, string?> { [WorkloadParameterResolver.HostDbusAppArmorParameterName] = "false" },
-            StandInProviders.Kubernetes);
-
-        var spec = Compute(wl, resolved: resolved);
-
-        spec.Privileges!.DbusAppArmorProfile.Should().BeNull();
-        spec.Privileges.DbusDestinations.Should().Equal("org.bluez");
-    }
-
-    [Fact]
-    public void A_hostDbus_AppArmor_switch_that_is_not_a_boolean_is_refused()
-    {
-        var wl = HostDbusWorkload("org.bluez");
-
-        var act = () => WorkloadParameterResolver.Resolve(
-            wl,
-            new Dictionary<string, string?> { [WorkloadParameterResolver.HostDbusAppArmorParameterName] = "off" },
-            StandInProviders.Kubernetes);
-
-        act.Should().Throw<WorkloadParameterResolutionException>()
-            .Which.Message.Should().Contain(WorkloadParameterResolver.HostDbusAppArmorParameterName);
-    }
-
-    [Fact]
-    public void A_dbus_service_of_a_workload_without_hostDbus_grants_no_destination_and_no_profile()
-    {
-        var wl = HostDbusWorkload("org.bluez") with { Privileges = new WorkloadPrivileges() };
-        var resolved = WorkloadParameterResolver.Resolve(wl, new Dictionary<string, string?>(), StandInProviders.Kubernetes);
-
-        var spec = Compute(wl, resolved: resolved);
-
-        spec.Privileges!.DbusDestinations.Should().BeEmpty();
-        spec.Privileges.DbusAppArmorProfile.Should().BeNull();
-    }
-
-    [Fact]
-    public void A_hand_built_dbus_service_name_the_parser_refuses_grants_nothing()
-    {
-        var wl = HostDbusWorkload("bluetoothd", "org.freedesktop.DBus");
-        var resolved = WorkloadParameterResolver.Resolve(wl, new Dictionary<string, string?>(), StandInProviders.Kubernetes);
-
-        var spec = Compute(wl, resolved: resolved);
-
-        spec.Privileges!.DbusDestinations.Should().BeEmpty();
-        spec.Privileges.DbusAppArmorProfile.Should().BeNull();
-    }
-
-    [Fact]
-    public void The_requirements_of_a_hostDbus_workload_carry_its_destinations_and_agree_with_its_spec()
-    {
-        var wl = HostDbusWorkload("org.bluez");
-        var resolved = WorkloadParameterResolver.Resolve(wl, new Dictionary<string, string?>(), StandInProviders.Kubernetes);
-        var spec = Compute(wl, resolved: resolved);
-
-        var fromWorkload = WorkloadPrivilegeRequirements.FromWorkload(
-            wl, resolved.ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty), StandInProviders.Kubernetes);
-        var fromSpec = WorkloadPrivilegeRequirements.FromDesiredSpec(spec);
-
-        fromWorkload.DbusDestinations.Should().BeEquivalentTo(["org.bluez"]);
-        fromSpec.DbusDestinations.Should().BeEquivalentTo(["org.bluez"]);
-        fromWorkload.Covers(fromSpec, out var violations).Should().BeTrue(string.Join("; ", violations));
     }
 
     [Fact]

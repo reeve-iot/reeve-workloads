@@ -12,7 +12,8 @@ public static class KubernetesProvider
     public static WorkloadProviderId Id { get; } = WorkloadProviderId.Parse("kubernetes");
 
     /// <summary>The library's defaults are this provider's traits, so only what an operator reads, the batch status
-    /// read, cluster service addresses, user namespaces and privileged device passthrough are declared.</summary>
+    /// read, cluster service addresses, user namespaces, AppArmor profiles and privileged device passthrough are
+    /// declared.</summary>
     public static WorkloadProviderDescriptor Descriptor { get; } = new()
     {
         Id = Id,
@@ -20,6 +21,7 @@ public static class KubernetesProvider
         LocationNoun = "cluster",
         ReadsStatusInBatches = true,
         SupportsUserNamespaces = true,
+        SupportsAppArmorProfiles = true,
         DevicePassthroughRequiresPrivileged = true,
     };
 }

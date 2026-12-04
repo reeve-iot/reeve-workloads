@@ -124,6 +124,7 @@ public static class WorkloadDesiredSpecFactory
             UserNamespace = userNamespaceRequested && !userNamespaceSkipped && !userNamespaceSkippedForDevices,
             UserNamespaceSkippedForHostNetwork = userNamespaceSkipped,
             UserNamespaceSkippedForDevicePassthrough = userNamespaceSkippedForDevices,
+            AppArmorProfile = provider.SupportsAppArmorProfiles ? WorkloadParameterResolver.AppArmorProfile(resolvedParameters) : null,
             Volumes = volumes,
             ConfigMapMounts = configMapMounts,
             Health = workload.Health,
@@ -388,16 +389,11 @@ public static class WorkloadDesiredSpecFactory
         var caps = priv.Capabilities.Select(CapabilityWire).ToList();
 
         string? dbusPath = null;
-        IReadOnlyList<string> dbusDestinations = [];
-        string? dbusAppArmorProfile = null;
         if (priv.HostDbus)
         {
             dbusPath = resolved.TryGetValue(WorkloadPrivilegeRequirements.DbusHostPathParameter, out var v) && !string.IsNullOrWhiteSpace(v)
                 ? v!.Trim()
                 : WorkloadPrivilegeRequirements.DefaultDbusHostPath;
-            dbusDestinations = WorkloadHostDbusDestinations.For(workload);
-            if (dbusDestinations.Count > 0 && WorkloadParameterResolver.IsHostDbusAppArmorRequested(resolved))
-                dbusAppArmorProfile = HostDbusAppArmorProfile.NameFor(dbusDestinations);
         }
 
         var devicePaths = new List<string>();
@@ -468,8 +464,6 @@ public static class WorkloadDesiredSpecFactory
             TunDevice = priv.TunDevice,
             CallsBackendRest = priv.CallsBackendRest,
             DbusHostPath = dbusPath,
-            DbusDestinations = dbusDestinations,
-            DbusAppArmorProfile = dbusAppArmorProfile,
             DevicePaths = devicePaths.Distinct().ToList(),
             DeviceGroupIds = deviceGroupIds.ToList(),
             JoinsDeviceGroups = joinsDeviceGroups,

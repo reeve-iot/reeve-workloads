@@ -138,39 +138,15 @@ support them.
 Fix: upgrade the nodes, or turn the parameter off for that workload. A workload on the host network, or one that
 binds a device, runs without a user namespace regardless, and the preflight says so.
 
-### A `hostDbus` workload is refused by the host's D-Bus
+### A workload with `security.appArmorProfile` set does not start
 
-Symptom: the workload cannot connect to the system bus. It reports that the peer closed the connection or that the
-sender is not authorized, and the host's kernel audit log shows `apparmor="DENIED" operation="dbus_method_call"`
-with `member="Hello"`.
+Symptom: Docker refuses to start the container, or the pod stays in `CreateContainerError` or is refused with
+`Cannot enforce AppArmor`.
 
-Cause: the container runs under the runtime's default AppArmor profile (`docker-default` or
-`cri-containerd.apparmor.d`), which allows no D-Bus, on a host whose system bus enforces AppArmor mediation. That
-happens when the workload's `security.hostDbusAppArmor` parameter is off. When the denial names the workload's own
-`reeve-dbus-v1-...` profile, the call went to a service the workload did not declare, or to a unique name instead of
-the well-known one.
+Cause: the node has no AppArmor, or has not loaded the profile the parameter names. Reeve does not load it.
 
-Fix: turn `security.hostDbusAppArmor` back on and load the profile, or declare the service as a `dbus-service` host
-requirement. See [host D-Bus and AppArmor](operations/host-dbus.md).
-
-### A `hostDbus` workload does not start: AppArmor could not apply its profile
-
-Symptom: Docker refuses to start the container, or the Kubernetes pod stays in `CreateContainerError`, with an error
-saying AppArmor could not apply the profile `reeve-dbus-v1-...`.
-
-Cause: the profile is not loaded on that host or node.
-
-Fix: load it from the workload's `apparmor` artifact with `apparmor_parser -r -W`, on every host or node that runs
-the workload. See [loading the profile](operations/host-dbus.md#loading-the-profile).
-
-### A `hostDbus` pod is refused: `Cannot enforce AppArmor: AppArmor is not enabled on the host`
-
-Symptom: the kubelet refuses the pod with that message.
-
-Cause: the node has no AppArmor, and the kubelet refuses any pod that names an AppArmor profile there.
-
-Fix: set the workload's `security.hostDbusAppArmor` parameter to `false`, or set its `nodeSelector` to nodes with
-AppArmor and the profile loaded.
+Fix: load the profile on every node that may run the workload (`sudo apparmor_parser -r -W <file>`), or clear the
+parameter to run under the runtime's default profile.
 
 ### A daemon or cluster test suite passes with every test skipped
 

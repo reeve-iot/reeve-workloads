@@ -21,7 +21,8 @@ public static class ReservedParameterDescriptorProjector
     /// parser's reserved-name rule; the user-namespace name is provider-trait-gated.</summary>
     public static bool IsProviderConditional(string name)
         => WorkloadReservedParameters.IsHostPortParameter(name)
-            || string.Equals(name, WorkloadParameterResolver.UserNamespaceParameterName, StringComparison.Ordinal);
+            || string.Equals(name, WorkloadParameterResolver.UserNamespaceParameterName, StringComparison.Ordinal)
+            || string.Equals(name, WorkloadParameterResolver.AppArmorProfileParameterName, StringComparison.Ordinal);
 
     /// <summary>Projects every reserved parameter the workload synthesizes. A null provider is a DIFFERENT answer:
     /// conditional names are OMITTED, never projected false, which would be the Kubernetes answer respelled.</summary>
@@ -115,16 +116,13 @@ public static class ReservedParameterDescriptorProjector
             };
         }
 
-        if (string.Equals(name, WorkloadParameterResolver.HostDbusAppArmorParameterName, StringComparison.Ordinal))
+        if (string.Equals(name, WorkloadParameterResolver.AppArmorProfileParameterName, StringComparison.Ordinal))
         {
             return descriptor with
             {
-                Default = "true",
-                Hint = "Run this workload under Reeve's D-Bus AppArmor profile, which lets it call the host services it "
-                    + "declares and nothing else on the system bus. Load the profile on every host or node with AppArmor "
-                    + "that runs it. Turn it off only for a Kubernetes node without AppArmor, where the kubelet refuses "
-                    + "a pod that names a profile.",
-                Renderable = true,
+                Hint = "Run the container under this AppArmor profile instead of the runtime's default. Load the "
+                    + "profile on every node that may run the workload first; leave it empty for the default.",
+                Renderable = applicable,
             };
         }
 

@@ -147,8 +147,6 @@ whose requirements moved. A host that skips the steps below deploys beyond what 
   `RequirementsFingerprint` or `WorkloadWritePrecondition` back on `MaterializeAsync`,
   `UpdateParametersAsync` or `InitiateAsync`. The write is refused when the requirements changed in between.
   Whether an update may start unattended, and whether two sides of an update are compatible, are the host's rules.
-  Show `DbusDestinations` as the host services a `hostDbus` workload may call (see
-  [host D-Bus and AppArmor](host-dbus.md#consent)).
 - A desired spec can widen without a host call: a bundled manifest changes when the host is upgraded, or a settings
   change moves a workload to a provider that needs more (a device workload is privileged on Kubernetes and Manual,
   not on Docker). Read the requirements of the affected instances before the next reconcile pass and suspend what

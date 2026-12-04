@@ -11,7 +11,6 @@ running it means running that host.
 | [host-setup.md](host-setup.md) | Composing the engine into a host, what a host supplies, starting the engine |
 | [configuration.md](configuration.md) | Running more than one replica, PostgreSQL connection requirements, the Data Protection key ring, orchestrator settings per provider, every options section |
 | [database-and-upgrades.md](database-and-upgrades.md) | The database, the library's migrations and the schema guard, upgrading a host, mixed-version replicas |
-| [host-dbus.md](host-dbus.md) | The AppArmor profile a `hostDbus` workload runs under, loading it on hosts and nodes, and nodes without AppArmor |
 | [monitoring.md](monitoring.md) | Metrics and traces, the Repairs issues the engine raises, the retained-volume alert, log lines worth alerting on |
 | [../faq.md](../faq.md) | Known problems and common questions |
 
@@ -29,8 +28,6 @@ running it means running that host.
     or remote through a self-contained kubeconfig. Several host replicas are supported. The per-workload
     user-namespace option needs Kubernetes 1.33 or newer.
   - An operator who applies rendered artifacts by hand (`Reeve.Workloads.Providers.Manual`).
-- For a workload that uses the host's D-Bus (`privileges.hostDbus`), its AppArmor profile loaded on every Docker host
-  or Kubernetes node with AppArmor that runs it ([host-dbus.md](host-dbus.md)).
 - An ASP.NET Core Data Protection key ring that every replica reads and that survives restarts (see
   [configuration](configuration.md#data-protection-key-ring)).
 

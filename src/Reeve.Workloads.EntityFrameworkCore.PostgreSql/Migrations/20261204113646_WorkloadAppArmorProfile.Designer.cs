@@ -13,8 +13,8 @@ using Reeve.Workloads.EntityFrameworkCore.Persistence;
 namespace Reeve.Workloads.EntityFrameworkCore.PostgreSql.Migrations;
 
 [DbContext(typeof(WorkloadsDbContext))]
-[Migration("20261204110050_HostDbusDestinations")]
-partial class HostDbusDestinations
+[Migration("20261204113646_WorkloadAppArmorProfile")]
+partial class WorkloadAppArmorProfile
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -663,6 +663,8 @@ partial class HostDbusDestinations
                             {
                                 b2.IsRequired();
 
+                                b2.Property<string>("AppArmorProfile");
+
                                 b2.Property<string>("Image")
                                     .IsRequired();
 
@@ -845,10 +847,6 @@ partial class HostDbusDestinations
                                         b3.PrimitiveCollection<string>("Capabilities")
                                             .IsRequired();
 
-                                        b3.Property<string>("DbusAppArmorProfile");
-
-                                        b3.PrimitiveCollection<string>("DbusDestinations");
-
                                         b3.Property<string>("DbusHostPath");
 
                                         b3.PrimitiveCollection<string>("DeviceGroupIds")
@@ -991,6 +989,8 @@ partial class HostDbusDestinations
                         b1.ComplexCollection(typeof(List<Dictionary<string, object>>), "Workloads", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.TargetSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument", b2 =>
                             {
                                 b2.IsRequired();
+
+                                b2.Property<string>("AppArmorProfile");
 
                                 b2.Property<string>("Image")
                                     .IsRequired();
@@ -1173,10 +1173,6 @@ partial class HostDbusDestinations
 
                                         b3.PrimitiveCollection<string>("Capabilities")
                                             .IsRequired();
-
-                                        b3.Property<string>("DbusAppArmorProfile");
-
-                                        b3.PrimitiveCollection<string>("DbusDestinations");
 
                                         b3.Property<string>("DbusHostPath");
 

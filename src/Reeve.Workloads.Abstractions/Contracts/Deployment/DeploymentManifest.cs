@@ -214,9 +214,7 @@ public sealed record WorkloadPrivileges
     [JsonPropertyName("fsGroup")]
     public int? FsGroup { get; init; }
 
-    /// <summary>Mounts the D-Bus socket directory read-only, at the path a parameter supplies. The workload must declare
-    /// at least one <c>dbus-service</c> host requirement naming the well-known bus name it calls; those names are the
-    /// only services its AppArmor profile lets it call (see <see cref="Domain.DesiredSpec.HostDbusAppArmorProfile"/>).</summary>
+    /// <summary>Mounts the D-Bus socket directory read-only, at the path a parameter supplies.</summary>
     [JsonPropertyName("hostDbus")]
     public bool HostDbus { get; init; }
 
@@ -459,15 +457,13 @@ public sealed record WorkloadHttpProbe
     public string? ReadinessPath { get; init; }
 }
 
-/// <summary>Declarative host prerequisite. Rendered verbatim; not machine-verified. On a <c>hostDbus</c> workload the
-/// name of a <c>dbus-service</c> entry is a well-known bus name, and those names are the services the workload may
-/// call on the host's system bus.</summary>
+/// <summary>Declarative host prerequisite. Rendered verbatim; not machine-verified.</summary>
 public sealed record HostRequirement
 {
     [JsonPropertyName("kind")]
     public required HostRequirementKind Kind { get; init; }
 
-    /// <summary>e.g. <c>org.bluez</c> (dbus-service, the well-known bus name) or <c>tun</c> (kernel-module).</summary>
+    /// <summary>e.g. <c>bluetoothd</c> (dbus-service) or <c>tun</c> (kernel-module).</summary>
     [JsonPropertyName("name")]
     public string? Name { get; init; }
 

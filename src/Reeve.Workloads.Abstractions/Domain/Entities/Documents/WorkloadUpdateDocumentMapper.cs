@@ -83,8 +83,6 @@ internal static partial class WorkloadDocumentMapper
                 TunDevice = privileges.TunDevice,
                 CallsBackendRest = privileges.CallsBackendRest,
                 DbusHostPath = privileges.DbusHostPath,
-                DbusDestinations = privileges.DbusDestinations.Count > 0 ? [.. privileges.DbusDestinations] : null,
-                DbusAppArmorProfile = privileges.DbusAppArmorProfile,
                 DevicePaths = [.. privileges.DevicePaths],
                 DeviceGroupIds = [.. privileges.DeviceGroupIds],
                 JoinsDeviceGroups = privileges.JoinsDeviceGroups,
@@ -158,6 +156,7 @@ internal static partial class WorkloadDocumentMapper
         UserNamespace = spec.UserNamespace ? true : null,
         UserNamespaceSkippedForHostNetwork = spec.UserNamespaceSkippedForHostNetwork ? true : null,
         UserNamespaceSkippedForDevicePassthrough = spec.UserNamespaceSkippedForDevicePassthrough ? true : null,
+        AppArmorProfile = spec.AppArmorProfile,
         SpecHash = spec.SpecHash,
     };
 
@@ -230,8 +229,6 @@ internal static partial class WorkloadDocumentMapper
                 TunDevice = privileges.TunDevice,
                 CallsBackendRest = privileges.CallsBackendRest,
                 DbusHostPath = privileges.DbusHostPath,
-                DbusDestinations = privileges.DbusDestinations is { } destinations ? [.. destinations] : [],
-                DbusAppArmorProfile = privileges.DbusAppArmorProfile,
                 DevicePaths = [.. privileges.DevicePaths],
                 DeviceGroupIds = [.. privileges.DeviceGroupIds],
                 JoinsDeviceGroups = privileges.JoinsDeviceGroups,
@@ -309,6 +306,7 @@ internal static partial class WorkloadDocumentMapper
         UserNamespace = document.UserNamespace == true,
         UserNamespaceSkippedForHostNetwork = document.UserNamespaceSkippedForHostNetwork == true,
         UserNamespaceSkippedForDevicePassthrough = document.UserNamespaceSkippedForDevicePassthrough == true,
+        AppArmorProfile = document.AppArmorProfile,
         SpecHash = document.SpecHash,
     };
 

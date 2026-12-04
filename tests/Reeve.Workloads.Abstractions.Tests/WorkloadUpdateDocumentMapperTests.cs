@@ -71,31 +71,6 @@ public sealed class WorkloadUpdateDocumentMapperTests
     }
 
     [Fact]
-    public void Host_dbus_destinations_and_profile_round_trip_and_none_is_not_written()
-    {
-        var spec = Specs()["matter"] with
-        {
-            Privileges = new ResolvedPrivileges
-            {
-                DbusHostPath = "/var/run/dbus",
-                DbusDestinations = ["org.bluez", "org.freedesktop.NetworkManager"],
-                DbusAppArmorProfile = "reeve-dbus-v1-org.bluez+org.freedesktop.NetworkManager",
-            },
-        };
-        var none = Specs()["matter"] with { Privileges = new ResolvedPrivileges() };
-
-        var document = WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = spec, ["none"] = none });
-        var back = WorkloadDocumentMapper.FromDocument(document);
-
-        back["matter"].Privileges.Should().BeEquivalentTo(spec.Privileges);
-        back["none"].Privileges!.DbusDestinations.Should().BeEmpty();
-        back["none"].Privileges!.DbusAppArmorProfile.Should().BeNull();
-        var noneDocument = document.Workloads.Single(w => w.Key == "none");
-        noneDocument.Privileges!.DbusDestinations.Should().BeNull();
-        noneDocument.Privileges.DbusAppArmorProfile.Should().BeNull();
-    }
-
-    [Fact]
     public void User_namespace_fields_round_trip_and_off_is_not_written()
     {
         var off = Specs()["matter"];
@@ -110,6 +85,18 @@ public sealed class WorkloadUpdateDocumentMapperTests
         onBack.UserNamespaceSkippedForHostNetwork.Should().BeFalse();
         skippedBack.UserNamespace.Should().BeFalse();
         skippedBack.UserNamespaceSkippedForHostNetwork.Should().BeTrue();
+    }
+
+    [Fact]
+    public void An_AppArmor_profile_round_trips_and_none_is_not_written()
+    {
+        var none = Specs()["matter"];
+        var pinned = none with { AppArmorProfile = "reeve-bluetooth" };
+
+        WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = none })
+            .Workloads.Single().AppArmorProfile.Should().BeNull();
+        WorkloadDocumentMapper.FromDocument(WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = pinned }))
+            ["matter"].AppArmorProfile.Should().Be("reeve-bluetooth");
     }
 
     [Fact]

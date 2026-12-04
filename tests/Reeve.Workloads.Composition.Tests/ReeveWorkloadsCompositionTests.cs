@@ -675,7 +675,7 @@ public sealed class ReeveWorkloadsCompositionTests
         services.Count(d => d.ServiceType == typeof(IWorkloadProviderProbe)).Should().Be(2);
         services.Count(d => d.ServiceType == typeof(IWorkloadHostAddressContributor)).Should().Be(2);
         services.Count(d => d.ServiceType == typeof(INetworkAttachmentSource)).Should().Be(2);
-        services.Count(d => d.ServiceType == typeof(IWorkloadArtifactRenderer)).Should().Be(5);
+        services.Count(d => d.ServiceType == typeof(IWorkloadArtifactRenderer)).Should().Be(4);
     }
 
     [Fact]
@@ -689,7 +689,7 @@ public sealed class ReeveWorkloadsCompositionTests
             .Services;
 
         services.Count(d => d.ServiceType == typeof(IWorkloadProvider)).Should().Be(1);
-        services.Count(d => d.ServiceType == typeof(IWorkloadArtifactRenderer)).Should().Be(3);
+        services.Count(d => d.ServiceType == typeof(IWorkloadArtifactRenderer)).Should().Be(2);
     }
 
     [Fact]

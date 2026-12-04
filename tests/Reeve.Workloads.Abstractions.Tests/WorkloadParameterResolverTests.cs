@@ -81,6 +81,41 @@ public sealed class WorkloadParameterResolverTests
         act.Should().Throw<WorkloadParameterResolutionException>().Which.ParameterName.Should().Be("security.userNamespace");
     }
 
+    [Theory]
+    [InlineData("reeve-bluetooth")]
+    [InlineData("docker-default")]
+    [InlineData("my.profile+v2_1")]
+    public void An_AppArmor_profile_name_resolves_trimmed(string name)
+        => WorkloadParameterResolver.AppArmorProfile(WorkloadParameterResolver.Resolve(
+                Workload(), Values(("security.appArmorProfile", $" {name} ")), StandInProviders.Docker))
+            .Should().Be(name);
+
+    [Fact]
+    public void No_AppArmor_profile_name_means_the_runtime_default()
+        => WorkloadParameterResolver.AppArmorProfile(WorkloadParameterResolver.Resolve(
+                Workload(), Values(("security.appArmorProfile", " ")), StandInProviders.Kubernetes))
+            .Should().BeNull();
+
+    [Theory]
+    [InlineData("unconfined")]
+    [InlineData("/usr/bin/app")]
+    [InlineData("-leading-dash")]
+    [InlineData("two words")]
+    [InlineData("name,")]
+    public void An_AppArmor_profile_that_is_not_a_plain_name_or_drops_confinement_is_refused(string name)
+    {
+        var act = () => WorkloadParameterResolver.Resolve(
+            Workload(), Values(("security.appArmorProfile", name)), StandInProviders.Kubernetes);
+        act.Should().Throw<WorkloadParameterResolutionException>().Which.ParameterName.Should().Be("security.appArmorProfile");
+    }
+
+    [Fact]
+    public void An_AppArmor_profile_is_a_reserved_parameter_only_where_the_provider_renders_it()
+    {
+        WorkloadParameterResolver.Resolve(Workload(), Values(), StandInProviders.Docker).Should().ContainKey("security.appArmorProfile");
+        WorkloadParameterResolver.Resolve(Workload(), Values(), StandInProviders.Manual).Should().NotContainKey("security.appArmorProfile");
+    }
+
     [Fact]
     public void WithoutUnsupportedUserNamespace_drops_values_only_when_provider_cannot_render_and_name_is_reserved()
     {
@@ -508,7 +543,7 @@ public sealed class WorkloadParameterResolverTests
 
         resolved.Keys.Should().BeEquivalentTo(new[] { "acc", "acc[0]", "acc[1]", "acc[2]",
             "resources.requests.cpu", "resources.requests.memory", "resources.limits.cpu", "resources.limits.memory",
-            "nodeSelector", "security.userNamespace" });
+            "nodeSelector", "security.userNamespace", "security.appArmorProfile" });
     }
 
     [Fact]

@@ -230,10 +230,10 @@ or use `connectionMode: remoteKubeconfig`.
   needs Kubernetes 1.33 or newer and nodes whose runtime, kernel and volumes support it. A workload on the host
   network, or one that binds a device (which runs privileged on Kubernetes), runs without it, and the preflight
   says so.
-- Host D-Bus. A `hostDbus` workload names a node-loaded AppArmor profile (`appArmorProfile.type: Localhost`), which
-  needs Kubernetes 1.30 or newer and the profile loaded on every node the workload can schedule on. On a node without
-  AppArmor the kubelet refuses the pod; turn the workload's `security.hostDbusAppArmor` off there. See
-  [host D-Bus and AppArmor](host-dbus.md).
+- AppArmor profiles. The reserved `security.appArmorProfile` parameter, empty by default, names a profile the
+  operator has loaded on every node that may run the workload. Reeve sets it as the container's `appArmorProfile`
+  (`Localhost`), which needs Kubernetes 1.30 or newer. A node without AppArmor, or without that profile, does not
+  start the container. On Docker the profile is passed as `--security-opt apparmor=<name>`.
 - Operator networks. A network attachment is judged by its name and whether it exists. Reeve reads nothing of what
   the network contains, so its driver, routes and addressing are the operator's to get right. A setup that cannot
   work fails when the container starts.

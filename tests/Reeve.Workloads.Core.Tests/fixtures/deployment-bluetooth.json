@@ -40,7 +40,7 @@
       "hostRequirements": [
         {
           "kind": "dbus-service",
-          "name": "org.bluez",
+          "name": "bluetoothd",
           "description": "BlueZ must run on the node"
         }
       ],

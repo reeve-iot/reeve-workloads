@@ -37,8 +37,6 @@ internal sealed class DockerPreflight
 
     public const string DeviceGroupResolvedCheckId = "docker-device-group-resolved";
 
-    public const string HostDbusAppArmorCheckId = "docker-hostdbus-apparmor";
-
     private readonly IDockerClientFactory _clientFactory;
 
     public DockerPreflight(IDockerClientFactory clientFactory)
@@ -148,33 +146,6 @@ internal sealed class DockerPreflight
             PreflightSeverity.Info);
     }
 
-    public static PreflightCheck? HostDbusAppArmorCheck(WorkloadDesiredSpec spec)
-    {
-        ArgumentNullException.ThrowIfNull(spec);
-
-        var priv = spec.Privileges;
-        if (priv is null || string.IsNullOrEmpty(priv.DbusHostPath) || priv.Privileged)
-        {
-            return null;
-        }
-
-        if (DockerPrivilegeRenderer.AppArmorProfile(priv) is { } profile)
-        {
-            return PreflightCheck.Pass(
-                HostDbusAppArmorCheckId,
-                $"This workload uses the host's D-Bus and runs under the AppArmor profile '{profile}'. On a host with "
-                    + "AppArmor, load the profile (the 'apparmor' artifact) before installing: the daemon does not start the "
-                    + "container while it is missing. A host without AppArmor ignores it.",
-                PreflightSeverity.Info);
-        }
-
-        return PreflightCheck.Pass(
-            HostDbusAppArmorCheckId,
-            "This workload uses the host's D-Bus with security.hostDbusAppArmor turned off, so it runs under the daemon's "
-                + "default AppArmor profile. On a host whose system bus mediates D-Bus with AppArmor, the bus refuses it.",
-            PreflightSeverity.Info);
-    }
-
     public static PreflightCheck? UnresolvedDeviceGroupCheck(WorkloadDesiredSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
@@ -217,11 +188,6 @@ internal sealed class DockerPreflight
         if (UnresolvedDeviceGroupCheck(spec) is { } deviceGroup)
         {
             checks.Add(deviceGroup);
-        }
-
-        if (HostDbusAppArmorCheck(spec) is { } hostDbusAppArmor)
-        {
-            checks.Add(hostDbusAppArmor);
         }
 
         return checks;

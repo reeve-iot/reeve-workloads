@@ -23,6 +23,11 @@ internal sealed class DockerPrivilegeRenderer : IDockerPrivilegeRenderer
             SecurityOpt = new List<string> { NoNewPrivileges },
         };
 
+        if (spec.AppArmorProfile is { } appArmorProfile)
+        {
+            hostConfig.SecurityOpt.Add(AppArmorSecurityOption(appArmorProfile));
+        }
+
         if (priv is null)
         {
             return new DockerPrivilegeRendering { HostConfig = hostConfig, User = null };
@@ -34,11 +39,6 @@ internal sealed class DockerPrivilegeRenderer : IDockerPrivilegeRenderer
         }
 
         hostConfig.Privileged = priv.Privileged;
-
-        if (AppArmorProfile(priv) is { } profile)
-        {
-            hostConfig.SecurityOpt.Add(AppArmorSecurityOption(profile));
-        }
 
         List<string>? binds = null;
         List<DeviceMapping>? devices = null;
@@ -106,12 +106,7 @@ internal sealed class DockerPrivilegeRenderer : IDockerPrivilegeRenderer
     /// leaves out.</summary>
     internal const string NoNewPrivileges = "no-new-privileges";
 
-    /// <summary>The AppArmor profile a container runs under in place of the daemon's default, or null for the default.
-    /// A privileged container keeps the daemon's choice for it: it runs unconfined.</summary>
-    internal static string? AppArmorProfile(ResolvedPrivileges? priv)
-        => priv is { Privileged: false, DbusAppArmorProfile: { Length: > 0 } profile } ? profile : null;
-
-    internal static string AppArmorSecurityOption(string profile) => "apparmor=" + profile;
+    internal static string AppArmorSecurityOption(string profile) => $"apparmor={profile}";
 
     /// <summary>The user a container runs as when <see cref="ResolvedPrivileges.RunAsRoot"/> is not consented and the
     /// image does not name a numeric non-root user of its own.</summary>

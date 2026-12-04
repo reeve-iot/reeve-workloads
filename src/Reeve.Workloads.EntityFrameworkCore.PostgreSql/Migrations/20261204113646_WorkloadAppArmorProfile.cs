@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Reeve.Workloads.EntityFrameworkCore.PostgreSql.Migrations;
 
 /// <inheritdoc />
-public partial class HostDbusDestinations : Migration
+public partial class WorkloadAppArmorProfile : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

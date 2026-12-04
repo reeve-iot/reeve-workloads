@@ -105,7 +105,7 @@ public sealed class DeploymentManifestParserTests
                     },
                     HostRequirements = new[]
                     {
-                        new HostRequirement { Kind = HostRequirementKind.DbusService, Name = "org.bluez", Description = "BlueZ" },
+                        new HostRequirement { Kind = HostRequirementKind.DbusService, Name = "bluetoothd", Description = "BlueZ" },
                         new HostRequirement { Kind = HostRequirementKind.Multicast, Description = "mDNS" },
                     },
                     Observability = new WorkloadObservability
@@ -279,7 +279,7 @@ public sealed class DeploymentManifestParserTests
         vol.MountPath.Should().Be("/data");
         vol.AccessMode.Should().Be("rwo");
         wl.HostRequirements.Should().ContainSingle()
-            .Which.Should().BeEquivalentTo(new { Kind = HostRequirementKind.DbusService, Name = "org.bluez" },
+            .Which.Should().BeEquivalentTo(new { Kind = HostRequirementKind.DbusService, Name = "bluetoothd" },
                 opts => opts.ExcludingMissingMembers());
         wl.Parameters.Should().Contain(p => p.Name == "nodeSelector" && p.Type == WorkloadParameterType.NodeSelector);
         wl.Parameters.Single(p => p.Name == "minRssiDbm").Should().BeEquivalentTo(
@@ -1190,6 +1190,16 @@ public sealed class DeploymentManifestParserTests
         => UserNamespaceRedeclareErrors(
                 """{ "name": "security.userNamespace", "type": "boolean", "default": false, "widget": "radio" }""")
             .Should().ContainSingle();
+
+    [Fact]
+    public void An_AppArmor_profile_redeclare_with_only_a_hint_is_legal()
+        => UserNamespaceRedeclareErrors("""{ "name": "security.appArmorProfile", "type": "text", "hint": "Load deploy/app.apparmor first." }""")
+            .Should().BeEmpty();
+
+    [Fact]
+    public void An_AppArmor_profile_redeclare_with_a_default_is_refused()
+        => UserNamespaceRedeclareErrors("""{ "name": "security.appArmorProfile", "type": "text", "default": "reeve-app" }""")
+            .Should().ContainSingle().Which.Message.Should().Contain("operator's choice");
 
     private static IReadOnlyList<DeploymentValidationError> ExistingClaimRedeclareErrors(string parameterJson)
     {

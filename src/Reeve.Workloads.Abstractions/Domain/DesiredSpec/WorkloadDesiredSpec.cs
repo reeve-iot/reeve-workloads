@@ -82,6 +82,12 @@ public sealed record WorkloadDesiredSpec
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool UserNamespaceSkippedForDevicePassthrough { get; init; }
 
+    /// <summary>The node AppArmor profile the operator chose for the container, or null for the runtime's default.
+    /// Hashed only when set.</summary>
+    [JsonPropertyName("appArmorProfile")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AppArmorProfile { get; init; }
+
     [JsonPropertyName("volumes")]
     public IReadOnlyList<ResolvedVolume> Volumes { get; init; } = [];
 
@@ -256,21 +262,6 @@ public sealed record ResolvedPrivileges
     /// <summary>Resolved D-Bus socket-dir mount path, or null when <c>hostDbus</c> is off.</summary>
     [JsonPropertyName("dbusHostPath")]
     public string? DbusHostPath { get; init; }
-
-    /// <summary>The well-known D-Bus names a <c>hostDbus</c> workload calls on the host's system bus: the names of its
-    /// <c>dbus-service</c> host requirements, distinct and in ordinal order. Empty when <c>hostDbus</c> is off. Hashed
-    /// only when set.</summary>
-    [JsonPropertyName("dbusDestinations")]
-    public IReadOnlyList<string> DbusDestinations { get; init; } = [];
-
-    /// <summary>The AppArmor profile (<see cref="HostDbusAppArmorProfile.NameFor"/> over
-    /// <see cref="DbusDestinations"/>) the container runs under, or null when <c>hostDbus</c> is off or the operator
-    /// turned the reserved <c>security.hostDbusAppArmor</c> parameter off. A rendering of a container that runs
-    /// privileged leaves it out, because a privileged container already runs without AppArmor confinement. Hashed
-    /// only when set.</summary>
-    [JsonPropertyName("dbusAppArmorProfile")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? DbusAppArmorProfile { get; init; }
 
     /// <summary>Resolved host device paths (from <c>devices[].parameter</c> ⇒ /dev/**). Order-insensitive → hashed sorted.</summary>
     [JsonPropertyName("devicePaths")]

@@ -154,7 +154,6 @@ public static class ReeveWorkloadsCoreBuilderExtensions
     private static ReeveWorkloadsBuilder AddArtifactRendering(this ReeveWorkloadsBuilder builder)
         => builder
             .AddEnumerable<IWorkloadArtifactRenderer, EnvArtifactRenderer>(ServiceLifetime.Singleton)
-            .AddEnumerable<IWorkloadArtifactRenderer, AppArmorProfileArtifactRenderer>(ServiceLifetime.Singleton)
             .Add<IWorkloadArtifactRendererRegistry, WorkloadArtifactRendererRegistry>(ServiceLifetime.Singleton)
             .Add<IWorkloadArtifactService, WorkloadArtifactService>(ServiceLifetime.Scoped);
 
