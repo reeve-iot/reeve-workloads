@@ -257,7 +257,7 @@ internal sealed class KubernetesPatchRevalidator
                 violations.Add($"patch sets pod securityContext.fsGroup={fsGroup.ToString(CultureInfo.InvariantCulture)}, which the typed spec did not declare — fsGroup re-owns the mounted volumes and joins the container to that group.");
             }
 
-            ValidateConfinementProfiles("pod", psc.AppArmorProfile?.Type, psc.SeLinuxOptions is not null, violations);
+            ValidateConfinementProfiles("pod", psc.AppArmorProfile, KubernetesWorkloadRenderer.AppArmorProfile(desired.Privileges), psc.SeLinuxOptions is not null, violations);
         }
 
         ValidatePodPlacementAndRuntime(desired, pod, violations);
@@ -899,15 +899,23 @@ internal sealed class KubernetesPatchRevalidator
             violations.Add($"patch sets container '{name}' securityContext.procMount='{sc.ProcMount}' — it unmasks the /proc entries the runtime hides by default (kcore, sys, sysrq-trigger).");
         }
 
-        ValidateConfinementProfiles($"container '{name}'", sc.AppArmorProfile?.Type, sc.SeLinuxOptions is not null, violations);
+        ValidateConfinementProfiles($"container '{name}'", sc.AppArmorProfile, KubernetesWorkloadRenderer.AppArmorProfile(priv), sc.SeLinuxOptions is not null, violations);
     }
 
     private static void ValidateConfinementProfiles(
-        string scope, string? appArmorType, bool hasSeLinuxOptions, List<string> violations)
+        string scope, V1AppArmorProfile? appArmor, string? renderedLocalhostProfile, bool hasSeLinuxOptions, List<string> violations)
     {
+        var appArmorType = appArmor?.Type;
         if (string.Equals(appArmorType, "Unconfined", StringComparison.Ordinal))
         {
             violations.Add($"patch sets {scope} securityContext.appArmorProfile.type=Unconfined — it drops the kubelet's default AppArmor confinement, widening the same syscall and file surface the seccomp baseline closes.");
+        }
+        else if (string.Equals(appArmorType, KubernetesWorkloadRenderer.AppArmorLocalhost, StringComparison.Ordinal)
+            && (renderedLocalhostProfile is null
+                || !string.Equals(appArmor!.LocalhostProfile, renderedLocalhostProfile, StringComparison.Ordinal)))
+        {
+            var allowed = renderedLocalhostProfile is null ? "none" : $"only '{renderedLocalhostProfile}'";
+            violations.Add($"patch sets {scope} securityContext.appArmorProfile to the node profile '{appArmor!.LocalhostProfile}' — the typed spec renders {allowed}, and a node profile the spec does not name can confine less than the runtime default, up to running unconfined.");
         }
 
         if (hasSeLinuxOptions)

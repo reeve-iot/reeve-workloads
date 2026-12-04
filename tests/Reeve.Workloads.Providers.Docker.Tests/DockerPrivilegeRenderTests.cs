@@ -37,6 +37,44 @@ public sealed class DockerPrivilegeRenderTests
         };
     }
 
+    private static ResolvedPrivileges HostDbus(string? profile = "reeve-dbus-v1-org.bluez", bool privileged = false) => new()
+    {
+        DbusHostPath = "/var/run/dbus",
+        DbusDestinations = ["org.bluez"],
+        DbusAppArmorProfile = profile,
+        Privileged = privileged,
+    };
+
+    [Fact]
+    public void A_hostDbus_container_runs_under_its_profile_next_to_no_new_privileges()
+    {
+        var r = Renderer.RenderPrivileges(Spec(HostDbus()));
+
+        r.HostConfig.SecurityOpt.Should().Equal("no-new-privileges", "apparmor=reeve-dbus-v1-org.bluez");
+        r.HostConfig.Binds.Should().Equal("/var/run/dbus:/var/run/dbus:ro");
+    }
+
+    [Fact]
+    public void A_privileged_hostDbus_container_keeps_the_daemons_choice_of_no_profile()
+        => Renderer.RenderPrivileges(Spec(HostDbus(privileged: true))).HostConfig.SecurityOpt.Should().Equal("no-new-privileges");
+
+    [Fact]
+    public void A_hostDbus_container_with_the_switch_off_runs_under_the_daemons_default()
+        => Renderer.RenderPrivileges(Spec(HostDbus(profile: null))).HostConfig.SecurityOpt.Should().Equal("no-new-privileges");
+
+    [Fact]
+    public void The_preflight_names_the_profile_a_hostDbus_workload_needs()
+    {
+        var check = DockerPreflight.HostDbusAppArmorCheck(Spec(HostDbus()));
+
+        check.Should().NotBeNull();
+        check!.Id.Should().Be(DockerPreflight.HostDbusAppArmorCheckId);
+        check.Severity.Should().Be(Reeve.Workloads.Abstractions.Providers.PreflightSeverity.Info);
+        check.Message.Should().Contain("reeve-dbus-v1-org.bluez");
+        DockerPreflight.HostDbusAppArmorCheck(Spec()).Should().BeNull();
+        DockerPreflight.HostDbusAppArmorCheck(Spec(HostDbus(profile: null)))!.Message.Should().Contain("turned off");
+    }
+
     [Fact]
     public void A_root_workload_that_switches_user_adds_SETUID_and_SETGID_after_dropping_all_and_keeps_no_new_privileges()
     {

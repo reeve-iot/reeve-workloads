@@ -176,6 +176,12 @@ public sealed class SpecPrivilegesDocument
 
     public string? DbusHostPath { get; init; }
 
+    /// <summary>Nullable so older rows omit it; null when the workload calls no host D-Bus service.</summary>
+    public List<string>? DbusDestinations { get; init; }
+
+    /// <summary>Nullable so older rows omit it; null when no AppArmor profile is rendered.</summary>
+    public string? DbusAppArmorProfile { get; init; }
+
     public List<string> DevicePaths { get; init; } = [];
 
     public List<int> DeviceGroupIds { get; init; } = [];

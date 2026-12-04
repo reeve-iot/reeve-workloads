@@ -183,6 +183,10 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         sb.Append("      - ALL\n");
         sb.Append("    security_opt:\n");
         sb.Append("      - ").Append(DockerPrivilegeRenderer.NoNewPrivileges).Append(":true\n");
+        if (DockerPrivilegeRenderer.AppArmorProfile(priv) is { } appArmorProfile)
+        {
+            sb.Append("      - ").Append(ComposeValue(DockerPrivilegeRenderer.AppArmorSecurityOption(appArmorProfile))).Append('\n');
+        }
 
         // Without consent to run as root the service runs as a fixed non-root user: compose cannot read the image's
         // own USER before it starts, so the artifact never leaves the choice to the image.
@@ -323,6 +327,11 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
             "This compose file may contain the workload's credentials in plaintext — restrict it: chmod 600 the compose file.",
             "The image is pinned by digest (ref@digest); Reeve cannot verify your out-of-band pull path — ensure the digest is reachable from this host.",
         };
+
+        if (DockerPrivilegeRenderer.AppArmorProfile(spec.Privileges) is { } appArmorProfile)
+        {
+            notes.Add(ManualArtifactAppArmorNotes.LoadProfile(appArmorProfile));
+        }
 
         var placeholders = env.Where(e => e.IsSecretPlaceholder).Select(e => e.Name).ToList();
         if (placeholders.Count > 0)

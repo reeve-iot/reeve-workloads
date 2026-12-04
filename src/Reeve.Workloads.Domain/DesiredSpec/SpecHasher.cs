@@ -123,6 +123,10 @@ public static class SpecHasher
                     w.WriteNumber("fsGroup", fsGroup);
                 w.WriteBoolean("tunDevice", priv.TunDevice);
                 WriteNullableString(w, "dbusHostPath", priv.DbusHostPath);
+                if (priv.DbusDestinations.Count > 0)
+                    WriteSortedStringArray(w, "dbusDestinations", priv.DbusDestinations);
+                if (priv.DbusAppArmorProfile is { } dbusAppArmorProfile)
+                    w.WriteString("dbusAppArmorProfile", dbusAppArmorProfile);
                 WriteSortedStringArray(w, "devicePaths", priv.DevicePaths);
                 if (priv.DeviceGroupIds.Count > 0)
                 {

@@ -24,6 +24,7 @@ internal sealed class KubernetesWorkloadPreflightChecker
     private const string DeviceGroupResolvedId = "device-group-resolved";
     private const string DevicePassthroughId = "device-passthrough";
     private const string UserNamespacesId = "user-namespaces";
+    private const string HostDbusAppArmorId = "hostdbus-apparmor";
 
     private const string PsaEnforceLabel = "pod-security.kubernetes.io/enforce";
     private const string ArchLabel = "kubernetes.io/arch";
@@ -94,6 +95,11 @@ internal sealed class KubernetesWorkloadPreflightChecker
         if (spec.Privileges is { JoinsDeviceGroups: true, DeviceGroupIds.Count: 0, RunAsRoot: false } groupPriv)
         {
             checks.Add(UnresolvedDeviceGroup(groupPriv));
+        }
+
+        if (spec.Privileges is { DbusHostPath: not null, EffectivePrivileged: false } dbusPriv)
+        {
+            checks.Add(CheckHostDbusAppArmor(dbusPriv));
         }
 
         if (spec.UserNamespace || spec.UserNamespaceSkippedForHostNetwork || spec.UserNamespaceSkippedForDevicePassthrough)
@@ -232,6 +238,26 @@ internal sealed class KubernetesWorkloadPreflightChecker
         }
 
         return violations;
+    }
+
+    private static PreflightCheck CheckHostDbusAppArmor(ResolvedPrivileges priv)
+    {
+        if (KubernetesWorkloadRenderer.AppArmorProfile(priv) is { } profile)
+        {
+            return PreflightCheck.Pass(
+                HostDbusAppArmorId,
+                $"This workload uses the host's D-Bus and runs under the AppArmor profile '{profile}', which Reeve cannot "
+                    + "see on the nodes. Load it (the 'apparmor' artifact) on every node the workload can schedule on: "
+                    + "the container does not start where it is missing. The kubelet refuses the pod on a node without "
+                    + "AppArmor; for such nodes set security.hostDbusAppArmor to false.",
+                PreflightSeverity.Info);
+        }
+
+        return PreflightCheck.Pass(
+            HostDbusAppArmorId,
+            "This workload uses the host's D-Bus with security.hostDbusAppArmor turned off, so it runs under the runtime's "
+                + "default AppArmor profile. On a node whose system bus mediates D-Bus with AppArmor, the bus refuses it.",
+            PreflightSeverity.Info);
     }
 
     private static PreflightCheck CheckUserNamespaces(WorkloadDesiredSpec spec, KubernetesClusterInspection cluster)

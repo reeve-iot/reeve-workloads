@@ -140,6 +140,14 @@ public static class DeploymentValidationCodes
     /// <summary>A <c>hostRequirements[]</c> entry that maps by name (<c>dbus-service</c>/<c>kernel-module</c>) omitted <c>name</c>.</summary>
     public const string MissingHostRequirementName = "DEPLOYMENT_MISSING_HOST_REQUIREMENT_NAME";
 
+    /// <summary><c>privileges.hostDbus</c> without a <c>dbus-service</c> host requirement naming the bus name the
+    /// workload calls. Those names are the only services its AppArmor profile lets it call.</summary>
+    public const string HostDbusWithoutDbusService = "DEPLOYMENT_HOST_DBUS_WITHOUT_DBUS_SERVICE";
+
+    /// <summary>A <c>dbus-service</c> host requirement of a <c>hostDbus</c> workload whose name is not a well-known
+    /// bus name a workload may call, or whose names together make an AppArmor profile name that is too long.</summary>
+    public const string InvalidDbusServiceName = "DEPLOYMENT_INVALID_DBUS_SERVICE_NAME";
+
     /// <summary>An unknown key appeared inside a closed object (the <c>deployment</c> contract rejects unknown keys).</summary>
     public const string UnknownKey = "DEPLOYMENT_UNKNOWN_KEY";
 

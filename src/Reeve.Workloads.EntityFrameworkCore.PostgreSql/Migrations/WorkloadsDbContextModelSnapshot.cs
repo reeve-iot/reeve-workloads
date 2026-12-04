@@ -17,7 +17,7 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20260918041436_InitialWorkloadsSchema";
+    public override string LastMigrationId => "20261204110050_HostDbusDestinations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -847,6 +847,10 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
                                         b3.PrimitiveCollection<string>("Capabilities")
                                             .IsRequired();
 
+                                        b3.Property<string>("DbusAppArmorProfile");
+
+                                        b3.PrimitiveCollection<string>("DbusDestinations");
+
                                         b3.Property<string>("DbusHostPath");
 
                                         b3.PrimitiveCollection<string>("DeviceGroupIds")
@@ -1171,6 +1175,10 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
 
                                         b3.PrimitiveCollection<string>("Capabilities")
                                             .IsRequired();
+
+                                        b3.Property<string>("DbusAppArmorProfile");
+
+                                        b3.PrimitiveCollection<string>("DbusDestinations");
 
                                         b3.Property<string>("DbusHostPath");
 

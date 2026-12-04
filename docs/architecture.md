@@ -223,6 +223,11 @@ one provider, and the settings choose where new installs land.
   unless the container runs privileged) stays on, so a process that gave up root cannot regain it through a setuid
   binary or file capabilities. Kubernetes Pod Security Admission allows both at `baseline`, not at `restricted`, and
   the preflight says so.
+- A workload with `privileges.hostDbus` gets the host's D-Bus socket directory read-only and runs under a
+  Reeve-generated AppArmor profile, `reeve-dbus-v1-<names>`: the runtime's default rules plus D-Bus calls to the bus
+  itself and to the well-known names of its `dbus-service` host requirements, and nothing else on the bus. Those names
+  are part of the requirements, so an update that adds one escalates. The operator loads the profile on each host or
+  node, and a patch cannot swap it for another node profile. See [host D-Bus and AppArmor](operations/host-dbus.md).
 - Node-local state bind-mounts only the fixed directory `{NodeStateRoot}/{pluginTypeId}/{workloadId}`, at the same
   path in the container. The manifest's `subdir` is resolved inside the container, so a symlink planted in the state
   directory cannot move the mount on the node.

@@ -58,6 +58,11 @@ public static class WorkloadPrivilegeRequirementsPolicy
                 if (!PathCovered(profile.DbusPaths, path))
                     reasons.Add($"{nameof(WorkloadPrivilegeRequirements.DbusPaths)}: desired '{path}' matches no covered path or glob.");
             }
+            foreach (var destination in desired.DbusDestinations.OrderBy(d => d, StringComparer.Ordinal))
+            {
+                if (!profile.DbusDestinations.Contains(destination))
+                    reasons.Add($"{nameof(WorkloadPrivilegeRequirements.DbusDestinations)}: desired '{destination}' is not covered.");
+            }
             foreach (var path in desired.HostPaths.OrderBy(p => p, StringComparer.Ordinal))
             {
                 if (!PathCovered(profile.HostPaths, path))
@@ -105,6 +110,8 @@ public static class WorkloadPrivilegeRequirementsPolicy
                 WriteSortedSet(writer, "capabilities", profile.Capabilities);
                 WriteSortedSet(writer, "devicePaths", profile.DevicePaths);
                 WriteSortedSet(writer, "dbusPaths", profile.DbusPaths);
+                if (profile.DbusDestinations.Count > 0)
+                    WriteSortedSet(writer, "dbusDestinations", profile.DbusDestinations);
                 WriteSortedSet(writer, "hostPaths", profile.HostPaths);
                 if (profile.NodeLocalState is { } nodeLocalState)
                 {
@@ -192,6 +199,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
             DiffSet(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.Capabilities), old.Capabilities, @new.Capabilities);
             DiffSet(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.DevicePaths), old.DevicePaths, @new.DevicePaths);
             DiffSet(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.DbusPaths), old.DbusPaths, @new.DbusPaths);
+            DiffSet(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.DbusDestinations), old.DbusDestinations, @new.DbusDestinations);
             DiffSet(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.HostPaths), old.HostPaths, @new.HostPaths);
 
             var infoNotes = new List<string>();
@@ -296,6 +304,8 @@ public static class WorkloadPrivilegeRequirementsPolicy
                 dbusPaths.Add(dbusPath);
             }
 
+            var dbusDestinations = new HashSet<string>(WorkloadHostDbusDestinations.For(workload), StringComparer.Ordinal);
+
             var capabilities = new HashSet<string>(StringComparer.Ordinal);
             if (privileges is not null)
             {
@@ -330,6 +340,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
                 Capabilities = capabilities,
                 DevicePaths = devicePaths,
                 DbusPaths = dbusPaths,
+                DbusDestinations = dbusDestinations,
                 HostPaths = hostPaths,
                 NodeLocalState = nodeLocalState,
                 UnsupportedPodPatchDigest = WorkloadPatchDigest.Normalize(workload.UnsupportedPodPatch),
@@ -360,6 +371,8 @@ public static class WorkloadPrivilegeRequirementsPolicy
             {
                 dbusPaths.Add(privileges!.DbusHostPath!.Trim());
             }
+
+            var dbusDestinations = new HashSet<string>(privileges?.DbusDestinations ?? [], StringComparer.Ordinal);
 
             NodeLocalStateRequirement? nodeLocalState = privileges?.NodeLocalState is { } nls
                 ? new NodeLocalStateRequirement { Criticality = nls.Criticality }
@@ -393,6 +406,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
                 Capabilities = capabilities,
                 DevicePaths = devicePaths,
                 DbusPaths = dbusPaths,
+                DbusDestinations = dbusDestinations,
                 HostPaths = hostPaths,
                 NodeLocalState = nodeLocalState,
                 UnsupportedPodPatchDigest = patchDigest,

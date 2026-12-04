@@ -242,6 +242,13 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         sb.Append("securityContext:\n");
         sb.Append("  privileged: ").Append(priv.EffectivePrivileged ? "true" : "false").Append('\n');
         sb.Append("  runAsNonRoot: ").Append(priv.RunAsRoot ? "false" : "true").Append('\n');
+        if (KubernetesWorkloadRenderer.AppArmorProfile(priv) is { } appArmorProfile)
+        {
+            sb.Append("  appArmorProfile:\n");
+            sb.Append("    type: ").Append(KubernetesWorkloadRenderer.AppArmorLocalhost).Append('\n');
+            sb.Append("    localhostProfile: ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(appArmorProfile)).Append('\n');
+        }
+
         if (priv.Capabilities.Count > 0)
         {
             sb.Append("  capabilities:\n");
@@ -348,6 +355,11 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         {
             "If this values file carries the revealed token, do NOT commit it to git — treat it as a secret and restrict access (chmod 600).",
         };
+
+        if (KubernetesWorkloadRenderer.AppArmorProfile(spec.Privileges) is { } appArmorProfile)
+        {
+            notes.Add(ManualArtifactAppArmorNotes.LoadProfile(appArmorProfile));
+        }
 
         var placeholders = env.Where(e => e.IsSecretPlaceholder).Select(e => e.Name).ToList();
         if (placeholders.Count > 0)

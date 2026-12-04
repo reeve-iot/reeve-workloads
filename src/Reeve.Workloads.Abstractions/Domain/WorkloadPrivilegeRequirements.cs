@@ -58,6 +58,12 @@ public sealed record WorkloadPrivilegeRequirements
     /// <summary>Required, resolved D-Bus socket-dir paths and/or globs (e.g. <c>/run/**</c>).</summary>
     public IReadOnlySet<string> DbusPaths { get; init; } = new HashSet<string>();
 
+    /// <summary>The well-known D-Bus names a <c>hostDbus</c> workload may call on the host's system bus (the names of
+    /// its <c>dbus-service</c> host requirements). Set-subset semantics: a new name is an escalation. On a host that
+    /// mediates D-Bus with AppArmor, the workload's profile permits calls to these names and to the bus itself, and
+    /// nothing else.</summary>
+    public IReadOnlySet<string> DbusDestinations { get; init; } = new HashSet<string>();
+
     /// <summary>Required, resolved read-only host-inspect paths and/or globs (e.g. <c>/sys/bus/usb</c>).
     /// Widening a resolved hostPath is an escalation, like <see cref="DevicePaths"/>/<see cref="DbusPaths"/>.</summary>
     public IReadOnlySet<string> HostPaths { get; init; } = new HashSet<string>();

@@ -97,6 +97,7 @@ public static class WorkloadParameterResolver
 
             EnforceNetworkAttachmentGrammar(workload, resolved, provider);
             EnforceUserNamespace(resolved, provider);
+            EnforceHostDbusAppArmor(workload, resolved);
             EnforceHostPorts(workload, resolved);
             EnforceConfigMapNames(workload, resolved);
         }
@@ -123,6 +124,18 @@ public static class WorkloadParameterResolver
     {
         ArgumentNullException.ThrowIfNull(resolved);
         return resolved.TryGetValue(UserNamespaceParameterName, out var raw) && bool.TryParse(raw, out var on) && on;
+    }
+
+    /// <summary>The reserved switch for the AppArmor profile of a <c>hostDbus</c> workload, synthesized only for one.
+    /// On unless set to <c>false</c>: an operator turns it off for a node without AppArmor, where Kubernetes refuses a
+    /// pod that names a profile.</summary>
+    public const string HostDbusAppArmorParameterName = "security.hostDbusAppArmor";
+
+    /// <summary>True unless the resolved map turns the host D-Bus AppArmor profile off.</summary>
+    public static bool IsHostDbusAppArmorRequested(IReadOnlyDictionary<string, string?> resolved)
+    {
+        ArgumentNullException.ThrowIfNull(resolved);
+        return !(resolved.TryGetValue(HostDbusAppArmorParameterName, out var raw) && bool.TryParse(raw, out var on) && !on);
     }
 
     /// <summary>Drops a submitted switch the provider cannot render, unless the manifest declares the name.</summary>
@@ -270,6 +283,15 @@ public static class WorkloadParameterResolver
             && !string.IsNullOrWhiteSpace(raw)
             && !bool.TryParse(raw, out _))
             throw new WorkloadParameterResolutionException(UserNamespaceParameterName, $"value '{raw}' is not 'true' or 'false'.");
+    }
+
+    private static void EnforceHostDbusAppArmor(WorkloadManifest workload, Dictionary<string, string?> resolved)
+    {
+        if (workload.Privileges?.HostDbus == true
+            && resolved.TryGetValue(HostDbusAppArmorParameterName, out var raw)
+            && !string.IsNullOrWhiteSpace(raw)
+            && !bool.TryParse(raw, out _))
+            throw new WorkloadParameterResolutionException(HostDbusAppArmorParameterName, $"value '{raw}' is not 'true' or 'false'.");
     }
 
     private static void EnforceHostPorts(WorkloadManifest workload, Dictionary<string, string?> resolved)

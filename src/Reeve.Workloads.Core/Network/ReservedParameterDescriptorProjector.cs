@@ -115,6 +115,19 @@ public static class ReservedParameterDescriptorProjector
             };
         }
 
+        if (string.Equals(name, WorkloadParameterResolver.HostDbusAppArmorParameterName, StringComparison.Ordinal))
+        {
+            return descriptor with
+            {
+                Default = "true",
+                Hint = "Run this workload under Reeve's D-Bus AppArmor profile, which lets it call the host services it "
+                    + "declares and nothing else on the system bus. Load the profile on every host or node with AppArmor "
+                    + "that runs it. Turn it off only for a Kubernetes node without AppArmor, where the kubelet refuses "
+                    + "a pod that names a profile.",
+                Renderable = true,
+            };
+        }
+
         return descriptor;
     }
 

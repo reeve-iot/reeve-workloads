@@ -22,7 +22,10 @@ internal static class WorkloadReservedParameters
         void Add(string name, WorkloadParameterType type) => names.Add(new(name, type));
 
         if (workload.Privileges?.HostDbus == true)
+        {
             Add(WorkloadPrivilegeRequirements.DbusHostPathParameter, WorkloadParameterType.Text);
+            Add(WorkloadParameterResolver.HostDbusAppArmorParameterName, WorkloadParameterType.Boolean);
+        }
 
         foreach (var name in WorkloadParameterResolver.ResourceOverrideParameterNames)
             Add(name, WorkloadParameterType.Text);
@@ -66,6 +69,8 @@ internal static class WorkloadReservedParameters
     {
         if (string.Equals(name, WorkloadPrivilegeRequirements.DbusHostPathParameter, StringComparison.Ordinal))
             return WorkloadPrivilegeRequirements.DefaultDbusHostPath;
+        if (string.Equals(name, WorkloadParameterResolver.HostDbusAppArmorParameterName, StringComparison.Ordinal))
+            return "true";
         if (string.Equals(name, WorkloadNetworkAttachmentGrammar.NetworkModeParameter, StringComparison.Ordinal))
             return workload.Network?.HostNetwork == true
                 ? WorkloadNetworkAttachmentGrammar.HostNetworkMode

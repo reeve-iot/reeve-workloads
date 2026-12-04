@@ -105,7 +105,7 @@ public sealed class DeploymentManifestParserTests
                     },
                     HostRequirements = new[]
                     {
-                        new HostRequirement { Kind = HostRequirementKind.DbusService, Name = "bluetoothd", Description = "BlueZ" },
+                        new HostRequirement { Kind = HostRequirementKind.DbusService, Name = "org.bluez", Description = "BlueZ" },
                         new HostRequirement { Kind = HostRequirementKind.Multicast, Description = "mDNS" },
                     },
                     Observability = new WorkloadObservability
@@ -279,7 +279,7 @@ public sealed class DeploymentManifestParserTests
         vol.MountPath.Should().Be("/data");
         vol.AccessMode.Should().Be("rwo");
         wl.HostRequirements.Should().ContainSingle()
-            .Which.Should().BeEquivalentTo(new { Kind = HostRequirementKind.DbusService, Name = "bluetoothd" },
+            .Which.Should().BeEquivalentTo(new { Kind = HostRequirementKind.DbusService, Name = "org.bluez" },
                 opts => opts.ExcludingMissingMembers());
         wl.Parameters.Should().Contain(p => p.Name == "nodeSelector" && p.Type == WorkloadParameterType.NodeSelector);
         wl.Parameters.Single(p => p.Name == "minRssiDbm").Should().BeEquivalentTo(

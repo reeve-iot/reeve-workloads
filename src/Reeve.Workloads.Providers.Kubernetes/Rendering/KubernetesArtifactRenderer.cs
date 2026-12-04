@@ -5,6 +5,7 @@ using System.Text;
 using k8s;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Rendering;
+using Reeve.Workloads.Core.Rendering;
 using Reeve.Workloads.Providers.Kubernetes;
 
 namespace Reeve.Workloads.Providers.Kubernetes.Rendering;
@@ -129,6 +130,11 @@ public sealed class KubernetesArtifactRenderer : IWorkloadArtifactRenderer
             "The image is pinned by digest (ref@digest); Reeve cannot verify your out-of-band pull path — ensure the digest is reachable from your cluster's nodes.",
             "This manifest inlines no secret VALUE: every credential and every password-typed parameter render as a secretKeyRef into the named Secret, which is not part of this file. Non-secret parameters ARE inlined verbatim — check them before committing.",
         };
+
+        if (KubernetesWorkloadRenderer.AppArmorProfile(spec.Privileges) is { } appArmorProfile)
+        {
+            notes.Add(ManualArtifactAppArmorNotes.LoadProfile(appArmorProfile));
+        }
 
         if (adoptedClaimNames.Count > 0)
         {

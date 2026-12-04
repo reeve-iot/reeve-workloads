@@ -61,6 +61,19 @@ public sealed class SpecHasherGoldenTests
     }
 
     [Fact]
+    public void The_host_dbus_destinations_and_profile_each_change_the_hash_and_their_absence_does_not()
+    {
+        var bluetooth = ComputeBluetooth();
+        var destinations = bluetooth with { Privileges = bluetooth.Privileges! with { DbusDestinations = ["org.bluez"] } };
+        var profile = destinations with { Privileges = destinations.Privileges! with { DbusAppArmorProfile = "reeve-dbus-v1-org.bluez" } };
+        var explicitlyNone = bluetooth with { Privileges = bluetooth.Privileges! with { DbusDestinations = [], DbusAppArmorProfile = null } };
+
+        SpecHasher.Compute(destinations).Should().NotBe(SpecHasher.Compute(bluetooth));
+        SpecHasher.Compute(profile).Should().NotBe(SpecHasher.Compute(destinations));
+        SpecHasher.Compute(explicitlyNone).Should().Be(SpecHasher.Compute(bluetooth));
+    }
+
+    [Fact]
     public void Empty_device_group_ids_hash_identically_to_the_field_being_absent()
     {
         var notSet = ComputeMatter();
