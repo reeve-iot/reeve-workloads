@@ -152,9 +152,7 @@ internal sealed class WorkloadUpdateOrchestrator
                     if (_lifetime.ApplicationStopping.IsCancellationRequested
                         && asked.Entries.Any(entry => entry.Direction == PipelineDirection.Forward && _pipeline.Find(entry.StageId) is null))
                     {
-                        _logger.LogInformation(
-                            "Update intent {IntentId}: the process is stopping, so its abandon across an unregistered stage is left for the next leader.",
-                            intent.Id);
+                        _logger.AbandonAcrossUnregisteredStageLeftToNextLeader(intent.Id);
                         return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
                             "the process is stopping; the abandon crosses a stage this build does not register and is left for the next leader");
                     }
@@ -255,9 +253,7 @@ internal sealed class WorkloadUpdateOrchestrator
         {
             if (!nextStage.Reversibility.IsReversible && _lifetime.ApplicationStopping.IsCancellationRequested)
             {
-                _logger.LogInformation(
-                    "Update intent {IntentId}: the process is stopping, so stage '{StageId}' is left for the next leader.",
-                    intent.Id, next);
+                _logger.StageLeftToNextLeader(intent.Id, next);
                 return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
                     $"the process is stopping; stage '{next}' cannot be undone once entered and is left for the next leader");
             }
@@ -282,9 +278,7 @@ internal sealed class WorkloadUpdateOrchestrator
         {
             if (_lifetime.ApplicationStopping.IsCancellationRequested)
             {
-                _logger.LogInformation(
-                    "Update intent {IntentId}: the process is stopping, so its walk at unregistered stage '{StageId}' is left for the next leader.",
-                    intent.Id, tick.StageId);
+                _logger.UnregisteredStageWalkLeftToNextLeader(intent.Id, tick.StageId);
                 return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
                     $"the process is stopping; the walk is at stage '{tick.StageId}', which this build does not register, and is left for the next leader");
             }
@@ -570,4 +564,22 @@ internal sealed class WorkloadUpdateOrchestrator
     {
         public override DateTimeOffset GetUtcNow() => clock.UtcNow;
     }
+}
+
+internal static partial class WorkloadUpdateOrchestratorLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Update intent {IntentId}: the process is stopping, so its abandon across an unregistered stage is left for the next leader.")]
+    internal static partial void AbandonAcrossUnregisteredStageLeftToNextLeader(this ILogger logger, Guid intentId);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Update intent {IntentId}: the process is stopping, so stage '{StageId}' is left for the next leader.")]
+    internal static partial void StageLeftToNextLeader(this ILogger logger, Guid intentId, string stageId);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Update intent {IntentId}: the process is stopping, so its walk at unregistered stage '{StageId}' is left for the next leader.")]
+    internal static partial void UnregisteredStageWalkLeftToNextLeader(this ILogger logger, Guid intentId, string stageId);
 }

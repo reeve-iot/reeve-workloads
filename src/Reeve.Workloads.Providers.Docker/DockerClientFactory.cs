@@ -45,7 +45,7 @@ internal sealed class DockerClientFactory : IDockerClientFactory, IDisposable
             _cachedClient = client;
             _cachedEndpoint = endpoint;
 
-            _logger.LogInformation("Docker workload client built for endpoint {Endpoint}.", endpoint);
+            _logger.ClientBuilt(endpoint);
             return _cachedClient;
         }
     }
@@ -86,4 +86,10 @@ internal sealed class DockerClientFactory : IDockerClientFactory, IDisposable
             _cachedEndpoint = null;
         }
     }
+}
+
+internal static partial class DockerClientFactoryLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "Docker workload client built for endpoint {Endpoint}.")]
+    internal static partial void ClientBuilt(this ILogger logger, Uri endpoint);
 }

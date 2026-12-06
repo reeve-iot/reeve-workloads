@@ -194,28 +194,11 @@ public sealed class PostgreSqlAdvisoryLockLeaderElection : IWorkloadLeaderElecti
 
         if (idle <= 0 || interval <= 0 || count <= 0)
         {
-            logger.LogInformation(
-                "The workloads engine holds its leadership as a PostgreSQL session-scoped advisory lock, so a "
-                + "replica that dies without resigning keeps it until the server ends its session. This server "
-                + "reports no TCP keepalive budget for this connection (idle={Idle}, interval={Interval}, "
-                + "count={Count}) — a Unix-domain socket always reads that way, and so does a platform that "
-                + "cannot read the option back — which means the operating system's own keepalive policy decides "
-                + "the failover time and nothing here can see it. A deployment running more than one replica "
-                + "should connect over TCP and set tcp_keepalives_idle, tcp_keepalives_interval and "
-                + "tcp_keepalives_count to the failover it wants.",
-                idle, interval, count);
+            logger.NoKeepaliveBudgetReported(idle, interval, count);
             return;
         }
 
-        logger.LogInformation(
-            "The workloads engine holds its leadership as a PostgreSQL session-scoped advisory lock. If the node "
-            + "holding it is lost without closing its socket — power loss or a network partition, as opposed to a "
-            + "killed process — no other replica can take the leadership until this server's TCP keepalive budget "
-            + "expires, which on this connection is {FailoverSeconds}s (tcp_keepalives_idle {Idle} + "
-            + "tcp_keepalives_interval {Interval} * tcp_keepalives_count {Count}). That is the failover time of "
-            + "this deployment, and it is a server setting rather than a library one. Nothing is deployed, "
-            + "updated, reconciled or repaired during it.",
-            idle + (interval * count), idle, interval, count);
+        logger.FailoverBudgetAnnounced(idle + (interval * count), idle, interval, count);
     }
 
     private async Task ReleaseALockNothingHereCanHoldAsync(WorkloadsDbContext context)
@@ -466,4 +449,31 @@ public sealed class PostgreSqlAdvisoryLockLeaderElection : IWorkloadLeaderElecti
             }
         }
     }
+}
+
+internal static partial class PostgreSqlAdvisoryLockLeaderElectionLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "The workloads engine holds its leadership as a PostgreSQL session-scoped advisory lock, so a "
+            + "replica that dies without resigning keeps it until the server ends its session. This server "
+            + "reports no TCP keepalive budget for this connection (idle={Idle}, interval={Interval}, "
+            + "count={Count}) — a Unix-domain socket always reads that way, and so does a platform that "
+            + "cannot read the option back — which means the operating system's own keepalive policy decides "
+            + "the failover time and nothing here can see it. A deployment running more than one replica "
+            + "should connect over TCP and set tcp_keepalives_idle, tcp_keepalives_interval and "
+            + "tcp_keepalives_count to the failover it wants.")]
+    internal static partial void NoKeepaliveBudgetReported(this ILogger logger, int idle, int interval, int count);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "The workloads engine holds its leadership as a PostgreSQL session-scoped advisory lock. If the node "
+            + "holding it is lost without closing its socket — power loss or a network partition, as opposed to a "
+            + "killed process — no other replica can take the leadership until this server's TCP keepalive budget "
+            + "expires, which on this connection is {FailoverSeconds}s (tcp_keepalives_idle {Idle} + "
+            + "tcp_keepalives_interval {Interval} * tcp_keepalives_count {Count}). That is the failover time of "
+            + "this deployment, and it is a server setting rather than a library one. Nothing is deployed, "
+            + "updated, reconciled or repaired during it.")]
+    internal static partial void FailoverBudgetAnnounced(
+        this ILogger logger, int failoverSeconds, int idle, int interval, int count);
 }

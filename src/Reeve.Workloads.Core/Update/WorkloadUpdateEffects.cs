@@ -42,9 +42,7 @@ internal sealed class WorkloadUpdateEffects(
         }
 
         await _modules.UpdateAsync(module, cancellationToken).ConfigureAwait(false);
-        _logger.LogInformation(
-            "Committed installed version {Version} (from {From}) for group '{GroupId}'.",
-            targetVersion, from ?? "(none)", module.GroupId);
+        _logger.InstalledVersionCommitted(targetVersion, from ?? "(none)", module.GroupId);
     }
 
     public async Task CommitParamsAsync(WorkloadUpdatePlan plan, CancellationToken cancellationToken = default)
@@ -88,4 +86,10 @@ internal sealed class WorkloadUpdateEffects(
                 .ConfigureAwait(false);
         }
     }
+}
+
+internal static partial class WorkloadUpdateEffectsLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "Committed installed version {Version} (from {From}) for group '{GroupId}'.")]
+    internal static partial void InstalledVersionCommitted(this ILogger logger, string version, string from, string groupId);
 }
