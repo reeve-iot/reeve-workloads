@@ -55,9 +55,7 @@ internal sealed class WorkloadRetainedScanUnit(
             } while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false));
         }, token);
 
-        logger.LogInformation(
-            "Retained-volume scan started (threshold {ThresholdDays}d, interval {Interval}).",
-            _options.ThresholdDays, _options.ScanInterval);
+        logger.RetainedVolumeScanStarted(_options.ThresholdDays, _options.ScanInterval);
         return Task.CompletedTask;
     }
 
@@ -118,9 +116,7 @@ internal sealed class WorkloadRetainedScanUnit(
                     + "Retained data page and purge any you no longer need — nothing is deleted automatically.",
             },
             cancellationToken).ConfigureAwait(false);
-        logger.LogInformation(
-            "Retained-volume scan surfaced an informational item: {Count} retained volume(s) older than {ThresholdDays}d.",
-            stale.Count, _options.ThresholdDays);
+        logger.RetainedVolumeScanSurfacedItem(stale.Count, _options.ThresholdDays);
     }
 
     private static string ComputeSignature(IReadOnlyList<RetainedVolume> stale)
@@ -195,4 +191,17 @@ internal sealed class WorkloadRetainedScanUnit(
             : $"{value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} {units[unit]}";
     }
 
+}
+
+internal static partial class WorkloadRetainedScanUnitLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Retained-volume scan started (threshold {ThresholdDays}d, interval {Interval}).")]
+    internal static partial void RetainedVolumeScanStarted(this ILogger logger, int thresholdDays, TimeSpan interval);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Retained-volume scan surfaced an informational item: {Count} retained volume(s) older than {ThresholdDays}d.")]
+    internal static partial void RetainedVolumeScanSurfacedItem(this ILogger logger, int count, int thresholdDays);
 }

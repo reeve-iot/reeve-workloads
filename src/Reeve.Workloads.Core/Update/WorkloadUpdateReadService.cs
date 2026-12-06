@@ -67,9 +67,7 @@ internal sealed class WorkloadUpdateReadService : IWorkloadUpdateReadService
         }
         catch (WorkloadHostRefusedException refused)
         {
-            _logger.LogInformation(
-                "Update-diff preview for instance {InstanceId} → {Version} is blocked: the host refused it — {Refusal}",
-                pluginInstanceId, candidateVersion, refused.Reason);
+            _logger.DiffPreviewRefusedByHost(pluginInstanceId, candidateVersion, refused.Reason);
             return WorkloadUpdateDiffResponse.Blocked(
                 $"The host refused the update: {refused.Reason}", pluginInstanceId, candidateVersion);
         }
@@ -291,4 +289,12 @@ internal sealed class WorkloadUpdateReadService : IWorkloadUpdateReadService
             }).ToList(),
         };
     }
+}
+
+internal static partial class WorkloadUpdateReadServiceLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Update-diff preview for instance {InstanceId} → {Version} is blocked: the host refused it — {Refusal}")]
+    internal static partial void DiffPreviewRefusedByHost(this ILogger logger, Guid instanceId, string version, string refusal);
 }

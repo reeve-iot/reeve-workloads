@@ -38,7 +38,7 @@ internal sealed class WorkloadRepairsUnit : IWorkloadEngineUnit
         var token = cts.Token;
         loop = Task.Run(() => RunAsync(token), token);
 
-        logger.LogInformation("Workload Repairs escalation scanner started (cadence {Interval}).", interval);
+        logger.EscalationScannerStarted(interval);
         return Task.CompletedTask;
     }
 
@@ -91,4 +91,12 @@ internal sealed class WorkloadRepairsUnit : IWorkloadEngineUnit
             logger.LogError(ex, "Workload Repairs escalation pass failed.");
         }
     }
+}
+
+internal static partial class WorkloadRepairsUnitLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Workload Repairs escalation scanner started (cadence {Interval}).")]
+    internal static partial void EscalationScannerStarted(this ILogger logger, TimeSpan interval);
 }

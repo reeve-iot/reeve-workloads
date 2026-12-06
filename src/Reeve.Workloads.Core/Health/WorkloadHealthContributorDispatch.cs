@@ -32,9 +32,7 @@ internal sealed class WorkloadHealthContributorDispatch
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogDebug(ex,
-                "Health contributor faulted for workload {InstanceId} — treating as UNKNOWN, not offline.",
-                observation.InstanceId);
+            logger.HealthContributorFaulted(ex, observation.InstanceId);
             return new WorkloadHealthContribution { Presence = WorkloadHealthEvaluator.Unknown };
         }
     }
@@ -51,4 +49,12 @@ internal sealed class WorkloadHealthContributorDispatch
 
         return ProviderReady;
     }
+}
+
+internal static partial class WorkloadHealthContributorDispatchLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Health contributor faulted for workload {InstanceId} — treating as UNKNOWN, not offline.")]
+    internal static partial void HealthContributorFaulted(this ILogger logger, Exception exception, Guid instanceId);
 }

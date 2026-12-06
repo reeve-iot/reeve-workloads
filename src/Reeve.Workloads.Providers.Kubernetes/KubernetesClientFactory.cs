@@ -64,7 +64,7 @@ internal sealed class KubernetesClientFactory : IKubernetesClientFactory, IDispo
             }
         }
 
-        logger.LogInformation("Building Kubernetes workload client (connection mode {Mode}).", source.Mode);
+        logger.BuildingClient(source.Mode);
         var built = clientBuilder(source);
 
         IKubernetes result;
@@ -143,4 +143,10 @@ internal sealed class KubernetesClientFactory : IKubernetesClientFactory, IDispo
             logger.LogDebug(ex, "Disposing a superseded Kubernetes client failed (ignored).");
         }
     }
+}
+
+internal static partial class KubernetesClientFactoryLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "Building Kubernetes workload client (connection mode {Mode}).")]
+    internal static partial void BuildingClient(this ILogger logger, KubernetesConnectionKind mode);
 }

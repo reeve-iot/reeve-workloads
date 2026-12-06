@@ -273,9 +273,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
             }
             catch (KubernetesPvcTerminatingException ex)
             {
-                _logger.LogInformation(
-                    "PVC {Pvc} of instance {InstanceId} is still being deleted (Terminating); the rest is applied and the apply retries next pass.",
-                    ex.ClaimName, spec.InstanceId);
+                _logger.PvcTerminating(ex.ClaimName, spec.InstanceId);
                 terminatingClaims.Add(ex.ClaimName);
             }
             catch (InvalidOperationException ex) when (isAdoptedClaim)
@@ -427,8 +425,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
 
             if (raw is null)
             {
-                _logger.LogDebug("{Op} of instance {InstanceId}: provider unreachable; no-op (the reconciler retries).",
-                    suspended ? "Suspend" : "Resume", reference.InstanceId);
+                _logger.WorkloadProviderUnreachable(suspended ? "Suspend" : "Resume", reference.InstanceId);
                 return;
             }
 
@@ -442,8 +439,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
 
             if (!raw.Found)
             {
-                _logger.LogDebug("{Op} of instance {InstanceId}: no workload object matches the instance selector; no-op.",
-                    suspended ? "Suspend" : "Resume", reference.InstanceId);
+                _logger.WorkloadObjectNotFound(suspended ? "Suspend" : "Resume", reference.InstanceId);
                 return;
             }
 
@@ -499,7 +495,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "GetStatus of instance {InstanceId} failed; reporting Unknown.", reference.InstanceId);
+            _logger.GetStatusFailed(ex, reference.InstanceId);
             raw = null;
         }
 
@@ -532,7 +528,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Fleet GetStatus of {Count} instances failed; reporting Unknown.", references.Count);
+            _logger.FleetGetStatusFailed(ex, references.Count);
             return AllUnknown(references, "kubernetes API server unreachable — workload status is unknown.");
         }
 
@@ -662,7 +658,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "GetRecentLogs of instance {InstanceId} could not build the API client; returning empty logs.", reference.InstanceId);
+            _logger.RecentLogsClientFailed(ex, reference.InstanceId);
             return WorkloadLogs.Empty();
         }
     }
@@ -710,9 +706,11 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex,
-                "Could not list the network attachment definitions to check that [{Attachments}] exist.",
-                string.Join(", ", attachments));
+            if (_logger.IsEnabled(LogLevel.Debug))
+            {
+                _logger.AttachmentListFailed(ex, string.Join(", ", attachments));
+            }
+
             return WorkloadAttachmentExistence.Unreadable("the Kubernetes API server could not be asked which attachments exist");
         }
     }
@@ -798,4 +796,28 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
 
         return WorkloadApplyResult.Failed(WorkloadApplyReason.Error, outcome.Error);
     }
+}
+
+internal static partial class KubernetesWorkloadProviderLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "PVC {Pvc} of instance {InstanceId} is still being deleted (Terminating); the rest is applied and the apply retries next pass.")]
+    internal static partial void PvcTerminating(this ILogger logger, string pvc, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Op} of instance {InstanceId}: provider unreachable; no-op (the reconciler retries).")]
+    internal static partial void WorkloadProviderUnreachable(this ILogger logger, string op, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Op} of instance {InstanceId}: no workload object matches the instance selector; no-op.")]
+    internal static partial void WorkloadObjectNotFound(this ILogger logger, string op, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "GetStatus of instance {InstanceId} failed; reporting Unknown.")]
+    internal static partial void GetStatusFailed(this ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Fleet GetStatus of {Count} instances failed; reporting Unknown.")]
+    internal static partial void FleetGetStatusFailed(this ILogger logger, Exception exception, int count);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "GetRecentLogs of instance {InstanceId} could not build the API client; returning empty logs.")]
+    internal static partial void RecentLogsClientFailed(this ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not list the network attachment definitions to check that [{Attachments}] exist.")]
+    internal static partial void AttachmentListFailed(this ILogger logger, Exception exception, string attachments);
 }

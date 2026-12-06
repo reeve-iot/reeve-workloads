@@ -93,9 +93,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         {
             if (await modules.TryAddAsync(candidate, cancellationToken).ConfigureAwait(false))
             {
-                logger.LogInformation(
-                    "Adopted module '{GroupId}' from '{SourceKey}' at version '{Version}'.",
-                    candidate.GroupId, candidate.SourceKey, candidate.InstalledVersion ?? "(none)");
+                logger.ModuleAdopted(candidate.GroupId, candidate.SourceKey, candidate.InstalledVersion ?? "(none)");
                 return WorkloadGroupAdoptOutcome.Created;
             }
 
@@ -167,9 +165,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
 
         if (!string.Equals(read.Read!.Fingerprint, install.RequirementsFingerprint, StringComparison.Ordinal))
         {
-            logger.LogInformation(
-                "Materialize of module instance {GroupInstanceId} ('{GroupId}') refused: its requirements are not the ones the host judged.",
-                install.GroupInstanceId, candidate.GroupId);
+            logger.MaterializeRefusedOnRequirements(install.GroupInstanceId, candidate.GroupId);
             return WorkloadMaterializeResult.Refused(
                 WorkloadMaterializeOutcome.PreconditionFailed,
                 $"The requirements of '{candidate.GroupId}' changed since they were judged; nothing was written.");
@@ -185,10 +181,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
 
         if (reinstall)
         {
-            logger.LogInformation(
-                "Module '{GroupId}' has no workload row left; reinstalling it from '{SourceKey}' at '{Version}' (was '{Recorded}' at '{RecordedVersion}').",
-                candidate.GroupId, candidate.SourceKey, candidate.InstalledVersion ?? "(none)",
-                existingGroup!.SourceKey, existingGroup.InstalledVersion ?? "(none)");
+            logger.ModuleReinstalled(candidate.GroupId, candidate.SourceKey, candidate.InstalledVersion ?? "(none)", existingGroup!.SourceKey, existingGroup.InstalledVersion ?? "(none)");
             existingGroup.Reinstall(candidate.SourceKey, candidate.InstalledVersion, clock.UtcNow);
             await modules.UpdateAsync(existingGroup, cancellationToken).ConfigureAwait(false);
         }
@@ -388,9 +381,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
                     throw;
                 }
 
-                logger.LogDebug(
-                    "The {Operation} write of workload instance {InstanceId} lost a write race; re-read, re-applying ({Attempt}/{Attempts}).",
-                    operation, instance.Id, attempt, ConflictReapplyAttempts);
+                logger.WriteRaceReapplied(operation, instance.Id, attempt, ConflictReapplyAttempts);
                 instance = stored;
             }
         }
@@ -425,7 +416,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         var instance = await repository.GetByIdAsync(workloadInstanceId, cancellationToken).ConfigureAwait(false);
         if (instance is null)
         {
-            logger.LogDebug("SetParameters for unknown workload instance {InstanceId} — ignored.", workloadInstanceId);
+            logger.SetParametersForUnknownInstance(workloadInstanceId);
             return;
         }
 
@@ -462,10 +453,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         if (instance.RestoreBindingUnresolved && validation.ExistingClaimsClaimed)
         {
             instance.SetRestoreBindingUnresolved(false, now);
-            logger.LogInformation(
-                "Cleared the restore-binding hold for workload instance {InstanceId} — the requested restore source was " +
-                "verified and atomically claimed, so the deploy will adopt the retained volume.",
-                instance.Id);
+            logger.RestoreBindingHoldCleared(instance.Id);
         }
 
         await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
@@ -480,7 +468,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         var instance = await repository.GetByIdAsync(workloadInstanceId, cancellationToken).ConfigureAwait(false);
         if (instance is null)
         {
-            logger.LogDebug("PinAttachment for unknown workload instance {InstanceId} — ignored.", workloadInstanceId);
+            logger.PinAttachmentForUnknownInstance(workloadInstanceId);
             return false;
         }
 
@@ -704,9 +692,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
                 try
                 {
                     var released = await retainedVolumeService.ReleaseClaimsForInstanceAsync(instance.Id, cancellationToken).ConfigureAwait(false);
-                    logger.LogInformation(
-                        "Released {Count} restore claim(s) held by workload instance {InstanceId} after a later claim/validation failed (all-or-nothing).",
-                        released, instance.Id);
+                    logger.RestoreClaimsReleasedAfterClaimFailure(released, instance.Id);
                 }
                 catch (Exception releaseEx) when (releaseEx is not OperationCanceledException)
                 {
@@ -880,9 +866,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
             await repository.DeleteAsync(instance, cancellationToken).ConfigureAwait(false);
             await WorkloadRepairsScanner.ClearOpenIssuesAsync(diagnostics, instance, logger, cancellationToken).ConfigureAwait(false);
             await WriteDisownedUninstallRetentionAuditAsync(instance).ConfigureAwait(false);
-            logger.LogInformation(
-                "Uninstalling disowned workload instance {InstanceId} ({State}, provider {Provider}) — Reeve dropped its DB record; the operator-owned runtime is RETAINED, never torn down.",
-                instance.Id, instance.State, instance.Provider);
+            logger.DisownedInstanceUninstalled(instance.Id, instance.State, instance.Provider);
             return;
         }
 
@@ -1144,9 +1128,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
                 return false;
             }
 
-            logger.LogInformation(
-                "Provider '{Provider}' is not compiled into this build — completing teardown of workload instance {InstanceId} by deleting the row (no runtime can exist to delete).",
-                boundProvider, current.Id);
+            logger.TeardownCompletedWithoutProvider(boundProvider, current.Id);
         }
 
         await ReleaseRestoreClaimsAsync(current.Id, cancellationToken).ConfigureAwait(false);
@@ -1173,8 +1155,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
 
         await repository.DeleteAsync(current, cancellationToken).ConfigureAwait(false);
         await WorkloadRepairsScanner.ClearOpenIssuesAsync(diagnostics, current, logger, cancellationToken).ConfigureAwait(false);
-        logger.LogInformation("Workload instance {InstanceId} torn down (retention {Retention}) and removed.",
-            current.Id, current.Retention);
+        logger.InstanceTornDown(current.Id, current.Retention);
         return true;
     }
 
@@ -1202,9 +1183,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
                 .ConfigureAwait(false);
             if (released > 0)
             {
-                logger.LogInformation(
-                    "Released {Count} restore claim(s) held by abandoned/uninstalled workload instance {InstanceId} — the retained volume(s) are offerable again.",
-                    released, workloadInstanceId);
+                logger.RestoreClaimsReleasedForAbandonedInstance(released, workloadInstanceId);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1224,7 +1203,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         {
             await credentialPort.RevokeAllAsync(instance.Id, actorUserId: null, cancellationToken)
                 .ConfigureAwait(false);
-            logger.LogInformation("Revoked the credentials of workload instance {InstanceId}.", instance.Id);
+            logger.InstanceCredentialsRevoked(instance.Id);
             return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1323,9 +1302,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
                 .ConfigureAwait(false);
             if (purged > 0)
             {
-                logger.LogInformation(
-                    "Marked {Count} retained volume(s) purged for PurgeAll-uninstalled workload instance {InstanceId}.",
-                    purged, instanceId);
+                logger.RetainedVolumesPurged(purged, instanceId);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1363,9 +1340,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
                 .ConfigureAwait(false);
             if (written > 0)
             {
-                logger.LogInformation(
-                    "Recorded {Count} retained volume(s) for workload instance {InstanceId} (RetainAll).",
-                    written, instance.Id);
+                logger.RetainedVolumesRecorded(written, instance.Id);
             }
 
             return true;
@@ -1463,4 +1438,56 @@ public sealed class WorkloadParameterValidationException : ArgumentException
         : base(message, innerException)
     {
     }
+}
+
+internal static partial class WorkloadLifecycleServiceLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "Adopted module '{GroupId}' from '{SourceKey}' at version '{Version}'.")]
+    internal static partial void ModuleAdopted(this ILogger logger, string groupId, string sourceKey, string version);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Materialize of module instance {GroupInstanceId} ('{GroupId}') refused: its requirements are not the ones the host judged.")]
+    internal static partial void MaterializeRefusedOnRequirements(this ILogger logger, Guid groupInstanceId, string groupId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Module '{GroupId}' has no workload row left; reinstalling it from '{SourceKey}' at '{Version}' (was '{Recorded}' at '{RecordedVersion}').")]
+    internal static partial void ModuleReinstalled(this ILogger logger, string groupId, string sourceKey, string version, string recorded, string recordedVersion);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "The {Operation} write of workload instance {InstanceId} lost a write race; re-read, re-applying ({Attempt}/{Attempts}).")]
+    internal static partial void WriteRaceReapplied(this ILogger logger, string operation, Guid instanceId, int attempt, int attempts);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "SetParameters for unknown workload instance {InstanceId} — ignored.")]
+    internal static partial void SetParametersForUnknownInstance(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message =
+            "Cleared the restore-binding hold for workload instance {InstanceId} — the requested restore source was "
+            + "verified and atomically claimed, so the deploy will adopt the retained volume.")]
+    internal static partial void RestoreBindingHoldCleared(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "PinAttachment for unknown workload instance {InstanceId} — ignored.")]
+    internal static partial void PinAttachmentForUnknownInstance(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Released {Count} restore claim(s) held by workload instance {InstanceId} after a later claim/validation failed (all-or-nothing).")]
+    internal static partial void RestoreClaimsReleasedAfterClaimFailure(this ILogger logger, int count, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Uninstalling disowned workload instance {InstanceId} ({State}, provider {Provider}) — Reeve dropped its DB record; the operator-owned runtime is RETAINED, never torn down.")]
+    internal static partial void DisownedInstanceUninstalled(this ILogger logger, Guid instanceId, WorkloadInstanceState state, WorkloadProviderId? provider);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Provider '{Provider}' is not compiled into this build — completing teardown of workload instance {InstanceId} by deleting the row (no runtime can exist to delete).")]
+    internal static partial void TeardownCompletedWithoutProvider(this ILogger logger, WorkloadProviderId provider, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Workload instance {InstanceId} torn down (retention {Retention}) and removed.")]
+    internal static partial void InstanceTornDown(this ILogger logger, Guid instanceId, WorkloadRetention retention);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Released {Count} restore claim(s) held by abandoned/uninstalled workload instance {InstanceId} — the retained volume(s) are offerable again.")]
+    internal static partial void RestoreClaimsReleasedForAbandonedInstance(this ILogger logger, int count, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Revoked the credentials of workload instance {InstanceId}.")]
+    internal static partial void InstanceCredentialsRevoked(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Marked {Count} retained volume(s) purged for PurgeAll-uninstalled workload instance {InstanceId}.")]
+    internal static partial void RetainedVolumesPurged(this ILogger logger, int count, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Recorded {Count} retained volume(s) for workload instance {InstanceId} (RetainAll).")]
+    internal static partial void RetainedVolumesRecorded(this ILogger logger, int count, Guid instanceId);
 }

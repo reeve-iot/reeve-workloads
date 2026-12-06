@@ -251,9 +251,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
                     or HttpStatusCode.Forbidden
                     or HttpStatusCode.BadRequest)
             {
-                _logger.LogInformation(
-                    "PVC {Pvc} in {Namespace} needs a larger size but the API server rejected the resize ({Status}); the StorageClass likely does not allow expansion — leaving as-is.",
-                    name, @namespace, ex.Response?.StatusCode);
+                _logger.PvcResizeRejected(name, @namespace, ex.Response?.StatusCode);
             }
         }
     }
@@ -317,8 +315,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Reading workload object by label {Selector} in {Namespace} failed; reporting unreachable.",
-                labelSelector, @namespace);
+            _logger.WorkloadObjectReadFailed(ex, labelSelector, @namespace);
             return null;
         }
 
@@ -335,8 +332,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Listing scan Jobs by label {Selector} in {Namespace} blipped; returning workload status with no Jobs.",
-                labelSelector, @namespace);
+            _logger.ScanJobListFailed(ex, labelSelector, @namespace);
         }
 
         if (deployment is null && daemonSet is null)
@@ -358,8 +354,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Reading pods for workload {Selector} in {Namespace} blipped; returning workload status best-effort.",
-                labelSelector, @namespace);
+            _logger.WorkloadPodReadFailed(ex, labelSelector, @namespace);
         }
 
         var workloadName = deployment?.Metadata?.Name ?? daemonSet?.Metadata?.Name;
@@ -397,8 +392,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "Reading events for {Involved} in {Namespace} blipped; returning workload status without that slice.",
-                    involvedName, @namespace);
+                _logger.WorkloadEventReadFailed(ex, involvedName, @namespace);
             }
         }
 
@@ -442,7 +436,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Fleet read of workload objects in {Namespace} failed; reporting unreachable.", @namespace);
+            _logger.FleetObjectReadFailed(ex, @namespace);
             return raws;
         }
 
@@ -458,7 +452,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Fleet Job list in {Namespace} blipped; returning statuses with no Jobs.", @namespace);
+            _logger.FleetJobListFailed(ex, @namespace);
         }
 
         V1PodList? podList = null;
@@ -473,7 +467,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Fleet pod list in {Namespace} blipped; returning statuses best-effort.", @namespace);
+            _logger.FleetPodListFailed(ex, @namespace);
         }
 
         Corev1EventList? events = null;
@@ -487,7 +481,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Fleet event list in {Namespace} blipped; returning statuses without events.", @namespace);
+            _logger.FleetEventListFailed(ex, @namespace);
         }
 
         var deploymentsByInstance = IndexOne(deployments?.Items, d => d.Metadata?.Labels, wanted);
@@ -799,7 +793,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Listing adoptable resources in {Namespace} failed; reporting none.", @namespace);
+            _logger.AdoptableResourceListFailed(ex, @namespace);
             return Array.Empty<AdoptableResource>();
         }
     }
@@ -922,22 +916,19 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         }
         catch (HttpOperationException ex) when (ex.Response?.StatusCode == HttpStatusCode.NotFound)
         {
-            _logger.LogDebug(ex, "NetworkAttachmentDefinition CRD not found; reporting {Reason}.",
-                KubernetesNetworkAttachmentUnavailableReasons.MultusNotInstalled);
+            _logger.NetworkAttachmentCrdNotFound(ex, KubernetesNetworkAttachmentUnavailableReasons.MultusNotInstalled);
             return KubernetesNetworkAttachmentListResult.Unavailable(
                 KubernetesNetworkAttachmentUnavailableReasons.MultusNotInstalled);
         }
         catch (HttpOperationException ex) when (ex.Response?.StatusCode == HttpStatusCode.Forbidden)
         {
-            _logger.LogDebug(ex, "NetworkAttachmentDefinition read in {Namespace} was rejected; reporting {Reason}.",
-                @namespace, KubernetesNetworkAttachmentUnavailableReasons.Forbidden);
+            _logger.NetworkAttachmentReadRejected(ex, @namespace, KubernetesNetworkAttachmentUnavailableReasons.Forbidden);
             return KubernetesNetworkAttachmentListResult.Unavailable(
                 KubernetesNetworkAttachmentUnavailableReasons.Forbidden);
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "NetworkAttachmentDefinition read in {Namespace} failed; reporting {Reason}.",
-                @namespace, KubernetesNetworkAttachmentUnavailableReasons.ProviderUnavailable);
+            _logger.NetworkAttachmentReadFailed(ex, @namespace, KubernetesNetworkAttachmentUnavailableReasons.ProviderUnavailable);
             return KubernetesNetworkAttachmentListResult.Unavailable(
                 KubernetesNetworkAttachmentUnavailableReasons.ProviderUnavailable);
         }
@@ -946,9 +937,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
 
         if (items is null)
         {
-            _logger.LogDebug(
-                "NetworkAttachmentDefinition listing in {Namespace} had no readable items; reporting {Reason}.",
-                @namespace, KubernetesNetworkAttachmentUnavailableReasons.ProviderUnavailable);
+            _logger.NetworkAttachmentListingUnreadable(@namespace, KubernetesNetworkAttachmentUnavailableReasons.ProviderUnavailable);
             return KubernetesNetworkAttachmentListResult.Unavailable(
                 KubernetesNetworkAttachmentUnavailableReasons.ProviderUnavailable);
         }
@@ -1098,8 +1087,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Reading {Kind} {Name} in {Namespace} for ownership handover failed; reporting no body.",
-                kind, name, @namespace);
+            _logger.OwnershipHandoverReadFailed(ex, kind, name, @namespace);
             return null;
         }
     }
@@ -1439,7 +1427,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Listing claims in {Namespace} failed; reporting no missing volumes this pass.", @namespace);
+            _logger.ClaimListFailed(ex, @namespace);
             return null;
         }
     }
@@ -1660,4 +1648,55 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
 
         return body.Length > 500 ? body[..500] : body;
     }
+}
+
+internal static partial class KubernetesObjectClientLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "PVC {Pvc} in {Namespace} needs a larger size but the API server rejected the resize ({Status}); the StorageClass likely does not allow expansion — leaving as-is.")]
+    internal static partial void PvcResizeRejected(this ILogger logger, string pvc, string @namespace, HttpStatusCode? status);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Reading workload object by label {Selector} in {Namespace} failed; reporting unreachable.")]
+    internal static partial void WorkloadObjectReadFailed(this ILogger logger, Exception exception, string selector, string @namespace);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Listing scan Jobs by label {Selector} in {Namespace} blipped; returning workload status with no Jobs.")]
+    internal static partial void ScanJobListFailed(this ILogger logger, Exception exception, string selector, string @namespace);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Reading pods for workload {Selector} in {Namespace} blipped; returning workload status best-effort.")]
+    internal static partial void WorkloadPodReadFailed(this ILogger logger, Exception exception, string selector, string @namespace);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Reading events for {Involved} in {Namespace} blipped; returning workload status without that slice.")]
+    internal static partial void WorkloadEventReadFailed(this ILogger logger, Exception exception, string involved, string @namespace);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Fleet read of workload objects in {Namespace} failed; reporting unreachable.")]
+    internal static partial void FleetObjectReadFailed(this ILogger logger, Exception exception, string @namespace);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Fleet Job list in {Namespace} blipped; returning statuses with no Jobs.")]
+    internal static partial void FleetJobListFailed(this ILogger logger, Exception exception, string @namespace);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Fleet pod list in {Namespace} blipped; returning statuses best-effort.")]
+    internal static partial void FleetPodListFailed(this ILogger logger, Exception exception, string @namespace);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Fleet event list in {Namespace} blipped; returning statuses without events.")]
+    internal static partial void FleetEventListFailed(this ILogger logger, Exception exception, string @namespace);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Listing adoptable resources in {Namespace} failed; reporting none.")]
+    internal static partial void AdoptableResourceListFailed(this ILogger logger, Exception exception, string @namespace);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "NetworkAttachmentDefinition CRD not found; reporting {Reason}.")]
+    internal static partial void NetworkAttachmentCrdNotFound(this ILogger logger, Exception exception, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "NetworkAttachmentDefinition read in {Namespace} was rejected; reporting {Reason}.")]
+    internal static partial void NetworkAttachmentReadRejected(this ILogger logger, Exception exception, string @namespace, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "NetworkAttachmentDefinition read in {Namespace} failed; reporting {Reason}.")]
+    internal static partial void NetworkAttachmentReadFailed(this ILogger logger, Exception exception, string @namespace, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "NetworkAttachmentDefinition listing in {Namespace} had no readable items; reporting {Reason}.")]
+    internal static partial void NetworkAttachmentListingUnreadable(this ILogger logger, string @namespace, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Reading {Kind} {Name} in {Namespace} for ownership handover failed; reporting no body.")]
+    internal static partial void OwnershipHandoverReadFailed(this ILogger logger, Exception exception, KubernetesObjectKind kind, string name, string @namespace);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Listing claims in {Namespace} failed; reporting no missing volumes this pass.")]
+    internal static partial void ClaimListFailed(this ILogger logger, Exception exception, string @namespace);
 }

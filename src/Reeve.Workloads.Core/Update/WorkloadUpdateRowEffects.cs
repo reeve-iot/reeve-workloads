@@ -51,9 +51,7 @@ internal sealed class WorkloadUpdateRowEffects(
 
         if (uninstalling)
         {
-            _logger.LogDebug(
-                "Group instance {GroupInstanceId} is being uninstalled; the update to {Version} creates no row.",
-                plan.GroupInstanceId, plan.ToVersion);
+            _logger.UpdateCreatesNoRowWhileUninstalling(plan.GroupInstanceId, plan.ToVersion);
             return;
         }
 
@@ -85,9 +83,7 @@ internal sealed class WorkloadUpdateRowEffects(
 
             if (!stagedSpecs.TryGetValue(item.WorkloadId, out var stagedSpec) || stagedSpec.InstanceId != instanceId)
             {
-                _logger.LogDebug(
-                    "Workload '{WorkloadId}' of group instance {GroupInstanceId} has no row, but update intent {IntentId} did not add it under {InstanceId}; no row is created.",
-                    item.WorkloadId, plan.GroupInstanceId, intent.Id, instanceId);
+                _logger.NoRowCreatedForWorkloadNotAddedByIntent(item.WorkloadId, plan.GroupInstanceId, intent.Id, instanceId);
                 continue;
             }
 
@@ -105,9 +101,7 @@ internal sealed class WorkloadUpdateRowEffects(
             await _instances.AddAsync(created, cancellationToken).ConfigureAwait(false);
             rows[item.WorkloadId] = created;
 
-            _logger.LogInformation(
-                "Created row {InstanceId} for workload '{WorkloadId}', which update intent {IntentId} added to group instance {GroupInstanceId}.",
-                instanceId, item.WorkloadId, intent.Id, plan.GroupInstanceId);
+            _logger.RowCreatedForAddedWorkload(instanceId, item.WorkloadId, intent.Id, plan.GroupInstanceId);
         }
     }
 
@@ -129,17 +123,13 @@ internal sealed class WorkloadUpdateRowEffects(
 
             if (row.State == WorkloadInstanceState.Terminating)
             {
-                _logger.LogDebug(
-                    "Row {InstanceId} of workload '{WorkloadId}' is being uninstalled; the rollback of update intent {IntentId} leaves it to the uninstall.",
-                    row.Id, row.WorkloadId, intent.Id);
+                _logger.RollbackLeavesTerminatingRowToUninstall(row.Id, row.WorkloadId, intent.Id);
                 continue;
             }
 
             await _instances.DeleteAsync(row, cancellationToken).ConfigureAwait(false);
             await WorkloadRepairsScanner.ClearOpenIssuesAsync(diagnostics, row, _logger, cancellationToken).ConfigureAwait(false);
-            _logger.LogInformation(
-                "Deleted row {InstanceId} of workload '{WorkloadId}', which update intent {IntentId} had added to group instance {GroupInstanceId}; the update is being rolled back.",
-                row.Id, row.WorkloadId, intent.Id, plan.GroupInstanceId);
+            _logger.AddedRowDeletedByRollback(row.Id, row.WorkloadId, intent.Id, plan.GroupInstanceId);
         }
     }
 
@@ -161,9 +151,7 @@ internal sealed class WorkloadUpdateRowEffects(
                 ? null
                 : plan.PreviousManifest.Workloads.FirstOrDefault(
                     workload => string.Equals(workload.Id, row.WorkloadId, StringComparison.Ordinal));
-            _logger.LogInformation(
-                "Version {Version} of group instance {GroupInstanceId} no longer declares workload '{WorkloadId}'; tearing down row {InstanceId}, keeping its data.",
-                plan.ToVersion, plan.GroupInstanceId, row.WorkloadId, row.Id);
+            _logger.DroppedWorkloadRowTearingDown(plan.ToVersion, plan.GroupInstanceId, row.WorkloadId, row.Id);
             var whyUndeclared = plan.PreviousUnreadable
                 ? $"the manifest of version '{plan.FromVersion}', which it ran, cannot be read"
                 : $"version '{plan.FromVersion}' does not declare it either: an update that dropped workloads without tearing them down "
@@ -175,4 +163,42 @@ internal sealed class WorkloadUpdateRowEffects(
 
     private static bool Declares(DeploymentManifest manifest, string workloadId)
         => manifest.Workloads.Any(workload => string.Equals(workload.Id, workloadId, StringComparison.Ordinal));
+}
+
+internal static partial class WorkloadUpdateRowEffectsLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Group instance {GroupInstanceId} is being uninstalled; the update to {Version} creates no row.")]
+    internal static partial void UpdateCreatesNoRowWhileUninstalling(this ILogger logger, Guid groupInstanceId, string version);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Workload '{WorkloadId}' of group instance {GroupInstanceId} has no row, but update intent {IntentId} did not add it under {InstanceId}; no row is created.")]
+    internal static partial void NoRowCreatedForWorkloadNotAddedByIntent(
+        this ILogger logger, string workloadId, Guid groupInstanceId, Guid intentId, Guid instanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Created row {InstanceId} for workload '{WorkloadId}', which update intent {IntentId} added to group instance {GroupInstanceId}.")]
+    internal static partial void RowCreatedForAddedWorkload(
+        this ILogger logger, Guid instanceId, string workloadId, Guid intentId, Guid groupInstanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Row {InstanceId} of workload '{WorkloadId}' is being uninstalled; the rollback of update intent {IntentId} leaves it to the uninstall.")]
+    internal static partial void RollbackLeavesTerminatingRowToUninstall(
+        this ILogger logger, Guid instanceId, string workloadId, Guid intentId);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Deleted row {InstanceId} of workload '{WorkloadId}', which update intent {IntentId} had added to group instance {GroupInstanceId}; the update is being rolled back.")]
+    internal static partial void AddedRowDeletedByRollback(
+        this ILogger logger, Guid instanceId, string workloadId, Guid intentId, Guid groupInstanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Version {Version} of group instance {GroupInstanceId} no longer declares workload '{WorkloadId}'; tearing down row {InstanceId}, keeping its data.")]
+    internal static partial void DroppedWorkloadRowTearingDown(
+        this ILogger logger, string version, Guid groupInstanceId, string workloadId, Guid instanceId);
 }

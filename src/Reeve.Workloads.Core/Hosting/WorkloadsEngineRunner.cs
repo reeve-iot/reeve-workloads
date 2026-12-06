@@ -128,7 +128,7 @@ internal sealed class WorkloadsEngineRunner
         {
             if (!first)
             {
-                logger.LogDebug("The workloads engine is contending for the leadership again in {Interval}.", options.LeaderRetryInterval);
+                logger.ContendingForLeadershipAgain(options.LeaderRetryInterval);
 
                 if (!await WaitBeforeRetryingAsync(shutdownToken).ConfigureAwait(false))
                 {
@@ -190,7 +190,7 @@ internal sealed class WorkloadsEngineRunner
 
             if (allStarted)
             {
-                logger.LogInformation("Workloads engine holds the leadership and is running {Count} units.", units.Count);
+                logger.HoldingLeadershipAndRunningUnits(units.Count);
                 await WaitUntilLostOrShutdownAsync(leadership.Lost, shutdownToken).ConfigureAwait(false);
 
                 if (leadership.Lost.IsCancellationRequested && !shutdownToken.IsCancellationRequested)
@@ -305,4 +305,17 @@ internal sealed class WorkloadsEngineRunner
 
         await reached.Task.ConfigureAwait(false);
     }
+}
+
+internal static partial class WorkloadsEngineRunnerLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "The workloads engine is contending for the leadership again in {Interval}.")]
+    internal static partial void ContendingForLeadershipAgain(this ILogger logger, TimeSpan interval);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Workloads engine holds the leadership and is running {Count} units.")]
+    internal static partial void HoldingLeadershipAndRunningUnits(this ILogger logger, int count);
 }

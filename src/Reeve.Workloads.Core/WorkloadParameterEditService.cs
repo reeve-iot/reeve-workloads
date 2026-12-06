@@ -152,9 +152,7 @@ internal sealed class WorkloadParameterEditService : IWorkloadParameterEditServi
 
         if (instance.IsOwnershipReleased(providerRegistry) && !instance.IsHeldByHost)
         {
-            logger.LogInformation(
-                "workloads.parameter_edit: instance={InstanceId} REJECTED — Reeve released ownership of the instance ({State}); a disowned/mid-switch instance is re-adopted first, not edited day-2 (no state mutated).",
-                instance.Id, instance.State);
+            logger.ParameterEditRejectedOwnershipReleased(instance.Id, instance.State);
             return WorkloadParameterEditResult.ValidationFailed(
                 $"Reeve released ownership of the workload instance ({instance.State}) and its install-time parameters cannot be " +
                 "edited. Re-adopt a disowned or mid-switch instance first.");
@@ -162,18 +160,14 @@ internal sealed class WorkloadParameterEditService : IWorkloadParameterEditServi
 
         if (instance.IsHeldByHost)
         {
-            logger.LogInformation(
-                "workloads.parameter_edit: instance={InstanceId} REJECTED — the host holds it suspended; only the host resumes it (no state mutated).",
-                instance.Id);
+            logger.ParameterEditRejectedHeldByHost(instance.Id);
             return WorkloadParameterEditResult.ValidationFailed(
                 "The host holds the workload instance suspended; its install-time parameters cannot be edited until the host resumes it.");
         }
 
         if (!instance.CanMutate)
         {
-            logger.LogInformation(
-                "workloads.parameter_edit: instance={InstanceId} REJECTED — the instance is {State}; its install-time parameters cannot be edited (no state mutated).",
-                instance.Id, instance.State);
+            logger.ParameterEditRejectedInstanceNotMutable(instance.Id, instance.State);
             return WorkloadParameterEditResult.ValidationFailed(
                 $"The workload instance is {instance.State} and its install-time parameters cannot be edited.");
         }
@@ -302,9 +296,7 @@ internal sealed class WorkloadParameterEditService : IWorkloadParameterEditServi
             WorkloadRequirementsFacts.ForWorkload(instance.WorkloadId, manifest, newResolved, provider));
         if (!string.Equals(fingerprint, precondition.RequirementsFingerprint, StringComparison.Ordinal))
         {
-            logger.LogInformation(
-                "workloads.parameter_edit: instance={InstanceId} rejected — its requirements are not the ones the host judged (no state mutated).",
-                instance.Id);
+            logger.ParameterEditRejectedRequirementsChanged(instance.Id);
             return WorkloadParameterEditResult.PreconditionFailed(
                 $"The requirements of workload '{instance.WorkloadId}' changed since they were judged; nothing was written.");
         }
@@ -332,12 +324,7 @@ internal sealed class WorkloadParameterEditService : IWorkloadParameterEditServi
         await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
         await NudgeReconcileAsync(instance.Id, cancellationToken).ConfigureAwait(false);
 
-        logger.LogInformation(
-            "workloads.parameter_edit: instance={InstanceId} actor={ActorUserId} applied → state={State} restarted={Restarted}",
-            instance.Id,
-            actorUserId,
-            instance.State,
-            restarted);
+        logger.ParameterEditApplied(instance.Id, actorUserId, instance.State, restarted);
 
         return WorkloadParameterEditResult.Success();
     }
@@ -345,4 +332,22 @@ internal sealed class WorkloadParameterEditService : IWorkloadParameterEditServi
     private Task NudgeReconcileAsync(Guid instanceId, CancellationToken cancellationToken)
         => reconcileNudge.NudgeInstanceAsync(instanceId, "workload-parameter-edit", cancellationToken);
 
+}
+
+internal static partial class WorkloadParameterEditServiceLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.parameter_edit: instance={InstanceId} REJECTED — Reeve released ownership of the instance ({State}); a disowned/mid-switch instance is re-adopted first, not edited day-2 (no state mutated).")]
+    internal static partial void ParameterEditRejectedOwnershipReleased(this ILogger logger, Guid instanceId, WorkloadInstanceState state);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.parameter_edit: instance={InstanceId} REJECTED — the host holds it suspended; only the host resumes it (no state mutated).")]
+    internal static partial void ParameterEditRejectedHeldByHost(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.parameter_edit: instance={InstanceId} REJECTED — the instance is {State}; its install-time parameters cannot be edited (no state mutated).")]
+    internal static partial void ParameterEditRejectedInstanceNotMutable(this ILogger logger, Guid instanceId, WorkloadInstanceState state);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.parameter_edit: instance={InstanceId} rejected — its requirements are not the ones the host judged (no state mutated).")]
+    internal static partial void ParameterEditRejectedRequirementsChanged(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.parameter_edit: instance={InstanceId} actor={ActorUserId} applied → state={State} restarted={Restarted}")]
+    internal static partial void ParameterEditApplied(this ILogger logger, Guid instanceId, Guid? actorUserId, WorkloadInstanceState state, bool restarted);
 }

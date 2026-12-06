@@ -88,8 +88,7 @@ internal sealed class DockerWorkloadOrphanService(
             }
         }
 
-        logger.LogInformation(
-            "Purged {Removed} orphaned workload container(s) for instance {InstanceId}.", removed, instanceId);
+        logger.OrphanContainersPurged(removed, instanceId);
         return removed;
     }
 
@@ -178,4 +177,12 @@ public sealed class WorkloadOrphanProviderUnreachableException(string message, E
 internal interface IDockerSocketUriReader
 {
     Task<string?> GetDockerSocketUriAsync(CancellationToken cancellationToken = default);
+}
+
+internal static partial class DockerWorkloadOrphanServiceLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Purged {Removed} orphaned workload container(s) for instance {InstanceId}.")]
+    internal static partial void OrphanContainersPurged(this ILogger logger, int removed, Guid instanceId);
 }

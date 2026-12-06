@@ -184,10 +184,22 @@ internal sealed class OperatorRedeployStage(
             return true;
         }
 
-        _logger.LogInformation(
-            "Manual workload {WorkloadId} of intent {IntentId} reports version {Version} but not the rendering this "
-            + "update applies (presence {Presence}); keeping the update parked until the operator redeploys it.",
+        _logger.ManualWorkloadNotOnTargetRendering(
             item.WorkloadId, internals.Intent.Id, internals.Intent.ToVersion, contribution.Presence.Kind);
         return false;
     }
+}
+
+internal static partial class OperatorRedeployStageLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Manual workload {WorkloadId} of intent {IntentId} reports version {Version} but not the rendering this "
+            + "update applies (presence {Presence}); keeping the update parked until the operator redeploys it.")]
+    internal static partial void ManualWorkloadNotOnTargetRendering(
+        this ILogger logger,
+        string workloadId,
+        Guid intentId,
+        string version,
+        WorkloadPresenceSignalKind presence);
 }

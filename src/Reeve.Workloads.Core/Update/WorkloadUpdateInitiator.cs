@@ -118,8 +118,7 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
         if (active is not null)
         {
             var differ = !SameParameters(request.OperatorParameters, active.ReadOperatorParameters());
-            _logger.LogInformation(
-                "Update of instance {InstanceId} to {Version} rejected — intent {ActiveIntentId} already in progress (stage {Stage}, {Direction}, submitted parameters differ: {Differ}).",
+            _logger.UpdateRejectedIntentInProgress(
                 pluginInstanceId, candidateVersion, active.Id,
                 WorkloadUpdateRowReading.Of(active, _pipeline).Journal is { Entries: [.., var last] } ? last.StageId : "(none)",
                 active.Direction, differ);
@@ -190,8 +189,7 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
         await _intentRepository.AddAsync(intent, cancellationToken).ConfigureAwait(false);
         await _nudge.NudgeAsync(pluginInstanceId, WorkloadUpdateNudgeReasons.Initiated, cancellationToken).ConfigureAwait(false);
 
-        _logger.LogInformation(
-            "Staged workload update intent {IntentId} for instance {InstanceId}: {From} → {To} ({WorkloadCount} workload(s), {PinCount} pin(s), actor={Actor}).",
+        _logger.UpdateIntentStaged(
             intent.Id, pluginInstanceId, plan.FromVersion ?? "(adopted)", plan.ToVersion, plan.Workloads.Count,
             request.Precondition.AttachmentPins.Count, request.ActorUserId);
 
@@ -465,8 +463,7 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
                 .ConfigureAwait(false);
         }
 
-        _logger.LogInformation(
-            "Staged workload update cohort {CohortId} for group {GroupId}: {From} → {To} ({MemberCount} member(s), actor={Actor}).",
+        _logger.UpdateCohortStaged(
             cohortId, groupId, from, request.CandidateVersion, intentsToAdd.Count, request.ActorUserId);
         return new WorkloadUpdateCohortInitiationResult
         {
@@ -519,10 +516,53 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
                     pinned[pending] = (fresh, pin);
                 }
 
-                _logger.LogDebug(
-                    "Pinning attachments on instance {InstanceId} lost a write race on {LostId}; re-read and retrying ({Attempt}/{Attempts}).",
-                    pinned[index].Row.Id, conflict.EntityId, attempt, PinWriteAttempts);
+                _logger.PinWriteLostRace(pinned[index].Row.Id, conflict.EntityId, attempt, PinWriteAttempts);
             }
         }
     }
+}
+
+internal static partial class WorkloadUpdateInitiatorLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Update of instance {InstanceId} to {Version} rejected — intent {ActiveIntentId} already in progress (stage {Stage}, {Direction}, submitted parameters differ: {Differ}).")]
+    internal static partial void UpdateRejectedIntentInProgress(
+        this ILogger logger,
+        Guid instanceId,
+        string version,
+        Guid activeIntentId,
+        string stage,
+        WorkloadUpdateDirection direction,
+        bool differ);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Staged workload update intent {IntentId} for instance {InstanceId}: {From} → {To} ({WorkloadCount} workload(s), {PinCount} pin(s), actor={Actor}).")]
+    internal static partial void UpdateIntentStaged(
+        this ILogger logger,
+        Guid intentId,
+        Guid instanceId,
+        string from,
+        string to,
+        int workloadCount,
+        int pinCount,
+        Guid? actor);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Staged workload update cohort {CohortId} for group {GroupId}: {From} → {To} ({MemberCount} member(s), actor={Actor}).")]
+    internal static partial void UpdateCohortStaged(
+        this ILogger logger,
+        Guid cohortId,
+        string? groupId,
+        string? from,
+        string to,
+        int memberCount,
+        Guid? actor);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Pinning attachments on instance {InstanceId} lost a write race on {LostId}; re-read and retrying ({Attempt}/{Attempts}).")]
+    internal static partial void PinWriteLostRace(this ILogger logger, Guid instanceId, Guid lostId, int attempt, int attempts);
 }

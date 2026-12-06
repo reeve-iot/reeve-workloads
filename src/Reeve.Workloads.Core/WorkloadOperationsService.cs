@@ -93,11 +93,7 @@ internal sealed class WorkloadOperationsService : IWorkloadOperationsService
         await NudgeReconcileAsync(instance.Id, observeOnly ? "workload-observe-only-on" : "workload-observe-only-off", cancellationToken)
             .ConfigureAwait(false);
 
-        logger.LogInformation(
-            "workloads.operation: instance={InstanceId} command=observe-only observeOnly={ObserveOnly} → state={State} (flag flip, no transition)",
-            instance.Id,
-            observeOnly,
-            instance.State);
+        logger.ObserveOnlyFlagFlipped(instance.Id, observeOnly, instance.State);
 
         return WorkloadOperationResult.Success(instance.State);
     }
@@ -143,17 +139,13 @@ internal sealed class WorkloadOperationsService : IWorkloadOperationsService
 
         if (instance.IsOwnershipReleased(providerRegistry) && !instance.IsHeldByHost)
         {
-            logger.LogInformation(
-                "workloads.operation: instance={InstanceId} command={Reason} REJECTED — Reeve released ownership of the instance ({State}); a disowned/mid-switch instance is re-adopted first, not driven by a generic lifecycle command.",
-                instance.Id, reason, instance.State);
+            logger.OperationRejectedOwnershipReleased(instance.Id, reason, instance.State);
             return WorkloadOperationResult.NotMutable(instance.State);
         }
 
         if (instance.IsHeldByHost)
         {
-            logger.LogInformation(
-                "workloads.operation: instance={InstanceId} command={Reason} REJECTED — the host holds it suspended; only the host resumes it.",
-                instance.Id, reason);
+            logger.OperationRejectedHeldByHost(instance.Id, reason);
             return WorkloadOperationResult.NotMutable(instance.State);
         }
 
@@ -166,17 +158,13 @@ internal sealed class WorkloadOperationsService : IWorkloadOperationsService
             && instance.Provider is { } bound
             && providerRegistry.Describe(bound) is { Materializes: false } handApplied)
         {
-            logger.LogInformation(
-                "workloads.operation: instance={InstanceId} command={Reason} REJECTED — provider '{Provider}' materialises nothing, so Reeve cannot {Command} the operator's runtime; nothing written.",
-                instance.Id, reason, handApplied.Label, runtimeCommand);
+            logger.OperationRejectedProviderMaterializesNothing(instance.Id, reason, handApplied.Label, runtimeCommand);
             return WorkloadOperationResult.ProviderCannotControlRuntime(handApplied.Label, runtimeCommand);
         }
 
         if (requiredCurrentState is { } required && instance.State != required)
         {
-            logger.LogInformation(
-                "workloads.operation: instance={InstanceId} command={Reason} REJECTED — the command applies to a {Required} instance and this one is {State}.",
-                instance.Id, reason, required, instance.State);
+            logger.OperationRejectedWrongState(instance.Id, reason, required, instance.State);
             return WorkloadOperationResult.NotMutable(instance.State);
         }
 
@@ -201,12 +189,10 @@ internal sealed class WorkloadOperationsService : IWorkloadOperationsService
 
         await NudgeReconcileAsync(instance.Id, reason, cancellationToken).ConfigureAwait(false);
 
-        logger.LogInformation(
-            "workloads.operation: instance={InstanceId} command={Reason} → state={State} reason={StateReason}",
-            instance.Id,
-            reason,
-            instance.State,
-            stateReason.ToString());
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.OperationApplied(instance.Id, reason, instance.State, stateReason.ToString());
+        }
 
         return WorkloadOperationResult.Success(instance.State);
     }
@@ -237,20 +223,18 @@ internal sealed class WorkloadOperationsService : IWorkloadOperationsService
 
         if (instance.State == WorkloadInstanceState.Suspended)
         {
-            logger.LogInformation(
-                "workloads.scan: instance={InstanceId} refused — the instance is SUSPENDED ({StateReason}); the engine's "
-                + "fan-out branch will not run for a held instance, so no run-id is minted and no marker is set. Resume it first.",
-                instance.Id, instance.StateReason.ToString());
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.ScanRefusedSuspended(instance.Id, instance.StateReason.ToString());
+            }
+
             return WorkloadOperationResult.NotMutable(instance.State);
         }
 
         var answer = await inputsProvider.GetInputsAsync(instance, cancellationToken).ConfigureAwait(false);
         if (answer.Refusal is { } refusal)
         {
-            logger.LogInformation(
-                "workloads.scan: instance={InstanceId} refused — the host refused its bootstrap: {Refusal}. No run-id "
-                + "minted, no marker set.",
-                instance.Id, refusal);
+            logger.ScanRefusedByHost(instance.Id, refusal);
             return WorkloadOperationResult.HostRefused(refusal);
         }
 
@@ -274,20 +258,14 @@ internal sealed class WorkloadOperationsService : IWorkloadOperationsService
         var declared = providerRegistry.Describe(providerKind);
         if (!declared.Materializes)
         {
-            logger.LogInformation(
-                "workloads.scan: instance={InstanceId} refused — provider '{Provider}' materialises nothing at "
-                + "runtime, so it can create no per-node Job; ProviderCannotScan, no run-id minted, marker left unset, "
-                + "provider not consulted.",
-                instance.Id, declared.Label);
+            logger.ScanRefusedProviderMaterializesNothing(instance.Id, declared.Label);
             return WorkloadOperationResult.ProviderCannotScan(declared.Label);
         }
 
         if (instance.HasPendingScanRun
             || await IsScanInFlightAsync(instance, provider, cancellationToken).ConfigureAwait(false))
         {
-            logger.LogInformation(
-                "workloads.scan: instance={InstanceId} refused — a scan run is already in progress (pending-marker or ≥1 active Job); no new run-id minted.",
-                instance.Id);
+            logger.ScanRefusedAlreadyInProgress(instance.Id);
             return WorkloadOperationResult.ScanAlreadyInProgress();
         }
 
@@ -339,9 +317,7 @@ internal sealed class WorkloadOperationsService : IWorkloadOperationsService
             }
             else
             {
-                logger.LogInformation(
-                    "workloads.scan: instance={InstanceId} found 0 eligible Ready nodes at trigger time — NoTargets, pending-run marker left UNSET.",
-                    instance.Id);
+                logger.ScanFoundNoEligibleNodes(instance.Id);
             }
 
             return WorkloadOperationResult.NoTargets();
@@ -353,15 +329,14 @@ internal sealed class WorkloadOperationsService : IWorkloadOperationsService
         await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
         await NudgeReconcileAsync(instance.Id, "workload-scan-trigger", cancellationToken).ConfigureAwait(false);
 
-        logger.LogInformation(
-            "workloads.scan: instance={InstanceId} initiated scan run runId={RunId} over {NodeCount} eligible Ready node(s) — marker set, leader nudged.",
-            instance.Id, runId, eligible.Count);
+        logger.ScanInitiated(instance.Id, runId, eligible.Count);
 
         if (ineligible.Count > 0)
         {
-            logger.LogInformation(
-                "workloads.scan: instance={InstanceId} runId={RunId} — {IneligibleCount} Ready node(s) were skipped as INELIGIBLE by the node-eligibility selector and get NO Job: {IneligibleNodes}.",
-                instance.Id, runId, ineligible.Count, string.Join(", ", ineligible));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.ScanSkippedIneligibleNodes(instance.Id, runId, ineligible.Count, string.Join(", ", ineligible));
+            }
         }
 
         return WorkloadOperationResult.Success(instance.State);
@@ -396,4 +371,59 @@ internal sealed class WorkloadOperationsService : IWorkloadOperationsService
 
     private static string MintRunId(DateTimeOffset now)
         => $"scan-{now.UtcDateTime:yyyyMMddHHmmssfff}";
+}
+
+internal static partial class WorkloadOperationsServiceLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.operation: instance={InstanceId} command=observe-only observeOnly={ObserveOnly} → state={State} (flag flip, no transition)")]
+    internal static partial void ObserveOnlyFlagFlipped(this ILogger logger, Guid instanceId, bool observeOnly, WorkloadInstanceState state);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.operation: instance={InstanceId} command={Reason} REJECTED — Reeve released ownership of the instance ({State}); a disowned/mid-switch instance is re-adopted first, not driven by a generic lifecycle command.")]
+    internal static partial void OperationRejectedOwnershipReleased(this ILogger logger, Guid instanceId, string reason, WorkloadInstanceState state);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.operation: instance={InstanceId} command={Reason} REJECTED — the host holds it suspended; only the host resumes it.")]
+    internal static partial void OperationRejectedHeldByHost(this ILogger logger, Guid instanceId, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.operation: instance={InstanceId} command={Reason} REJECTED — provider '{Provider}' materialises nothing, so Reeve cannot {Command} the operator's runtime; nothing written.")]
+    internal static partial void OperationRejectedProviderMaterializesNothing(this ILogger logger, Guid instanceId, string reason, string provider, string command);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.operation: instance={InstanceId} command={Reason} REJECTED — the command applies to a {Required} instance and this one is {State}.")]
+    internal static partial void OperationRejectedWrongState(this ILogger logger, Guid instanceId, string reason, WorkloadInstanceState required, WorkloadInstanceState state);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.operation: instance={InstanceId} command={Reason} → state={State} reason={StateReason}")]
+    internal static partial void OperationApplied(this ILogger logger, Guid instanceId, string reason, WorkloadInstanceState state, string stateReason);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message =
+            "workloads.scan: instance={InstanceId} refused — the instance is SUSPENDED ({StateReason}); the engine's "
+            + "fan-out branch will not run for a held instance, so no run-id is minted and no marker is set. Resume it first.")]
+    internal static partial void ScanRefusedSuspended(this ILogger logger, Guid instanceId, string stateReason);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message =
+            "workloads.scan: instance={InstanceId} refused — the host refused its bootstrap: {Refusal}. No run-id "
+            + "minted, no marker set.")]
+    internal static partial void ScanRefusedByHost(this ILogger logger, Guid instanceId, string refusal);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message =
+            "workloads.scan: instance={InstanceId} refused — provider '{Provider}' materialises nothing at "
+            + "runtime, so it can create no per-node Job; ProviderCannotScan, no run-id minted, marker left unset, "
+            + "provider not consulted.")]
+    internal static partial void ScanRefusedProviderMaterializesNothing(this ILogger logger, Guid instanceId, string provider);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.scan: instance={InstanceId} refused — a scan run is already in progress (pending-marker or ≥1 active Job); no new run-id minted.")]
+    internal static partial void ScanRefusedAlreadyInProgress(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.scan: instance={InstanceId} found 0 eligible Ready nodes at trigger time — NoTargets, pending-run marker left UNSET.")]
+    internal static partial void ScanFoundNoEligibleNodes(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.scan: instance={InstanceId} initiated scan run runId={RunId} over {NodeCount} eligible Ready node(s) — marker set, leader nudged.")]
+    internal static partial void ScanInitiated(this ILogger logger, Guid instanceId, string runId, int nodeCount);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.scan: instance={InstanceId} runId={RunId} — {IneligibleCount} Ready node(s) were skipped as INELIGIBLE by the node-eligibility selector and get NO Job: {IneligibleNodes}.")]
+    internal static partial void ScanSkippedIneligibleNodes(this ILogger logger, Guid instanceId, string runId, int ineligibleCount, string ineligibleNodes);
 }

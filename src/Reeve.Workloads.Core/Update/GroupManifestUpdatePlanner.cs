@@ -295,10 +295,7 @@ public sealed class GroupManifestUpdatePlanner : IWorkloadUpdatePlanner
 
             if (isOwnershipReleased)
             {
-                logger.LogInformation(
-                    "Skipping ownership-FROZEN workload '{WorkloadId}' (instance {InstanceId}, state {State}) from the "
-                    + "update plan for module instance {GroupInstanceId} ({From} → {To}) — the operator owns its runtime; "
-                    + "the update never provider-acts on a frozen instance. Its non-frozen siblings still update.",
+                logger.SkippingFrozenWorkload(
                     candidateWorkload.Id, instance!.Id, instance.State, groupInstanceId, fromVersion, candidateVersion);
             }
             else
@@ -516,4 +513,21 @@ public sealed class GroupManifestUpdatePlanner : IWorkloadUpdatePlanner
                     .ToList(),
             }
             : candidate;
+}
+
+internal static partial class GroupManifestUpdatePlannerLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Skipping ownership-FROZEN workload '{WorkloadId}' (instance {InstanceId}, state {State}) from the "
+            + "update plan for module instance {GroupInstanceId} ({From} → {To}) — the operator owns its runtime; "
+            + "the update never provider-acts on a frozen instance. Its non-frozen siblings still update.")]
+    internal static partial void SkippingFrozenWorkload(
+        this ILogger logger,
+        string workloadId,
+        Guid instanceId,
+        WorkloadInstanceState state,
+        Guid groupInstanceId,
+        string? from,
+        string to);
 }

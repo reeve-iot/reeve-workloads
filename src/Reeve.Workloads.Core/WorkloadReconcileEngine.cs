@@ -97,9 +97,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
 
         if (answer.Inputs is not { } inputs)
         {
-            logger.LogInformation(
-                "Workload {InstanceId} ({GroupId}/{WorkloadId}) is no longer declared — reconcile no-op (the update that dropped it or the uninstall tears it down).",
-                instance.Id, instance.GroupId, instance.WorkloadId);
+            logger.WorkloadNoLongerDeclared(instance.Id, instance.GroupId, instance.WorkloadId);
             return WorkloadReconcileOutcome.NoOp(instance.Id, WorkloadReconcileReason.WorkloadNotDeclared, instance.State);
         }
 
@@ -143,9 +141,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         var provider = providerRegistry.TryResolve(providerKind);
         if (provider is null)
         {
-            logger.LogDebug(
-                "No IWorkloadProvider registered for '{Provider}' — workload {InstanceId} reconcile no-op.",
-                providerKind, instance.Id);
+            logger.NoProviderRegistered(providerKind, instance.Id);
             return WorkloadReconcileOutcome.NoOp(instance.Id, WorkloadReconcileReason.NoProviderAvailable, instance.State);
         }
 
@@ -172,9 +168,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             if (replay is null && !tookFresh)
             {
                 desired = manifestFresh;
-                logger.LogInformation(
-                    "Workload {InstanceId}: desired spec used this pass's fresh manifest after an unconfirmed intent read.",
-                    instance.Id);
+                logger.DesiredSpecUsedFreshManifest(instance.Id);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -217,10 +211,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         if (apply.ConfigurationSatisfied
             && instance is { State: WorkloadInstanceState.PendingConfiguration, StateReason: WorkloadStateReason.ConfigRequired })
         {
-            logger.LogInformation(
-                "Workload {InstanceId}: its configuration resolves again and the applied spec is the desired one — leaving "
-                + "PendingConfiguration to observe the runtime.",
-                instance.Id);
+            logger.ConfigurationResolvesAgain(instance.Id);
             TransitionSafely(instance, WorkloadInstanceState.Deploying, WorkloadStateReason.Provisioning,
                 "Configuration resolved; observing the running workload.", clock.UtcNow, observed: true);
         }
@@ -284,10 +275,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
     {
         if (!Materializes(desired.Provider))
         {
-            logger.LogInformation(
-                "Manual handoff apply of workload {InstanceId} does NOT mark its adopted retained volume(s) reattached — " +
-                "nothing is mounted until the operator applies the artifact; the retained row stays active/offerable.",
-                instance.Id);
+            logger.ManualHandoffLeavesVolumesRetained(instance.Id);
             return;
         }
 
@@ -320,9 +308,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
 
             if (marked > 0)
             {
-                logger.LogInformation(
-                    "Marked {Count} retained volume(s) reattached after a successful restore-adoption apply of workload {InstanceId} (existingClaim).",
-                    marked, instance.Id);
+                logger.RetainedVolumesMarkedReattached(marked, instance.Id);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -385,7 +371,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         try
         {
             await provider.SuspendAsync(WorkloadRef.FromInstance(instance), cancellationToken).ConfigureAwait(false);
-            logger.LogDebug("Suspended workload {InstanceId} on the provider ({Cause}).", instance.Id, cause);
+            logger.WorkloadSuspendedOnProvider(instance.Id, cause);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -406,7 +392,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         try
         {
             await provider.ResumeAsync(WorkloadRef.FromInstance(instance), cancellationToken).ConfigureAwait(false);
-            logger.LogDebug("Resumed workload {InstanceId} on the provider ({Cause}).", instance.Id, cause);
+            logger.WorkloadResumedOnProvider(instance.Id, cause);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -567,10 +553,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         if (instance.LastRejectedApplyAtUtc is { } lastRejectedAt
             && now - lastRejectedAt < RejectedSpecRetryCooloff)
         {
-            logger.LogDebug(
-                "Workload {InstanceId} was rejected by the provider {Elapsed} ago; not re-applying the identical "
-                + "spec until the {Cooloff} cool-off elapses.",
-                instance.Id, now - lastRejectedAt, RejectedSpecRetryCooloff);
+            logger.RejectedSpecNotReapplied(instance.Id, now - lastRejectedAt, RejectedSpecRetryCooloff);
             return ApplyGateResult.Proceed;
         }
 
@@ -677,9 +660,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         if (restoreHold)
         {
             instance.SetDesiredSpecHash(desired.SpecHash, now);
-            logger.LogInformation(
-                "Workload {InstanceId} has an UNRESOLVED restore binding — holding PendingConfiguration, no apply, until uninstall+reinstall.",
-                instance.Id);
+            logger.UnresolvedRestoreBindingHold(instance.Id);
             const string restoreHoldMessage =
                 "Restore could not be applied — the instance is held and will NOT deploy a fresh empty volume. " +
                 "Uninstall and reinstall to restore (or install without restoring); a restore binding cannot be re-supplied.";
@@ -703,9 +684,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         {
             instance.SetDesiredSpecHash(desired.SpecHash, now);
             var summary = string.Join(", ", missingRequired);
-            logger.LogInformation(
-                "Workload {InstanceId} is missing required parameter(s) [{Missing}] — holding PendingConfiguration (no apply).",
-                instance.Id, summary);
+            logger.MissingRequiredParameters(instance.Id, summary);
             TransitionSafely(instance, WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired,
                 $"Required parameter(s) not yet set: {summary}", now);
             return ApplyGateResult.Short(new WorkloadReconcileOutcome
@@ -722,9 +701,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         if (!CanApplyFrom(instance.State))
         {
             instance.SetDesiredSpecHash(desired.SpecHash, now);
-            logger.LogInformation(
-                "Workload {InstanceId} is in state {State} which cannot apply a runtime yet — recording pending hash, no apply.",
-                instance.Id, instance.State);
+            logger.StateCannotApplyRuntime(instance.Id, instance.State);
             return ApplyGateResult.Short(new WorkloadReconcileOutcome
             {
                 InstanceId = instance.Id,
@@ -1045,9 +1022,11 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         if (readyNodes is null || readyNodes.Count == 0)
         {
             instance.ClearScanRun(now);
-            logger.LogInformation(
-                "Scan run {RunId} for workload {InstanceId}: engine-time enumeration found ZERO eligible Ready nodes — NoTargets/Skipped, creating NO Jobs, and clearing the marker VACUOUSLY this pass.{IneligibleReport}",
-                runId, instance.Id, FormatIneligibleReport(scanSpec.ScanIneligibleNodeNames));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.ScanFoundNoEligibleReadyNodes(
+                    runId, instance.Id, FormatIneligibleReport(scanSpec.ScanIneligibleNodeNames));
+            }
             return await DriveScanOutcomeAsync(
                     instance, inputs, scanSpec.SpecHash, cancellationToken,
                     ScanNoTargetsMessage + FormatIneligibleReport(scanSpec.ScanIneligibleNodeNames))
@@ -1056,9 +1035,11 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
 
         if (scanSpec.ScanIneligibleNodeNames is { Count: > 0 } skipped)
         {
-            logger.LogInformation(
-                "Scan run {RunId} for workload {InstanceId}: fanning out over {EligibleCount} eligible node(s); {SkippedCount} Ready node(s) were SKIPPED as INELIGIBLE by the node-eligibility selector and get NO Job: {SkippedNodes}.",
-                runId, instance.Id, readyNodes.Count, skipped.Count, string.Join(", ", skipped));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.ScanFanningOutWithSkippedNodes(
+                    runId, instance.Id, readyNodes.Count, skipped.Count, string.Join(", ", skipped));
+            }
         }
 
         if (instance.Provider is null)
@@ -1306,9 +1287,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             if (await activeIntentProvider.GetActiveIntentIdAsync(instance.GroupInstanceId, cancellationToken)
                     .ConfigureAwait(false) is { } intentId)
             {
-                logger.LogInformation(
-                    "Workload {InstanceId} has no runtime object while update {IntentId} is in flight — leaving it to the update.",
-                    instance.Id, intentId);
+                logger.MissingRuntimeObjectDuringUpdate(instance.Id, intentId);
                 return MissingObjectCorrection.None;
             }
         }
@@ -1368,9 +1347,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
 
         if (instance.State == WorkloadInstanceState.Suspended)
         {
-            logger.LogDebug(
-                "Provider unreachable for suspended workload {InstanceId} ({Reason}) — keeping it suspended (the hold must survive a provider blip).",
-                instance.Id, instance.StateReason.ToString());
+            logger.ProviderUnreachableForSuspendedWorkload(instance.Id, instance.StateReason);
             await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
             return new WorkloadReconcileOutcome
             {
@@ -1384,9 +1361,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
 
         if (instance.IsReconcileFrozen)
         {
-            logger.LogDebug(
-                "Provider status unavailable for ownership-frozen workload {InstanceId} ({State}) — holding the frozen state (a provider blip must never move a mid-switch/disowned instance).",
-                instance.Id, instance.State);
+            logger.ProviderStatusUnavailableForFrozenWorkload(instance.Id, instance.State);
             await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
             return new WorkloadReconcileOutcome
             {
@@ -1449,9 +1424,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             }
             else
             {
-                logger.LogInformation(
-                    "Scan run {RunId} for workload {InstanceId}: the required node-Job set is fully observed TERMINAL (provider phase {Phase}, completion-evidence gated) — consuming/clearing the marker this pass.",
-                    instance.PendingScanRunId, instance.Id, status.Phase);
+                logger.ScanRunObservedTerminal(instance.PendingScanRunId, instance.Id, status.Phase);
             }
 
             instance.CompleteScanRun(failedNodes, now);
@@ -1708,9 +1681,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogDebug(ex,
-                "VersionSkew active-intent check faulted for workload {InstanceId} — skipping skew classification.",
-                instance.Id);
+            logger.VersionSkewActiveIntentCheckFaulted(ex, instance.Id);
             return null;
         }
 
@@ -1755,9 +1726,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
     {
         if (!instance.IsLegalTransition(target, reason))
         {
-            logger.LogDebug(
-                "Skipping illegal transition {From} → {To} for workload {InstanceId} (kept current state).",
-                instance.State, target, instance.Id);
+            logger.SkippingIllegalTransition(instance.State, target, instance.Id);
             return;
         }
 
@@ -1770,4 +1739,119 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             instance.TransitionTo(target, reason, message, now);
         }
     }
+}
+
+internal static partial class WorkloadReconcileEngineLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Workload {InstanceId} ({GroupId}/{WorkloadId}) is no longer declared — reconcile no-op (the update that dropped it or the uninstall tears it down).")]
+    internal static partial void WorkloadNoLongerDeclared(
+        this ILogger logger, Guid instanceId, string groupId, string workloadId);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "No IWorkloadProvider registered for '{Provider}' — workload {InstanceId} reconcile no-op.")]
+    internal static partial void NoProviderRegistered(this ILogger logger, WorkloadProviderId provider, Guid instanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Workload {InstanceId}: desired spec used this pass's fresh manifest after an unconfirmed intent read.")]
+    internal static partial void DesiredSpecUsedFreshManifest(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Workload {InstanceId}: its configuration resolves again and the applied spec is the desired one — leaving "
+            + "PendingConfiguration to observe the runtime.")]
+    internal static partial void ConfigurationResolvesAgain(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Manual handoff apply of workload {InstanceId} does NOT mark its adopted retained volume(s) reattached — " +
+            "nothing is mounted until the operator applies the artifact; the retained row stays active/offerable.")]
+    internal static partial void ManualHandoffLeavesVolumesRetained(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Marked {Count} retained volume(s) reattached after a successful restore-adoption apply of workload {InstanceId} (existingClaim).")]
+    internal static partial void RetainedVolumesMarkedReattached(this ILogger logger, int count, Guid instanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Suspended workload {InstanceId} on the provider ({Cause}).")]
+    internal static partial void WorkloadSuspendedOnProvider(this ILogger logger, Guid instanceId, string cause);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Resumed workload {InstanceId} on the provider ({Cause}).")]
+    internal static partial void WorkloadResumedOnProvider(this ILogger logger, Guid instanceId, string cause);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Workload {InstanceId} was rejected by the provider {Elapsed} ago; not re-applying the identical "
+            + "spec until the {Cooloff} cool-off elapses.")]
+    internal static partial void RejectedSpecNotReapplied(
+        this ILogger logger, Guid instanceId, TimeSpan elapsed, TimeSpan cooloff);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Workload {InstanceId} has an UNRESOLVED restore binding — holding PendingConfiguration, no apply, until uninstall+reinstall.")]
+    internal static partial void UnresolvedRestoreBindingHold(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Workload {InstanceId} is missing required parameter(s) [{Missing}] — holding PendingConfiguration (no apply).")]
+    internal static partial void MissingRequiredParameters(this ILogger logger, Guid instanceId, string missing);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Workload {InstanceId} is in state {State} which cannot apply a runtime yet — recording pending hash, no apply.")]
+    internal static partial void StateCannotApplyRuntime(this ILogger logger, Guid instanceId, WorkloadInstanceState state);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Scan run {RunId} for workload {InstanceId}: engine-time enumeration found ZERO eligible Ready nodes — NoTargets/Skipped, creating NO Jobs, and clearing the marker VACUOUSLY this pass.{IneligibleReport}")]
+    internal static partial void ScanFoundNoEligibleReadyNodes(
+        this ILogger logger, string? runId, Guid instanceId, string ineligibleReport);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Scan run {RunId} for workload {InstanceId}: fanning out over {EligibleCount} eligible node(s); {SkippedCount} Ready node(s) were SKIPPED as INELIGIBLE by the node-eligibility selector and get NO Job: {SkippedNodes}.")]
+    internal static partial void ScanFanningOutWithSkippedNodes(
+        this ILogger logger, string? runId, Guid instanceId, int eligibleCount, int skippedCount, string skippedNodes);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Workload {InstanceId} has no runtime object while update {IntentId} is in flight — leaving it to the update.")]
+    internal static partial void MissingRuntimeObjectDuringUpdate(this ILogger logger, Guid instanceId, Guid intentId);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Provider unreachable for suspended workload {InstanceId} ({Reason}) — keeping it suspended (the hold must survive a provider blip).")]
+    internal static partial void ProviderUnreachableForSuspendedWorkload(
+        this ILogger logger, Guid instanceId, WorkloadStateReason reason);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Provider status unavailable for ownership-frozen workload {InstanceId} ({State}) — holding the frozen state (a provider blip must never move a mid-switch/disowned instance).")]
+    internal static partial void ProviderStatusUnavailableForFrozenWorkload(
+        this ILogger logger, Guid instanceId, WorkloadInstanceState state);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Scan run {RunId} for workload {InstanceId}: the required node-Job set is fully observed TERMINAL (provider phase {Phase}, completion-evidence gated) — consuming/clearing the marker this pass.")]
+    internal static partial void ScanRunObservedTerminal(
+        this ILogger logger, string? runId, Guid instanceId, WorkloadProviderPhase phase);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "VersionSkew active-intent check faulted for workload {InstanceId} — skipping skew classification.")]
+    internal static partial void VersionSkewActiveIntentCheckFaulted(
+        this ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Skipping illegal transition {From} → {To} for workload {InstanceId} (kept current state).")]
+    internal static partial void SkippingIllegalTransition(
+        this ILogger logger, WorkloadInstanceState from, WorkloadInstanceState to, Guid instanceId);
 }
