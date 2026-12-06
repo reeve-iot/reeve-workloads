@@ -93,10 +93,7 @@ public sealed class WorkloadIntentResumer : IWorkloadIntentResumer
             var nonResumableReason = ClassifyNonResumable(intent, noTurnTargetNeeded);
             if (nonResumableReason is null)
             {
-                _logger.LogInformation(
-                    "Resuming open workload update intent {IntentId} for instance {InstanceId} at phase {Phase} " +
-                    "(target/previous specs intact).",
-                    intent.Id, intent.GroupInstanceId, intent.Phase);
+                _logger.ResumingOpenIntent(intent.Id, intent.GroupInstanceId, intent.Phase);
                 return;
             }
 
@@ -207,4 +204,14 @@ public sealed class WorkloadIntentResumer : IWorkloadIntentResumer
                 return;
         }
     }
+}
+
+internal static partial class WorkloadIntentResumerLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Resuming open workload update intent {IntentId} for instance {InstanceId} at phase {Phase} " +
+            "(target/previous specs intact).")]
+    internal static partial void ResumingOpenIntent(
+        this ILogger logger, Guid intentId, Guid instanceId, WorkloadUpdatePhase phase);
 }
