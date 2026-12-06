@@ -766,7 +766,7 @@ public sealed class WorkloadUpdateIntentTransitionException : InvalidOperationEx
 
 internal static class WorkloadUpdateIntentPhaseMachine
 {
-    private static readonly IReadOnlyDictionary<WorkloadUpdatePhase, IReadOnlySet<WorkloadUpdatePhase>> Allowed =
+    private static readonly Dictionary<WorkloadUpdatePhase, IReadOnlySet<WorkloadUpdatePhase>> Allowed =
         new Dictionary<WorkloadUpdatePhase, IReadOnlySet<WorkloadUpdatePhase>>
         {
             [WorkloadUpdatePhase.StagingParams] = Set(

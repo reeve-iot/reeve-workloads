@@ -21,7 +21,7 @@ public sealed class WorkloadProviderSwitchService : IWorkloadProviderSwitchServi
     private readonly IWorkloadSwitchTakeoverRenderer takeoverRenderer;
     private readonly IWorkloadManagedOwnershipReleaser ownershipReleaser;
     private readonly IWorkloadLockProvider lockProvider;
-    private readonly IWorkloadReconcileNudge reconcileNudge;
+    private readonly WorkloadReconcileNudge reconcileNudge;
     private readonly IWorkloadAuditSink auditSink;
     private readonly IWorkloadClock clock;
     private readonly ILogger<WorkloadProviderSwitchService> logger;

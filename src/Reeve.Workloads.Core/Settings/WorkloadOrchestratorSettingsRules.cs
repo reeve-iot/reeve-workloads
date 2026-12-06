@@ -10,7 +10,7 @@ namespace Reeve.Workloads.Core;
 public sealed class WorkloadOrchestratorSettingsRules : IWorkloadOrchestratorSettingsRules
 {
     private readonly ICompiledProviderCatalog catalog;
-    private readonly IReadOnlyDictionary<WorkloadProviderId, IWorkloadProviderSettingsCodec> codecs;
+    private readonly Dictionary<WorkloadProviderId, IWorkloadProviderSettingsCodec> codecs;
 
     public WorkloadOrchestratorSettingsRules(ICompiledProviderCatalog catalog, IEnumerable<IWorkloadProviderSettingsCodec> codecs)
     {

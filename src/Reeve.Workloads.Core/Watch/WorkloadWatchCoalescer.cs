@@ -60,7 +60,7 @@ public sealed class WorkloadWatchCoalescer : IAsyncDisposable
         this.onPumpFaulted = onPumpFaulted;
 
         cts = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
-        pumpLoop = Task.Run(() => PumpAsync(cts.Token));
+        pumpLoop = Task.Run(() => PumpAsync(cts.Token), cts.Token);
     }
 
     /// <summary>Marks a single instance dirty. Cheap, non-blocking, thread-safe — safe to call from a watch

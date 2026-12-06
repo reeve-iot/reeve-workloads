@@ -7,7 +7,7 @@ namespace Reeve.Workloads.Core.Update;
 /// intent converges promptly. Hint-grade + best-effort, and always a full pass (<c>InstanceId: null</c>) since the plugin-instance id given is not a workload-instance id.</summary>
 public sealed class WorkloadUpdateReconcileNudge : IWorkloadUpdateReconcileNudge
 {
-    private readonly IWorkloadReconcileNudge _nudge;
+    private readonly WorkloadReconcileNudge _nudge;
     private readonly IWorkloadUpdateWalkTrigger _walk;
 
     /// <summary>The constructor taking the bus alone, which reaches peer replicas and no reconciler in this

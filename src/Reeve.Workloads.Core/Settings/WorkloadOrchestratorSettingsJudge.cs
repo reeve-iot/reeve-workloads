@@ -13,7 +13,7 @@ public sealed class WorkloadOrchestratorSettingsJudge : IWorkloadOrchestratorSet
     private readonly IWorkloadOrchestratorSettingsSource source;
     private readonly IWorkloadInstanceRepository instanceRepository;
     private readonly IRetainedVolumeRepository volumeRepository;
-    private readonly IReadOnlyDictionary<WorkloadProviderId, IWorkloadProviderSettingsCodec> codecs;
+    private readonly Dictionary<WorkloadProviderId, IWorkloadProviderSettingsCodec> codecs;
     private readonly EffectiveProviderResolver resolver;
 
     public WorkloadOrchestratorSettingsJudge(

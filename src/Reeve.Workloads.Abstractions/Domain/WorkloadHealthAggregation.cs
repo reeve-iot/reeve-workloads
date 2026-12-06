@@ -23,7 +23,7 @@ public static class WorkloadHealthAggregation
         WorkloadInstanceState.Healthy
     };
 
-    private static readonly IReadOnlyDictionary<WorkloadInstanceState, int> Rank =
+    private static readonly Dictionary<WorkloadInstanceState, int> Rank =
         Severity.Select((state, index) => (state, index))
                 .ToDictionary(pair => pair.state, pair => pair.index);
 

@@ -6,7 +6,7 @@ namespace Reeve.Workloads.EntityFrameworkCore.Persistence;
 
 internal static class WorkloadsColumnNaming
 {
-    private static readonly IReadOnlyDictionary<string, string> NamedBeforeTheGroup = new Dictionary<string, string>(StringComparer.Ordinal)
+    private static readonly Dictionary<string, string> NamedBeforeTheGroup = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["GroupInstanceId"] = "module_instance_id",
         ["GroupId"] = "module_id",

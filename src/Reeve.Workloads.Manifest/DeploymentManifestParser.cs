@@ -1141,7 +1141,7 @@ public static partial class DeploymentManifestParser
 
     private static void ValidateParameterDefault(
         WorkloadParameterType type, string name, string defaultValue, JsonValueKind kind, bool isIntegerNumber,
-        IReadOnlyList<string>? enumValues, string path, List<DeploymentValidationError> errs)
+        List<string>? enumValues, string path, List<DeploymentValidationError> errs)
     {
         var kindOk = type switch
         {
