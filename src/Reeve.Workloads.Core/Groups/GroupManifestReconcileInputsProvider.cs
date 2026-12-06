@@ -81,9 +81,7 @@ public sealed class GroupManifestReconcileInputsProvider : IWorkloadReconcileInp
             .FirstOrDefault(candidate => string.Equals(candidate.Id, instance.WorkloadId, StringComparison.Ordinal));
         if (workload is null)
         {
-            logger.LogDebug(
-                "No resolvable declared workload '{WorkloadId}' for module '{GroupId}' at installed version "
-                + "'{InstalledVersion}' — instance {InstanceId} treated as no-op/HOLD (no fallback to a newer manifest).",
+            logger.NoResolvableDeclaredWorkload(
                 instance.WorkloadId, instance.GroupId, read.InstalledVersion ?? "(unknown)", instance.Id);
             return WorkloadReconcileInputsResult.NotDeclared;
         }
@@ -172,4 +170,14 @@ public sealed class GroupManifestReconcileInputsProvider : IWorkloadReconcileInp
 
         return BundledGroupVersion;
     }
+}
+
+internal static partial class GroupManifestReconcileInputsProviderLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "No resolvable declared workload '{WorkloadId}' for module '{GroupId}' at installed version "
+            + "'{InstalledVersion}' — instance {InstanceId} treated as no-op/HOLD (no fallback to a newer manifest).")]
+    internal static partial void NoResolvableDeclaredWorkload(
+        this ILogger logger, string workloadId, string groupId, string installedVersion, Guid instanceId);
 }

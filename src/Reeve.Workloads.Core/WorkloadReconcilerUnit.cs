@@ -81,8 +81,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
 
         started = true;
 
-        logger.LogInformation(
-            "Workload reconciler started ({Workers} worker(s), max {Settling} settling, periodic pass every {Interval}, watchEnabled={WatchEnabled}); the boot pass runs in the background.",
+        logger.ReconcilerStarted(
             options.ReconcileWorkerCount, options.MaxConcurrentSettling, options.StatusResyncInterval, options.WatchEnabled);
     }
 
@@ -242,7 +241,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
         }
 
         var attribution = AttributionFor(reason);
-        logger.LogDebug("Reconcile nudge for instance {InstanceId} (reason {Reason}, {Trigger}).", instanceId, reason, attribution);
+        logger.ReconcileNudgeForInstance(instanceId, reason, attribution);
 
         queue.Enqueue(instanceId, attribution);
         return Task.CompletedTask;
@@ -256,7 +255,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
         }
 
         var attribution = AttributionFor(reason);
-        logger.LogDebug("Reconcile nudge for all instances (reason {Reason}, {Trigger}).", reason, attribution);
+        logger.ReconcileNudgeForAllInstances(reason, attribution);
         OffloadTriggeredPass(ct => ReconcileAllAsync(attribution, ct));
         return Task.CompletedTask;
     }
@@ -417,8 +416,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
                         .RefreshAfterTeardownAttemptAsync(bound, cancellationToken).ConfigureAwait(false);
                 }
 
-                logger.LogDebug(
-                    "Terminating workload instance {InstanceId} ({Trigger}) delegated to teardown — {Result}.",
+                logger.TerminatingInstanceDelegatedToTeardown(
                     instance.Id, trigger, torndown ? "completed (row removed)" : "retry-pending");
                 return null;
             }
@@ -491,9 +489,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
         catch (WorkloadConcurrencyConflictException conflict)
         {
             queue.Complete(item, new WorkloadReconcileCompletion { RequeueAfter = options.RetryBackoffBase });
-            logger.LogDebug(
-                "Reconcile of workload instance {InstanceId} lost a write race ({Reason}); re-reading in {RetryIn}.",
-                item.InstanceId, conflict.Message, options.RetryBackoffBase);
+            logger.ReconcileLostWriteRace(item.InstanceId, conflict.Message, options.RetryBackoffBase);
             WorkloadsMetrics.ReconcileFailed(item.Trigger, "conflict");
             Record(item, "conflict", started, span);
         }
@@ -577,8 +573,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
     }
 
     private void LogUnknownInstance(WorkloadReconcileWorkItem item)
-        => logger.LogDebug(
-            "Reconcile request for unknown workload instance {InstanceId} ({Trigger}) — ignored.", item.InstanceId, item.Trigger);
+        => logger.ReconcileRequestForUnknownInstance(item.InstanceId, item.Trigger);
 
     private void LogSettle(WorkloadReconcileWorkItem item, WorkloadSettleResult settle)
     {
@@ -591,9 +586,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
         }
         else if (settle == WorkloadSettleResult.Settling)
         {
-            logger.LogDebug(
-                "Workload instance {InstanceId} applied and is settling; re-queued in {Poll}.",
-                item.InstanceId, options.HealthBarrierPollInterval);
+            logger.InstanceSettlingRequeued(item.InstanceId, options.HealthBarrierPollInterval);
         }
     }
 
@@ -620,4 +613,48 @@ public enum WorkloadReconcileTrigger
     /// <summary>A write path in THIS process asked for the pass — an install, a suspend, a parameter edit.
     /// Distinct from <see cref="BusNudge"/>, which is the same request arriving from another replica.</summary>
     LocalNudge = 5,
+}
+
+internal static partial class WorkloadReconcilerUnitLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Workload reconciler started ({Workers} worker(s), max {Settling} settling, periodic pass every {Interval}, watchEnabled={WatchEnabled}); the boot pass runs in the background.")]
+    internal static partial void ReconcilerStarted(
+        this ILogger logger, int workers, int settling, TimeSpan interval, bool watchEnabled);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Reconcile nudge for instance {InstanceId} (reason {Reason}, {Trigger}).")]
+    internal static partial void ReconcileNudgeForInstance(
+        this ILogger logger, Guid instanceId, string reason, WorkloadReconcileTrigger trigger);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Reconcile nudge for all instances (reason {Reason}, {Trigger}).")]
+    internal static partial void ReconcileNudgeForAllInstances(
+        this ILogger logger, string reason, WorkloadReconcileTrigger trigger);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Terminating workload instance {InstanceId} ({Trigger}) delegated to teardown — {Result}.")]
+    internal static partial void TerminatingInstanceDelegatedToTeardown(
+        this ILogger logger, Guid instanceId, WorkloadReconcileTrigger trigger, string result);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Reconcile of workload instance {InstanceId} lost a write race ({Reason}); re-reading in {RetryIn}.")]
+    internal static partial void ReconcileLostWriteRace(
+        this ILogger logger, Guid instanceId, string reason, TimeSpan retryIn);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Reconcile request for unknown workload instance {InstanceId} ({Trigger}) — ignored.")]
+    internal static partial void ReconcileRequestForUnknownInstance(
+        this ILogger logger, Guid instanceId, WorkloadReconcileTrigger trigger);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Workload instance {InstanceId} applied and is settling; re-queued in {Poll}.")]
+    internal static partial void InstanceSettlingRequeued(this ILogger logger, Guid instanceId, TimeSpan poll);
 }

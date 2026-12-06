@@ -98,7 +98,7 @@ internal sealed class WorkloadFleetStatusCache
             }
             catch (Exception ex)
             {
-                logger.LogDebug(ex, "Fleet status read for provider {Provider} faulted; this pass reads instance by instance.", id);
+                logger.FleetStatusReadFaulted(ex, id);
             }
         }
 
@@ -119,9 +119,7 @@ internal sealed class WorkloadFleetStatusCache
             if (age >= options.FleetStatusFreshness)
             {
                 statuses.Clear();
-                logger.LogDebug(
-                    "Fleet status primed {Age} ago is past its {Freshness} freshness; the rest of this pass reads the provider directly.",
-                    age, options.FleetStatusFreshness);
+                logger.FleetStatusPastFreshness(age, options.FleetStatusFreshness);
                 status = default!;
                 return false;
             }
@@ -139,4 +137,17 @@ internal sealed class WorkloadFleetStatusCache
             statuses.Clear();
         }
     }
+}
+
+internal static partial class WorkloadFleetStatusCacheLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Fleet status read for provider {Provider} faulted; this pass reads instance by instance.")]
+    internal static partial void FleetStatusReadFaulted(this ILogger logger, Exception exception, WorkloadProviderId provider);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Fleet status primed {Age} ago is past its {Freshness} freshness; the rest of this pass reads the provider directly.")]
+    internal static partial void FleetStatusPastFreshness(this ILogger logger, TimeSpan age, TimeSpan freshness);
 }
