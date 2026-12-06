@@ -150,9 +150,7 @@ internal sealed class WorkloadVolumeResizeService : IWorkloadVolumeResizeService
         await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
         await NudgeReconcileAsync(instance.Id, cancellationToken).ConfigureAwait(false);
 
-        logger.LogInformation(
-            "workloads.volume_resize: instance={InstanceId} volume={VolumeId} actor={ActorUserId} requested {From} → {To}; desired override recorded, reconcile nudged.",
-            instance.Id, declared.Id, actorUserId, currentSize, normalizedNewSize);
+        logger.VolumeResizeRecorded(instance.Id, declared.Id, actorUserId, currentSize, normalizedNewSize);
 
         return WorkloadVolumeResizeResult.Success(normalizedNewSize);
     }
@@ -200,4 +198,10 @@ internal sealed class WorkloadVolumeResizeService : IWorkloadVolumeResizeService
 
     private Task NudgeReconcileAsync(Guid instanceId, CancellationToken cancellationToken)
         => reconcileNudge.NudgeInstanceAsync(instanceId, "workload-volume-resize", cancellationToken);
+}
+
+internal static partial class WorkloadVolumeResizeServiceLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.volume_resize: instance={InstanceId} volume={VolumeId} actor={ActorUserId} requested {From} → {To}; desired override recorded, reconcile nudged.")]
+    internal static partial void VolumeResizeRecorded(this ILogger logger, Guid instanceId, string volumeId, Guid? actorUserId, string from, string to);
 }
