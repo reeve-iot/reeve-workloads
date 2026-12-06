@@ -195,9 +195,10 @@ internal sealed class WorkloadResourceLimitsService : IWorkloadResourceLimitsSer
                 new { Changes = changes }),
             cancellationToken).ConfigureAwait(false);
 
-        logger.LogInformation(
-            "workloads.resources_set: instance={InstanceId} actor={ActorUserId} changed {Changes}; reconcile nudged.",
-            instance.Id, actorUserId, string.Join(", ", changes));
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.ResourceLimitsSet(instance.Id, actorUserId, string.Join(", ", changes));
+        }
 
         return WorkloadResourceLimitsResult.Success(effective);
     }
@@ -282,4 +283,10 @@ internal sealed class WorkloadResourceLimitsService : IWorkloadResourceLimitsSer
         => value is not null
             ? $"{value} (override)"
             : declared is not null ? $"{declared} (declared)" : "unset";
+}
+
+internal static partial class WorkloadResourceLimitsServiceLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.resources_set: instance={InstanceId} actor={ActorUserId} changed {Changes}; reconcile nudged.")]
+    internal static partial void ResourceLimitsSet(this ILogger logger, Guid instanceId, Guid? actorUserId, string changes);
 }

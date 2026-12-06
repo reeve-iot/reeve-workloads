@@ -81,9 +81,7 @@ public sealed class WorkloadProviderSwitchService : IWorkloadProviderSwitchServi
             .ConfigureAwait(false);
         if (leaderLock is null)
         {
-            logger.LogInformation(
-                "workloads.switch: instance={InstanceId} not performed on this replica — the per-instance switch lock is held elsewhere (leader-only).",
-                workloadInstanceId);
+            logger.SwitchNotLeader(workloadInstanceId);
             return WorkloadProviderSwitchResult.NotLeader();
         }
 
@@ -108,25 +106,19 @@ public sealed class WorkloadProviderSwitchService : IWorkloadProviderSwitchServi
             .ConfigureAwait(false);
         if (activeIntentId is { } intentId)
         {
-            logger.LogInformation(
-                "workloads.switch: instance={InstanceId} rejected (409) — update intent {IntentId} is active.",
-                instance.Id, intentId);
+            logger.SwitchRejectedActiveUpdateIntent(instance.Id, intentId);
             return WorkloadProviderSwitchResult.Conflict(intentId);
         }
 
         if (instance.State is not (WorkloadInstanceState.Healthy or WorkloadInstanceState.Degraded))
         {
-            logger.LogInformation(
-                "workloads.switch: instance={InstanceId} not switchable in state {State} (only a managed-running Healthy/Degraded instance may switch).",
-                instance.Id, instance.State);
+            logger.SwitchRejectedInstanceState(instance.Id, instance.State);
             return WorkloadProviderSwitchResult.NotSwitchable(instance.State);
         }
 
         if (instance.Provider is not { } originalProvider || !providerRegistry.Describe(originalProvider).Materializes)
         {
-            logger.LogInformation(
-                "workloads.switch: instance={InstanceId} not switchable — no bound managed provider to release (provider={Provider}).",
-                instance.Id, instance.Provider);
+            logger.SwitchRejectedNoManagedProvider(instance.Id, instance.Provider);
             return WorkloadProviderSwitchResult.NotSwitchable(instance.State);
         }
 
@@ -172,9 +164,7 @@ public sealed class WorkloadProviderSwitchService : IWorkloadProviderSwitchServi
 
         await NudgeReconcileAsync(instance.Id, cancellationToken).ConfigureAwait(false);
 
-        logger.LogInformation(
-            "workloads.switch: instance={InstanceId} actor={ActorUserId} disowned to manual operator management (state ExternallyManaged; provider {Provider} PRESERVED, ownership released, runtime retained).",
-            instance.Id, actorUserId, originalProvider);
+        logger.SwitchDisownedToManual(instance.Id, actorUserId, originalProvider);
 
         return WorkloadProviderSwitchResult.Success();
     }
@@ -364,4 +354,22 @@ public sealed class NoOpWorkloadManagedOwnershipReleaser : IWorkloadManagedOwner
 {
     public Task ReleaseAsync(WorkloadInstance instance, WorkloadProviderId provider, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
+}
+
+internal static partial class WorkloadProviderSwitchServiceLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.switch: instance={InstanceId} not performed on this replica — the per-instance switch lock is held elsewhere (leader-only).")]
+    internal static partial void SwitchNotLeader(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.switch: instance={InstanceId} rejected (409) — update intent {IntentId} is active.")]
+    internal static partial void SwitchRejectedActiveUpdateIntent(this ILogger logger, Guid instanceId, Guid intentId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.switch: instance={InstanceId} not switchable in state {State} (only a managed-running Healthy/Degraded instance may switch).")]
+    internal static partial void SwitchRejectedInstanceState(this ILogger logger, Guid instanceId, WorkloadInstanceState state);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.switch: instance={InstanceId} not switchable — no bound managed provider to release (provider={Provider}).")]
+    internal static partial void SwitchRejectedNoManagedProvider(this ILogger logger, Guid instanceId, WorkloadProviderId? provider);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.switch: instance={InstanceId} actor={ActorUserId} disowned to manual operator management (state ExternallyManaged; provider {Provider} PRESERVED, ownership released, runtime retained).")]
+    internal static partial void SwitchDisownedToManual(this ILogger logger, Guid instanceId, Guid? actorUserId, WorkloadProviderId provider);
 }

@@ -102,10 +102,7 @@ internal sealed class WorkloadArtifactService : IWorkloadArtifactService
 
             if (spec is null)
             {
-                _logger.LogDebug(
-                    "Skipping artifact render for workload {WorkloadId} (instance {SiblingId}) of the render for "
-                    + "instance {InstanceId} — no longer declared.",
-                    sibling.WorkloadId, sibling.Id, instance.Id);
+                _logger.ArtifactRenderSkippedForUndeclaredSibling(sibling.WorkloadId, sibling.Id, instance.Id);
                 continue;
             }
 
@@ -495,4 +492,14 @@ public sealed class WorkloadArtifactTakeoverRenderer : IWorkloadSwitchTakeoverRe
 public sealed class WorkloadSwitchTakeoverRenderException : InvalidOperationException
 {
     public WorkloadSwitchTakeoverRenderException(string message) : base(message) { }
+}
+
+internal static partial class WorkloadArtifactServiceLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message =
+            "Skipping artifact render for workload {WorkloadId} (instance {SiblingId}) of the render for "
+            + "instance {InstanceId} — no longer declared.")]
+    internal static partial void ArtifactRenderSkippedForUndeclaredSibling(this ILogger logger, string workloadId, Guid siblingId, Guid instanceId);
 }
