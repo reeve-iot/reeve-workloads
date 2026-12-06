@@ -240,7 +240,7 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
 
     private readonly record struct NamedVolume(string VolumeName, string MountPath, bool ExistingClaim, bool ReadOnly);
 
-    private static IReadOnlyList<NamedVolume> ResolveNamedVolumes(WorkloadDesiredSpec spec)
+    private static List<NamedVolume> ResolveNamedVolumes(WorkloadDesiredSpec spec)
         => spec.Volumes
             .Select(v => new NamedVolume(
                 v.ExistingClaim && !string.IsNullOrWhiteSpace(v.ResourceName)
@@ -319,7 +319,7 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         }
     }
 
-    private static IReadOnlyList<string> BuildNotes(
+    private static List<string> BuildNotes(
         WorkloadDesiredSpec spec, IReadOnlyList<WorkloadEnvRendering.RenderedEnvEntry> env)
     {
         var notes = new List<string>

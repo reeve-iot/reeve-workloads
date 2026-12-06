@@ -12,6 +12,8 @@ namespace Reeve.Workloads.Abstractions.Tests;
 
 public sealed class WorkloadDocumentMapperTests
 {
+    private static readonly JsonSerializerOptions GeneralOptions = new(JsonSerializerDefaults.General);
+
     private static readonly DateTimeOffset At = new(2026, 7, 29, 10, 0, 0, TimeSpan.Zero);
 
     [Fact]
@@ -64,7 +66,7 @@ public sealed class WorkloadDocumentMapperTests
     {
         const string stored = """{"SchemaVersion":1,"Unreadable":false,"Mode":"OperatorNetwork","AttachmentNames":["iot","cam"],"ConfigDigest":"sha256:written-by-18"}""";
 
-        var document = JsonSerializer.Deserialize<WorkloadAttachmentPinDocument>(stored, new JsonSerializerOptions(JsonSerializerDefaults.General))!;
+        var document = JsonSerializer.Deserialize<WorkloadAttachmentPinDocument>(stored, GeneralOptions)!;
         var pin = WorkloadDocumentMapper.FromDocument(document);
 
         pin.Mode.Should().Be(WorkloadNetworkMode.OperatorNetwork);

@@ -98,7 +98,7 @@ public sealed class RolloutWindowCredentialTests
         h.Refusals.Should().BeEmpty();
         h.Provider.TornDownReferences.Should().BeEmpty();
         h.Runtime.Should().Be(h.PreviousHash);
-        h.AppliesOf(h.PreviousHash, forced: false).Last().SecretMaterial
+        h.AppliesOf(h.PreviousHash, forced: false)[^1].SecretMaterial
             .Should().Contain(new KeyValuePair<string, string>(DbPasswordEnv, DbPassword),
                 "the compensating replay uses the row value rather than the forward submission");
     }
@@ -113,7 +113,7 @@ public sealed class RolloutWindowCredentialTests
         h.EngineRecordedThePreviousSpec();
         await h.DriftAsync();
 
-        h.AppliesOf(h.TargetHash, forced: false).Last().SecretMaterial
+        h.AppliesOf(h.TargetHash, forced: false)[^1].SecretMaterial
             .Should().Contain(new KeyValuePair<string, string>(DbPasswordEnv, UpdatedDbPassword),
                 "the journal still moves forward until the walk takes the requested abandon");
     }
@@ -143,7 +143,7 @@ public sealed class RolloutWindowCredentialTests
         h.LastDriftOutcome.ResultingState.Should().Be(stateBefore);
         h.EngineLogger.ReceivedCalls().Should().Contain(call => call.GetMethodInfo().Name == "Log"
             && Equals(call.GetArguments()[0], LogLevel.Warning));
-        h.AppliesOf(h.TargetHash, forced: false).Last().SecretMaterial.Should().BeEmpty();
+        h.AppliesOf(h.TargetHash, forced: false)[^1].SecretMaterial.Should().BeEmpty();
     }
 
     [Fact]

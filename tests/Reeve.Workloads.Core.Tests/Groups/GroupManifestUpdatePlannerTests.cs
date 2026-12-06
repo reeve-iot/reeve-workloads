@@ -1172,8 +1172,7 @@ public sealed class GroupManifestUpdatePlannerTests
     {
         ByNamespace = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
         {
-            ["reeve"] = JsonDocument
-                .Parse("""{"protocol":{"version":"1","minSupported":"1"}}""").RootElement.Clone(),
+            ["reeve"] = JsonElement.Parse("""{"protocol":{"version":"1","minSupported":"1"}}""").Clone(),
         },
     };
 

@@ -168,7 +168,7 @@ internal sealed class DockerLogReader : IDockerLogReader
                 var take = capped
                     ? (int)Math.Min(read.Count, maxBytes!.Value - merged.Length)
                     : read.Count;
-                merged.Write(buffer, 0, take);
+                await merged.WriteAsync(buffer.AsMemory(0, take), cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -184,7 +184,7 @@ internal sealed class DockerLogReader : IDockerLogReader
         return string.Format(CultureInfo.InvariantCulture, "{0} (spec-hash: {1}) ---", RestartBoundaryMarkerPrefix, shortHash);
     }
 
-    private static IDictionary<string, IDictionary<string, bool>> InstanceLabelFilter(Guid instanceId) =>
+    private static Dictionary<string, IDictionary<string, bool>> InstanceLabelFilter(Guid instanceId) =>
         new Dictionary<string, IDictionary<string, bool>>(StringComparer.Ordinal)
         {
             ["label"] = new Dictionary<string, bool>(StringComparer.Ordinal)
@@ -207,7 +207,7 @@ internal sealed class DockerLogReader : IDockerLogReader
             ? hash
             : null;
 
-    private static IReadOnlyList<string> SplitLines(string? raw)
+    private static string[] SplitLines(string? raw)
     {
         if (string.IsNullOrEmpty(raw))
         {

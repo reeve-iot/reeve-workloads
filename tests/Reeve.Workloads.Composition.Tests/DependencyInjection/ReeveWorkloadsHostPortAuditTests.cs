@@ -118,7 +118,7 @@ public sealed class ReeveWorkloadsHostPortAuditTests
             .Add<IEngineFacade, EngineResolvingInsideAnAsyncMethod>(ServiceLifetime.Singleton)
             .FindMissingHostPorts();
 
-        missing.Should().ContainSingle().Which.Port.Should().Be(typeof(IOtherHostSuppliedPort));
+        missing.Should().ContainSingle().Which.Port.Should().Be<IOtherHostSuppliedPort>();
     }
 
     [Fact]
@@ -342,12 +342,12 @@ public sealed class ReeveWorkloadsHostPortAuditTests
         before.AddScoped<IHostSuppliedPort, HostImplementation>();
         before.AddReeveWorkloads(EmptyConfiguration)
             .TryAdd<IHostSuppliedPort, LibraryImplementation>(_ => new LibraryImplementation(), ServiceLifetime.Scoped);
-        before.Last(d => d.ServiceType == typeof(IHostSuppliedPort)).ImplementationType.Should().Be(typeof(HostImplementation));
+        before.Last(d => d.ServiceType == typeof(IHostSuppliedPort)).ImplementationType.Should().Be<HostImplementation>();
 
         var after = new ServiceCollection().AddReeveWorkloads(EmptyConfiguration);
         after.TryAdd<IHostSuppliedPort, LibraryImplementation>(_ => new LibraryImplementation(), ServiceLifetime.Scoped);
         after.Services.AddScoped<IHostSuppliedPort, HostImplementation>();
-        after.Services.Last(d => d.ServiceType == typeof(IHostSuppliedPort)).ImplementationType.Should().Be(typeof(HostImplementation));
+        after.Services.Last(d => d.ServiceType == typeof(IHostSuppliedPort)).ImplementationType.Should().Be<HostImplementation>();
     }
 
     private sealed class LibraryImplementation : IHostSuppliedPort

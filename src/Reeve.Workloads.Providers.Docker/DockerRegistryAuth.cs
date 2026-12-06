@@ -139,7 +139,7 @@ internal static class DockerRegistryAuth
             .Replace("\\*", ".*", StringComparison.Ordinal)
             .Replace("\\?", ".", StringComparison.Ordinal) + @"\z";
 
-        return Regex.IsMatch(registryHost, regex, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return Regex.IsMatch(registryHost, regex, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     }
 
     public static RegistryCredential? MatchCredential(

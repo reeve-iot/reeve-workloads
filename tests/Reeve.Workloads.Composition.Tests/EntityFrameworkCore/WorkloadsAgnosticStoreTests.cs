@@ -51,7 +51,7 @@ public sealed class WorkloadsAgnosticStoreTests
         var property = context.Model.FindEntityType(typeof(WorkloadInstance))!
             .FindProperty(nameof(WorkloadInstance.StateReason))!;
 
-        property.GetProviderClrType().Should().Be(typeof(string));
+        property.GetProviderClrType().Should().Be<string>();
         property.GetMaxLength().Should().Be(64);
     }
 

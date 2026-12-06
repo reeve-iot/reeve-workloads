@@ -9,6 +9,12 @@ namespace Reeve.Workloads.Core.Tests.Manifest;
 
 public sealed class ParameterSwitchParserTests
 {
+    private static readonly JsonSerializerOptions RoundTripOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
     private static readonly IReadOnlyList<IWorkloadExtensionValidator> NoValidators = [];
 
     private const string Prefix = "deployment.workloads[0].parameters";
@@ -59,11 +65,7 @@ public sealed class ParameterSwitchParserTests
         parameters[0].EnumLabels.Should().BeEquivalentTo(new Dictionary<string, string> { ["none"] = "None" });
         parameters[0].Reveals.Should().BeEquivalentTo(new Dictionary<string, string[]> { ["proxy"] = ["Proxy"], ["esp"] = ["ESP"] });
 
-        var json = JsonSerializer.Serialize(manifest, new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        });
+        var json = JsonSerializer.Serialize(manifest, RoundTripOptions);
         using var doc = JsonDocument.Parse(json);
         var reparsed = DeploymentManifestParser.Parse(doc.RootElement.Clone(), NoValidators, out var roundTripErrors);
         roundTripErrors.Should().BeEmpty();

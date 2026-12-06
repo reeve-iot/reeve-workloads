@@ -7,19 +7,16 @@ namespace Reeve.Workloads.Manifest;
 /// a D-Bus path under <c>/run</c> or <c>/var/run</c>. The host-inspect and D-Bus roots also refuse the container-runtime sockets and
 /// state directories and the per-process <c>/proc/&lt;pid&gt;</c> trees, because a read-only bind neither stops <c>connect()</c> on a socket
 /// nor confines <c>/proc/&lt;pid&gt;/root</c> to the directory it names.</summary>
-public static class WorkloadPathPolicy
+public static partial class WorkloadPathPolicy
 {
-    private static readonly Regex QuantityPattern = new(
-        @"^\+?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:(?:[eE][+-]?[0-9]+)|m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?\z",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^\+?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:(?:[eE][+-]?[0-9]+)|m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex QuantityPattern { get; }
 
-    private static readonly Regex NumericVersionPattern = new(
-        @"^[0-9]{1,9}(?:\.[0-9]{1,9})*\z",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^[0-9]{1,9}(?:\.[0-9]{1,9})*\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex NumericVersionPattern { get; }
 
-    private static readonly Regex PlatformTokenPattern = new(
-        @"^[a-z0-9]+/[a-z0-9]+(?:/[a-z0-9]+)?\z",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^[a-z0-9]+/[a-z0-9]+(?:/[a-z0-9]+)?\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex PlatformTokenPattern { get; }
 
     /// <summary>True when <paramref name="path"/> is an allowed host char-device path: an absolute path
     /// strictly under <c>/dev/</c> (never bare <c>/dev</c>, never a traversal that could escape it).</summary>

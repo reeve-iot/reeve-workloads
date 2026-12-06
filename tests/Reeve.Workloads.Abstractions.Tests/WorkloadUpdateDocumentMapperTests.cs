@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -13,8 +14,11 @@ using Reeve.Workloads.Tests.Shared;
 
 namespace Reeve.Workloads.Abstractions.Tests;
 
-public sealed class WorkloadUpdateDocumentMapperTests
+public sealed partial class WorkloadUpdateDocumentMapperTests
 {
+    [GeneratedRegex(",\"ExcludedFromSpecHash\":(null|true|false)")]
+    private static partial Regex ExcludedFromSpecHashMember();
+
     [Fact]
     public void A_parameter_map_gives_back_every_workloads_parameters()
     {
@@ -179,7 +183,7 @@ public sealed class WorkloadUpdateDocumentMapperTests
     {
         var document = WorkloadDocumentMapper.SpecMap(Specs());
         var json = JsonSerializer.Serialize(document);
-        json = System.Text.RegularExpressions.Regex.Replace(json, ",\"ExcludedFromSpecHash\":(null|true|false)", string.Empty);
+        json = ExcludedFromSpecHashMember().Replace(json, string.Empty);
         json.Should().NotContain("ExcludedFromSpecHash");
 
         var reloaded = JsonSerializer.Deserialize<WorkloadSpecMapDocument>(json)!;

@@ -509,7 +509,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
         }
     }
 
-    private void Record(WorkloadReconcileWorkItem item, string outcome, long started, Activity? span)
+    private static void Record(WorkloadReconcileWorkItem item, string outcome, long started, Activity? span)
     {
         span?.SetTag("workload.outcome", outcome);
         WorkloadsMetrics.Reconciled(item.Trigger, outcome, Stopwatch.GetElapsedTime(started));
@@ -597,7 +597,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
         }
     }
 
-    private static IReadOnlyList<WorkloadInstanceRef> StableOrder(IReadOnlyList<WorkloadInstanceRef> references)
+    private static List<WorkloadInstanceRef> StableOrder(IReadOnlyList<WorkloadInstanceRef> references)
         => references
             .OrderBy(i => i.GroupInstanceId)
             .ThenBy(i => i.WorkloadId, StringComparer.Ordinal)

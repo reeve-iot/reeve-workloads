@@ -54,7 +54,7 @@ internal sealed class DockerResourceRenderer : IDockerResourceRenderer
         };
     }
 
-    private static IReadOnlyDictionary<string, string> BuildMetricsLabels(WorkloadDesiredSpec spec)
+    private static Dictionary<string, string> BuildMetricsLabels(WorkloadDesiredSpec spec)
     {
         var metrics = spec.Observability?.Metrics;
         if (metrics is null)

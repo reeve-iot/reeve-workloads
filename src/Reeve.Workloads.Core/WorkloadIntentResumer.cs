@@ -179,7 +179,7 @@ public sealed class WorkloadIntentResumer : IWorkloadIntentResumer
 
         var instances = await _instanceRepository.ListByPluginInstanceAsync(intent.GroupInstanceId, cancellationToken)
             .ConfigureAwait(false);
-        var groupId = instances.FirstOrDefault()?.GroupId
+        var groupId = (instances.Count > 0 ? instances[0].GroupId : null)
             ?? throw new InvalidOperationException($"Cannot find group id for cohort member {intent.GroupInstanceId}.");
         var group = await _groupRepository.GetAsync(groupId, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Cannot find group '{groupId}' for cohort member {intent.GroupInstanceId}.");

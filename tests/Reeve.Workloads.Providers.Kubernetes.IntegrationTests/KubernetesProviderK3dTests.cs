@@ -769,7 +769,7 @@ public sealed class KubernetesProviderK3dTests
     private static CancellationToken TestCt(int minutes = 3)
         => new CancellationTokenSource(TimeSpan.FromMinutes(minutes)).Token;
 
-    private async Task<WorkloadStatus> PollStatusAsync(
+    private static async Task<WorkloadStatus> PollStatusAsync(
         IWorkloadProvider provider,
         WorkloadRef reference,
         Func<WorkloadStatus, bool> accept,

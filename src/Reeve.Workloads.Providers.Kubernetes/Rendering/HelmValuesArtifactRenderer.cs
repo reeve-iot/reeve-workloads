@@ -359,7 +359,7 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         }
     }
 
-    private static IReadOnlyList<string> BuildNotes(
+    private static List<string> BuildNotes(
         WorkloadDesiredSpec spec, IReadOnlyList<WorkloadEnvRendering.RenderedEnvEntry> env)
     {
         var notes = new List<string>

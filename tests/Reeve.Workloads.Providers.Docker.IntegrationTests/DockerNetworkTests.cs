@@ -204,7 +204,7 @@ public sealed class DockerNetworkTests : IAsyncLifetime
 
         var hostConfig = _sut.RenderNetworking(spec, "reeve-workloads").HostConfig;
 
-        hostConfig.PortBindings.Keys.Should().BeEquivalentTo(new[] { "9000/tcp" },
+        hostConfig.PortBindings!.Keys.Should().BeEquivalentTo(new[] { "9000/tcp" },
             "an absent protocol defaults to tcp");
     }
 
@@ -223,7 +223,7 @@ public sealed class DockerNetworkTests : IAsyncLifetime
 
         var hostConfig = _sut.RenderNetworking(spec, "reeve-workloads").HostConfig;
 
-        hostConfig.PortBindings.Keys.Should().BeEquivalentTo(new[] { "9090/tcp" });
+        hostConfig.PortBindings!.Keys.Should().BeEquivalentTo(new[] { "9090/tcp" });
     }
 
     [Fact]

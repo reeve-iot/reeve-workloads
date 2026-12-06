@@ -41,15 +41,13 @@ internal static class DockerProviderConstants
         {
             return null;
         }
-
-        using var sha = System.Security.Cryptography.SHA256.Create();
         var buffer = new System.Text.StringBuilder();
         foreach (var e in flagged)
         {
             buffer.Append(e.Name).Append('\0').Append(e.Value ?? string.Empty).Append('\0');
         }
 
-        return Convert.ToHexString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(buffer.ToString()))).ToLowerInvariant();
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(buffer.ToString()))).ToLowerInvariant();
     }
 
     public const string CredentialDigestLabelKey = "dev.reeve-iot.credential-digest";

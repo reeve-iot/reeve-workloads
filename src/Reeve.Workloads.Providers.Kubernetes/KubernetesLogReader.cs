@@ -108,7 +108,7 @@ internal sealed class KubernetesLogReader : IKubernetesLogReader
         return new WorkloadLogs { Lines = assembled };
     }
 
-    private static IReadOnlyList<string> SplitLines(string? raw)
+    private static string[] SplitLines(string? raw)
     {
         if (string.IsNullOrEmpty(raw))
         {

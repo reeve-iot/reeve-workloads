@@ -92,7 +92,7 @@ public static class ProviderSettingsPassThrough
     private static bool IsOwned(string name, IReadOnlySet<string> ownedKeys)
         => ownedKeys.Contains(name) || ownedKeys.Any(key => string.Equals(key, name, StringComparison.OrdinalIgnoreCase));
 
-    private static JsonElement With(JsonElement owned, IReadOnlyList<JsonProperty> carried)
+    private static JsonElement With(JsonElement owned, List<JsonProperty> carried)
     {
         if (carried.Count == 0)
         {

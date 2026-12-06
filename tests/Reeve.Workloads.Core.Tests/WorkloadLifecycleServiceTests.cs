@@ -516,7 +516,7 @@ public sealed class WorkloadLifecycleServiceTests
         Parameters = new[] { new WorkloadParameter { Name = "acc", Type = WorkloadParameterType.DevicePath } },
     };
 
-    private async Task<(Harness Harness, WorkloadInstance Row, WorkloadLifecycleService Service)> SeedAcceleratorAsync()
+    private static async Task<(Harness Harness, WorkloadInstance Row, WorkloadLifecycleService Service)> SeedAcceleratorAsync()
     {
         var pluginInstanceId = Guid.NewGuid();
         var h = new Harness();

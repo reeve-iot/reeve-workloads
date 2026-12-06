@@ -5,8 +5,11 @@ namespace Reeve.Workloads.Providers.Docker.IntegrationTests;
 
 [Collection(DockerIntegrationCollection.Name)]
 [Trait("lane", "smoke")]
-public sealed class HarnessSmokeTests
+public sealed partial class HarnessSmokeTests
 {
+    [GeneratedRegex(@"^\d+\.\d+")]
+    private static partial Regex VersionPrefix();
+
     private readonly DockerDaemonFixture _docker;
 
     public HarnessSmokeTests(DockerDaemonFixture docker) => _docker = docker;
@@ -19,7 +22,7 @@ public sealed class HarnessSmokeTests
 
         _docker.Client.Should().NotBeNull("EnsureAvailable passed, so a live client must exist");
         _docker.ServerVersion.Should().NotBeNullOrWhiteSpace();
-        Regex.IsMatch(_docker.ServerVersion, @"^\d+\.\d+")
+        VersionPrefix().IsMatch(_docker.ServerVersion)
             .Should().BeTrue($"'{_docker.ServerVersion}' should look like a docker version (MAJOR.MINOR...)");
         _docker.ApiVersion.Should().MatchRegex(@"^\d+\.\d+", "the daemon should report a numeric API version");
     }

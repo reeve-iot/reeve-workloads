@@ -17,7 +17,7 @@ public sealed class SchemeDispatchingRetainedVolumeDeleterTests
     private readonly SchemeDeleter docker = new(RetainedVolumeSchemeId.Docker);
     private readonly SchemeDeleter kubernetes = new(RetainedVolumeSchemeId.Kubernetes);
 
-    private SchemeDispatchingRetainedVolumeDeleter Dispatcher(params IRetainedVolumeSchemeDeleter[] deleters)
+    private static SchemeDispatchingRetainedVolumeDeleter Dispatcher(params IRetainedVolumeSchemeDeleter[] deleters)
         => new(deleters, NullLogger<SchemeDispatchingRetainedVolumeDeleter>.Instance);
 
     private static RetainedVolume Row(RetainedVolumeSchemeId scheme, string name) => RetainedVolume.Record(

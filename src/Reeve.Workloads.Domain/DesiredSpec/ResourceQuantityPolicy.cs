@@ -16,19 +16,17 @@ public enum ResourceQuantityKind
 
 /// <summary>Resource-quantity gates at two strictness levels: strict for operator input (a subset of the
 /// Kubernetes grammar), lenient for the render path (everything the manifest parser already accepts).</summary>
-public static class ResourceQuantityPolicy
+public static partial class ResourceQuantityPolicy
 {
     public const long MaxCpuMillicores = 64_000;
     public const long MinMemoryBytes = 6L * 1024 * 1024;
     public const long MaxMemoryBytes = 1024L * 1024 * 1024 * 1024;
 
-    private static readonly Regex StrictPattern = new(
-        @"^\+?(?<num>[0-9]+(?:\.[0-9]+)?)(?<suffix>m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?\z",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    [GeneratedRegex(@"^\+?(?<num>[0-9]+(?:\.[0-9]+)?)(?<suffix>m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex StrictPattern { get; }
 
-    private static readonly Regex LenientPattern = new(
-        @"^\+?(?<num>[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?<exp>[eE][+-]?[0-9]+)?(?<suffix>m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?\z",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    [GeneratedRegex(@"^\+?(?<num>[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?<exp>[eE][+-]?[0-9]+)?(?<suffix>m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex LenientPattern { get; }
 
     /// <summary>Null when the operator value is acceptable (a blank value is the ABSENCE of an override, not an
     /// error); otherwise the operator-facing reason.</summary>

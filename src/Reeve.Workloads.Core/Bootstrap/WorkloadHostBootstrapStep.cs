@@ -158,7 +158,8 @@ internal static class WorkloadHostBootstrapStep
             .Concat(declared)
             .Concat(forced.Values.Where(WorkloadSpecCredentials.Claims).Select(e => (e.CredentialId!, e.Name)));
 
-        return WorkloadSpecCredentials.ConflictingNames(claims).FirstOrDefault();
+        var conflicting = WorkloadSpecCredentials.ConflictingNames(claims);
+        return conflicting.Count > 0 ? conflicting[0] : null;
     }
 
     private static bool IsLibraryEnv(string? name)

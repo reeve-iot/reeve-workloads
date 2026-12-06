@@ -39,7 +39,7 @@ internal sealed class UnsupportedPodPatchApplier
         => JsonSerializer.Deserialize<JsonPatchDocument>(new JsonArray(operation).ToJsonString())
             ?? throw new InvalidOperationException("unsupportedPodPatch deserialized to null — expected an RFC 6902 array.");
 
-    private static IReadOnlyList<PatchOperation> Parse(string patchJson)
+    private static List<PatchOperation> Parse(string patchJson)
     {
         JsonNode? root;
         try

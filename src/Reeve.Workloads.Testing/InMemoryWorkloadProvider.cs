@@ -429,7 +429,7 @@ public sealed class InMemoryWorkloadProvider : IWorkloadProvider
         }
     }
 
-    private static IReadOnlyList<RetainedVolume> ExtractRetainedVolumes(WorkloadDesiredSpec spec)
+    private static List<RetainedVolume> ExtractRetainedVolumes(WorkloadDesiredSpec spec)
         => spec.Volumes
             .Select(v => new RetainedVolume
             {

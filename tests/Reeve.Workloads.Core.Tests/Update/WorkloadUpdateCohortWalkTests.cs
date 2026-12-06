@@ -123,7 +123,7 @@ public sealed class WorkloadUpdateCohortWalkTests
         public async Task<string> Walk(int ordinal)
         {
             await _orchestrator.WalkAsync(Members[ordinal]);
-            return Members[ordinal].ReadStageJournal().Value.Entries.LastOrDefault()?.StageId ?? string.Empty;
+            return Members[ordinal].ReadStageJournal().Value!.Entries.LastOrDefault()?.StageId ?? string.Empty;
         }
 
         public async Task Drain()

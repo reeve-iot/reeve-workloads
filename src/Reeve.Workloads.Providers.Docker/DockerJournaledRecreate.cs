@@ -345,7 +345,7 @@ internal sealed class DockerJournaledRecreate : IDockerJournaledRecreate
             .ToList();
     }
 
-    private async Task<DockerOperationResult> TryRenameAsync(
+    private static async Task<DockerOperationResult> TryRenameAsync(
         IDockerClient client,
         string containerId,
         string newName,

@@ -6,11 +6,10 @@ using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 
 namespace Reeve.Workloads.Domain.DesiredSpec;
 
-internal static class StorageQuantity
+internal static partial class StorageQuantity
 {
-    private static readonly Regex QuantityPattern = new(
-        @"^(?<num>[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?<exp>[eE][+-]?[0-9]+)?(?<suffix>m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?\z",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    [GeneratedRegex(@"^(?<num>[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?<exp>[eE][+-]?[0-9]+)?(?<suffix>m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei)?\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex QuantityPattern { get; }
 
     public static bool TryParseBytes(string? value, out long bytes)
     {

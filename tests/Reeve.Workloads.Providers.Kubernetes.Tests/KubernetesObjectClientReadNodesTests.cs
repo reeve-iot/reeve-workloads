@@ -173,8 +173,7 @@ public sealed class KubernetesObjectClientReadNodesTests
         members[0].GetParameters().Select(p => p.ParameterType).Should().Equal(
             new[] { typeof(IKubernetes), typeof(IReadOnlyDictionary<string, string>), typeof(CancellationToken) },
             "the widened read takes the RESOLVED node-eligibility selector");
-        members[0].ReturnType.Should().Be(typeof(Task<KubernetesReadyNodePartition>),
-            "it returns the matching AND the excluded names — labels cross none of the downstream seams");
+        members[0].ReturnType.Should().Be<Task<KubernetesReadyNodePartition>>("it returns the matching AND the excluded names — labels cross none of the downstream seams");
     }
 
     private static V1Node ReadyNode(string name) => Node(name, ready: "True");

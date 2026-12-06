@@ -73,7 +73,7 @@ internal sealed class ScriptedCodec(
     WorkloadProviderId provider,
     Func<System.Text.Json.JsonElement, IReadOnlyDictionary<string, string>>? placement = null) : IWorkloadProviderSettingsCodec
 {
-    public System.Text.Json.JsonElement? SeenStored { get; private set; } = System.Text.Json.JsonDocument.Parse("0").RootElement;
+    public System.Text.Json.JsonElement? SeenStored { get; private set; } = System.Text.Json.JsonElement.Parse("0");
 
     public bool Resolved { get; private set; }
 

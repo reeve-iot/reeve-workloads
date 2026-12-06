@@ -435,7 +435,7 @@ public sealed class DockerDaemonFixture : IAsyncLifetime
             async () => (await client.Volumes.ListAsync(new VolumesListParameters { Filters = RunLabelFilter() }, cancellationToken).ConfigureAwait(false)).Volumes,
             (IList<VolumeResponse>)Array.Empty<VolumeResponse>()).ConfigureAwait(false);
 
-        foreach (var name in volumes.Select(v => v.Name).Concat(_createdVolumeNames).Distinct())
+        foreach (var name in volumes!.Select(v => v.Name).Concat(_createdVolumeNames).Distinct())
         {
             await SafeAsync(() => client.Volumes.RemoveAsync(name, force: true, cancellationToken)).ConfigureAwait(false);
         }

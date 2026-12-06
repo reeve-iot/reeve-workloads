@@ -47,7 +47,7 @@ internal static class WorkloadDocumentStringColumns
                 : JsonSerializer.Deserialize<TDocument>(JsonSerializer.Serialize(document, Options), Options));
 
         modelBuilder.Entity(entityType)
-            .Property(typeof(TDocument), propertyName)
+            .Property<TDocument?>(propertyName)
             .HasConversion(converter)
             .Metadata.SetValueComparer(comparer);
     }

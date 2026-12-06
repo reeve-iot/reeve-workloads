@@ -317,7 +317,7 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
                 return DockerContainerMutationResult.Fail(user.FailureKind, user.Message);
             }
 
-            parameters.User = user.User;
+            parameters.User = user.User!;
         }
 
         CreateContainerResponse created;
@@ -552,7 +552,7 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
         }
     }
 
-    private static IList<string> BuildEnvironment(DockerContainerRenderContext context)
+    private static List<string> BuildEnvironment(DockerContainerRenderContext context)
     {
         var spec = context.Spec;
         var credentials = WorkloadSpecCredentials.Of(spec);
@@ -606,7 +606,7 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
             : throw new WorkloadSecretMaterialMissingException(
                 $"env '{name}' carries credential '{credentialId}', which was not resolved for this apply");
 
-    private static IDictionary<string, EmptyStruct>? BuildExposedPorts(ResolvedNetwork? network)
+    private static Dictionary<string, EmptyStruct>? BuildExposedPorts(ResolvedNetwork? network)
     {
         var ports = network?.Ports;
         if (ports is null || ports.Count == 0)
@@ -627,7 +627,7 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
     private static string NormalizeProtocol(string? protocol)
         => string.Equals(protocol, "udp", StringComparison.OrdinalIgnoreCase) ? "udp" : "tcp";
 
-    private static IList<Mount>? BuildMounts(WorkloadDesiredSpec spec)
+    private static List<Mount>? BuildMounts(WorkloadDesiredSpec spec)
     {
         var volumes = spec.Volumes;
         if (volumes is null || volumes.Count == 0)

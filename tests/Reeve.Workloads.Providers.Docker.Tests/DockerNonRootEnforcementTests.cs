@@ -53,7 +53,7 @@ public sealed class DockerNonRootEnforcementTests
 
     public static TheoryData<ResolvedPrivileges?> AnyPrivileges() => new()
     {
-        null,
+        null!,
         new ResolvedPrivileges(),
         new ResolvedPrivileges { RunAsRoot = true },
         new ResolvedPrivileges { RunAsRoot = true, Privileged = true, Capabilities = ["NET_ADMIN"] },
@@ -65,7 +65,7 @@ public sealed class DockerNonRootEnforcementTests
     {
         new DockerPrivilegeRenderer().RenderPrivileges(Spec(privileges)).HostConfig.SecurityOpt
             .Should().Equal("no-new-privileges");
-        Build(privileges).HostConfig.SecurityOpt.Should().Equal("no-new-privileges");
+        Build(privileges).HostConfig!.SecurityOpt!.Should().Equal("no-new-privileges");
     }
 
     [Theory]

@@ -11,8 +11,7 @@ namespace Reeve.Workloads.Providers.Docker.Tests;
 
 public sealed class DockerResourceNamerParityTests
 {
-    private static readonly JsonElement Golden = JsonDocument.Parse(
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "resource-names.json"))).RootElement;
+    private static readonly JsonElement Golden = JsonElement.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "resource-names.json")));
 
     public static TheoryData<int> Rows()
     {

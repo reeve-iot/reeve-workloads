@@ -72,7 +72,7 @@ public sealed class KubernetesMultusAttachmentTests
     private static string AttachmentInterfaceName =>
         Environment.GetEnvironmentVariable("REEVE_E2E_MULTUS_ATTACH_IF") ?? "net1";
 
-    private void SkipUnlessLive()
+    private static void SkipUnlessLive()
     {
         Assert.SkipWhen(
             string.IsNullOrWhiteSpace(KubeconfigPath),
@@ -119,7 +119,7 @@ public sealed class KubernetesMultusAttachmentTests
             .WhoseValue.Should().Be(attachment, "the reserved slot is what carries the operator's choice");
 
         var spec = ComputeSpec(manifest, resolved, instanceId, inst8);
-        spec.Network.Mode.Should().Be(WorkloadNetworkMode.OperatorNetwork);
+        spec.Network!.Mode.Should().Be(WorkloadNetworkMode.OperatorNetwork);
         spec.Network.HostNetwork.Should().BeFalse("operatorNetwork and hostNetwork are mutually exclusive");
         spec.Network.Attachments.Should().Equal(attachment);
 
@@ -429,7 +429,7 @@ public sealed class KubernetesMultusAttachmentTests
     private static string LabelSelectorFor(Guid instanceId)
         => $"{WorkloadResourceLabels.InstanceLabelKey}={instanceId:D}";
 
-    private async Task<V1Pod> WaitForRunningPodAsync(
+    private static async Task<V1Pod> WaitForRunningPodAsync(
         k8s.Kubernetes raw, Guid instanceId, TimeSpan timeout, CancellationToken ct)
     {
         var selector = LabelSelectorFor(instanceId);
@@ -634,7 +634,7 @@ public sealed class KubernetesMultusAttachmentTests
         return (networkValue & mask) == (candidateValue & mask);
     }
 
-    private async Task<string> RunHelperJobAsync(
+    private static async Task<string> RunHelperJobAsync(
         k8s.Kubernetes raw,
         string jobName,
         IReadOnlyList<string>? attachments,

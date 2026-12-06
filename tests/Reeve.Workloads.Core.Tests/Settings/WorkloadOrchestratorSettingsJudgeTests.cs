@@ -618,10 +618,10 @@ public sealed class WorkloadOrchestratorSettingsJudgeTests
     public async Task An_entry_whose_provider_has_no_codec_is_never_judged_relocated()
     {
         var nomad = WorkloadProviderId.Parse("nomad");
-        source.Document = Explicit(nomad).WithProvider(nomad, System.Text.Json.JsonDocument.Parse("""{"a":1}""").RootElement);
+        source.Document = Explicit(nomad).WithProvider(nomad, System.Text.Json.JsonElement.Parse("""{"a":1}"""));
         RunOn(nomad);
 
-        var verdict = await Judge(Explicit(nomad).WithProvider(nomad, System.Text.Json.JsonDocument.Parse("""{"a":2}""").RootElement));
+        var verdict = await Judge(Explicit(nomad).WithProvider(nomad, System.Text.Json.JsonElement.Parse("""{"a":2}""")));
 
         verdict.IsApplicable.Should().BeTrue();
     }
@@ -635,11 +635,11 @@ public sealed class WorkloadOrchestratorSettingsJudgeTests
             : new Dictionary<string, string> { ["address"] = "a" });
         judge = Build([codec]);
         source.Document = new WorkloadOrchestratorSettings { Provider = nomad }
-            .WithProvider(nomad, System.Text.Json.JsonDocument.Parse("""{}""").RootElement);
+            .WithProvider(nomad, System.Text.Json.JsonElement.Parse("""{}"""));
         RunOn(nomad);
 
         var verdict = await Judge(new WorkloadOrchestratorSettings { Provider = nomad }
-            .WithProvider(nomad, System.Text.Json.JsonDocument.Parse("""{"extra":1}""").RootElement));
+            .WithProvider(nomad, System.Text.Json.JsonElement.Parse("""{"extra":1}""")));
 
         verdict.IsApplicable.Should().BeTrue();
     }
@@ -748,11 +748,11 @@ public sealed class WorkloadOrchestratorSettingsJudgeTests
             : new Dictionary<string, string> { ["address"] = "a" });
         judge = Build([codec]);
         source.Document = new WorkloadOrchestratorSettings { Provider = nomad }
-            .WithProvider(nomad, System.Text.Json.JsonDocument.Parse("""{"extra":1}""").RootElement);
+            .WithProvider(nomad, System.Text.Json.JsonElement.Parse("""{"extra":1}"""));
         RunOn(nomad);
 
         var verdict = await Judge(new WorkloadOrchestratorSettings { Provider = nomad }
-            .WithProvider(nomad, System.Text.Json.JsonDocument.Parse("""{}""").RootElement));
+            .WithProvider(nomad, System.Text.Json.JsonElement.Parse("""{}""")));
 
         verdict.Blocks.Should().ContainSingle().Which.Code.Should().Be("provider_in_use");
     }

@@ -32,7 +32,7 @@ internal sealed class WorkloadsEngineLifecycle : IHostedService, IDisposable
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        registration.Dispose();
+        await registration.DisposeAsync().ConfigureAwait(false);
         registration = default;
 
         await runner.StopAsync(cancellationToken).ConfigureAwait(false);

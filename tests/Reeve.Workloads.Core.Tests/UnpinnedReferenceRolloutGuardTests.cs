@@ -97,7 +97,7 @@ public sealed class UnpinnedReferenceRolloutGuardTests
         var changedValues = new Dictionary<string, string?> { ["zeta"] = "z-two", ["alpha"] = "a-two" };
 
         guard.Check(instance, references, changedValues, names).ChangedParameter.Should().Be("zeta");
-        guard.GetPending(instance, references, changedValues, names).First().ParameterName.Should().Be("zeta");
+        guard.GetPending(instance, references, changedValues, names)[0].ParameterName.Should().Be("zeta");
     }
 
     [Fact]

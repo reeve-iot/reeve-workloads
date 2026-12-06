@@ -242,7 +242,7 @@ public static class WorkloadPatchDangerousPointers
         return null;
     }
 
-    private static IReadOnlyList<string> ScanValueForDangers(JsonElement value)
+    private static List<string> ScanValueForDangers(JsonElement value)
     {
         var found = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -367,7 +367,7 @@ public static class WorkloadPatchDangerousPointers
     private static bool IsIndex(string segment)
         => segment == "-" || (segment.Length > 0 && segment.All(char.IsAsciiDigit));
 
-    private static bool IsPodLevel(IReadOnlyList<string> segments, string field)
+    private static bool IsPodLevel(List<string> segments, string field)
     {
         if (segments.Count == 2
             && string.Equals(segments[0], "spec", StringComparison.Ordinal)
@@ -383,7 +383,7 @@ public static class WorkloadPatchDangerousPointers
             && string.Equals(segments[3], field, StringComparison.Ordinal);
     }
 
-    private static bool EndsWith(IReadOnlyList<string> segments, params string[] tail)
+    private static bool EndsWith(List<string> segments, params string[] tail)
     {
         if (segments.Count < tail.Length)
         {
@@ -402,7 +402,7 @@ public static class WorkloadPatchDangerousPointers
         return true;
     }
 
-    private static bool EndsWithBefore(IReadOnlyList<string> segments, int skipTrailing, params string[] tail)
+    private static bool EndsWithBefore(List<string> segments, int skipTrailing, params string[] tail)
     {
         if (segments.Count < skipTrailing)
         {

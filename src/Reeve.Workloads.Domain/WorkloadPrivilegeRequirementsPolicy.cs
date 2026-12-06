@@ -525,7 +525,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
         }
     }
 
-    private static IReadOnlyList<string> DiffVolumes(IReadOnlyList<VolumeRequirement> old, IReadOnlyList<VolumeRequirement> @new)
+    private static List<string> DiffVolumes(IReadOnlyList<VolumeRequirement> old, IReadOnlyList<VolumeRequirement> @new)
     {
         var notes = new List<string>();
         var oldById = LastWinsById(old);

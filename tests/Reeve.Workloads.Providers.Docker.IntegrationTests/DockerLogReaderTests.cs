@@ -171,7 +171,7 @@ public sealed class DockerLogReaderTests
         text.Should().Be(payload);
     }
 
-    private WorkloadRef NewReference(out Guid instanceId)
+    private static WorkloadRef NewReference(out Guid instanceId)
     {
         instanceId = Guid.NewGuid();
         return new WorkloadRef
@@ -238,7 +238,7 @@ public sealed class DockerLogReaderTests
         return logs;
     }
 
-    private async Task<bool> EnsureImageAsync(IDockerClient client, CancellationToken ct)
+    private static async Task<bool> EnsureImageAsync(IDockerClient client, CancellationToken ct)
     {
         try
         {

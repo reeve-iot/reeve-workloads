@@ -48,7 +48,7 @@ public sealed class WorkloadUpdateIntentTests
         intent.StageTargetSpecs(new Dictionary<string, WorkloadDesiredSpec>(), Now.AddMinutes(1));
 
         intent.Version.Should().Be(afterFirstStage);
-        intent.ReadTargetSpecs().Value["alpha"].Should().BeEquivalentTo(targets["alpha"]);
+        intent.ReadTargetSpecs().Value!["alpha"].Should().BeEquivalentTo(targets["alpha"]);
     }
 
     private static WorkloadEvidenceCapture Capture(string workloadId)

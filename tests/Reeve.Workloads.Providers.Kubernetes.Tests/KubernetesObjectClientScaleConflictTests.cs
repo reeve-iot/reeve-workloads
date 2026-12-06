@@ -110,7 +110,7 @@ public sealed class KubernetesObjectClientScaleConflictTests
         body.Should().Contain("\"replicas\":0", "the object merge-patch sets spec.replicas to the target count");
         body.Should().Contain("\"spec\"");
         recorder.ObjectPatch!.Type.Should().Be(V1Patch.PatchType.MergePatch,
-            "a merge-patch of {\"spec\":{\"replicas\":N}} uses the granted `deployments patch` verb");
+            "a merge-patch of {{\"spec\":{{\"replicas\":N}}}} uses the granted `deployments patch` verb");
     }
 
     [Fact]

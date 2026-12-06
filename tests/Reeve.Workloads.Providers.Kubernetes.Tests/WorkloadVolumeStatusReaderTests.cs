@@ -450,7 +450,7 @@ public sealed class WorkloadVolumeStatusReaderTests
 
         public Task<IKubernetes> CreateClientAsync(CancellationToken cancellationToken = default)
             => CountedFault() is not null
-                ? Task.FromException<IKubernetes>(Fault)
+                ? Task.FromException<IKubernetes>(Fault!)
                 : Task.FromResult(Client ?? Substitute.For<IKubernetes>());
     }
 
