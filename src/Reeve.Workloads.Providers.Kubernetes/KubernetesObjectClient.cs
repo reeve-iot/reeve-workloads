@@ -16,11 +16,10 @@ using Reeve.Workloads.Abstractions;
 
 namespace Reeve.Workloads.Providers.Kubernetes;
 
-internal sealed class KubernetesObjectClient : IKubernetesObjectClient
+internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
 {
-    private static readonly Regex ConflictManagerPattern = new(
-        "conflicts? with \"(?<mgr>[^\"]+)\"",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    [GeneratedRegex("conflicts? with \"(?<mgr>[^\"]+)\"", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ConflictManagerPattern { get; }
 
     private readonly ILogger<KubernetesObjectClient> _logger;
 
@@ -960,7 +959,7 @@ internal sealed class KubernetesObjectClient : IKubernetesObjectClient
             : KubernetesNetworkAttachmentListResult.Populated(items);
     }
 
-    private List<KubernetesNetworkAttachment>? ParseNetworkAttachments(object? raw)
+    private static List<KubernetesNetworkAttachment>? ParseNetworkAttachments(object? raw)
     {
         if (!TryAsJsonElement(raw, out var root) ||
             root.ValueKind != JsonValueKind.Object ||
@@ -1174,7 +1173,7 @@ internal sealed class KubernetesObjectClient : IKubernetesObjectClient
         }
         finally
         {
-            linked.Cancel();
+            await linked.CancelAsync().ConfigureAwait(false);
             try
             {
                 await pump.ConfigureAwait(false);
@@ -1342,7 +1341,7 @@ internal sealed class KubernetesObjectClient : IKubernetesObjectClient
     private static string? FirstContainerImage(IList<V1Container>? containers)
         => containers is { Count: > 0 } ? containers[0].Image : null;
 
-    private static IReadOnlyDictionary<string, string> ToOrdinalDictionary(IDictionary<string, string>? source)
+    private static Dictionary<string, string> ToOrdinalDictionary(IDictionary<string, string>? source)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         if (source is not null)
@@ -1405,7 +1404,7 @@ internal sealed class KubernetesObjectClient : IKubernetesObjectClient
         };
     }
 
-    private static IReadOnlyList<string> MountedClaimNames(V1Deployment? deployment, V1DaemonSet? daemonSet)
+    private static List<string> MountedClaimNames(V1Deployment? deployment, V1DaemonSet? daemonSet)
     {
         var volumes = deployment?.Spec?.Template?.Spec?.Volumes ?? daemonSet?.Spec?.Template?.Spec?.Volumes;
         return volumes is null
@@ -1534,7 +1533,7 @@ internal sealed class KubernetesObjectClient : IKubernetesObjectClient
         return (maxRestarts, image, allRunning, anyFailed);
     }
 
-    private static IReadOnlyList<(DateTimeOffset, string, string, bool)> MapEvents(
+    private static List<(DateTimeOffset At, string Reason, string Message, bool Warning)> MapEvents(
         Corev1EventList? events, V1Deployment? deployment, V1DaemonSet? daemonSet, IList<V1Pod> pods)
     {
         if (events?.Items is not { Count: > 0 } items)

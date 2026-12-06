@@ -305,7 +305,7 @@ public sealed class ReeveWorkloadsCompositionTests
         var builder = FullEngine().AddPostgreSqlLeaderElection();
 
         var resolved = builder.Services.Last(d => d.ServiceType == typeof(IWorkloadLeaderElection));
-        resolved.ImplementationType.Should().Be(typeof(PostgreSqlAdvisoryLockLeaderElection));
+        resolved.ImplementationType.Should().Be<PostgreSqlAdvisoryLockLeaderElection>();
         resolved.Lifetime.Should().Be(ServiceLifetime.Singleton, "the port and the Core default are both singletons");
         builder.FindHostPortsOnLibraryDefaults().Should().NotContain(typeof(IWorkloadLeaderElection),
             "a host with this package is no longer running on the single-replica answer, and the boot audit "
@@ -324,7 +324,7 @@ public sealed class ReeveWorkloadsCompositionTests
             .Select(d => d.ImplementationType)
             .Should().ContainSingle(
                 "the Core default must not even be registered behind it, or a later Add would resurrect it")
-            .Which.Should().Be(typeof(PostgreSqlAdvisoryLockLeaderElection));
+            .Which.Should().Be<PostgreSqlAdvisoryLockLeaderElection>();
     }
 
     [Fact]

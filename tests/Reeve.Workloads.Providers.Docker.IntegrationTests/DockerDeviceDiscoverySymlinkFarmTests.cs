@@ -165,7 +165,7 @@ public sealed class DockerDeviceDiscoverySymlinkFarmTests
         File.CreateSymbolicLink(linkPath, target);
     }
 
-    private async Task<bool> EnsureImageAsync(IDockerClient client, CancellationToken ct)
+    private static async Task<bool> EnsureImageAsync(IDockerClient client, CancellationToken ct)
     {
         try
         {

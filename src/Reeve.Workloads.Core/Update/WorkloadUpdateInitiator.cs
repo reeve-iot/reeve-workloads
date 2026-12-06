@@ -98,7 +98,7 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
 
         var instanceRows = await _instanceRepository.ListByPluginInstanceAsync(pluginInstanceId, cancellationToken)
             .ConfigureAwait(false);
-        var groupId = instanceRows.FirstOrDefault()?.GroupId;
+        var groupId = instanceRows.Count > 0 ? instanceRows[0].GroupId : null;
         if (groupId is not null)
         {
             var groupInstanceIds = (await _instanceRepository.ListAllAsync(cancellationToken).ConfigureAwait(false))

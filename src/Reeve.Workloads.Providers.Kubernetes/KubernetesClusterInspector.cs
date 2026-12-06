@@ -210,7 +210,7 @@ internal class KubernetesClusterInspector : IKubernetesClusterInspector
         return null;
     }
 
-    private static IReadOnlyList<ClusterNodeInfo> MapNodes(V1NodeList nodeList)
+    private static List<ClusterNodeInfo> MapNodes(V1NodeList nodeList)
     {
         var items = nodeList?.Items;
         if (items is null || items.Count == 0)
@@ -265,7 +265,7 @@ internal class KubernetesClusterInspector : IKubernetesClusterInspector
         return true;
     }
 
-    private static IReadOnlyDictionary<string, string> MapPsaLabels(V1Namespace ns)
+    private static Dictionary<string, string> MapPsaLabels(V1Namespace ns)
     {
         var labels = ns?.Metadata?.Labels;
         if (labels is null || labels.Count == 0)
@@ -285,7 +285,7 @@ internal class KubernetesClusterInspector : IKubernetesClusterInspector
         return psa;
     }
 
-    private static IReadOnlyList<ClusterStorageClassInfo> MapStorageClasses(V1StorageClassList storageClassList)
+    private static List<ClusterStorageClassInfo> MapStorageClasses(V1StorageClassList storageClassList)
     {
         var items = storageClassList?.Items;
         if (items is null || items.Count == 0)

@@ -269,7 +269,7 @@ internal sealed class WorkloadDockerEventSource : IWorkloadWatchSource
         }
     }
 
-    private void HandleEvent(IWorkloadWatchSink sink, Message message)
+    private static void HandleEvent(IWorkloadWatchSink sink, Message message)
     {
         if (message is null)
         {

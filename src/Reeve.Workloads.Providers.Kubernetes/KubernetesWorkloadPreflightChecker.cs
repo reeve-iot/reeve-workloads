@@ -200,7 +200,7 @@ internal sealed class KubernetesWorkloadPreflightChecker
         return PsaLevel.Unknown;
     }
 
-    private static IReadOnlyList<string> PsaViolations(WorkloadDesiredSpec spec, PsaLevel level, Version? serverVersion)
+    private static List<string> PsaViolations(WorkloadDesiredSpec spec, PsaLevel level, Version? serverVersion)
     {
         var violations = new List<string>();
 
@@ -322,7 +322,7 @@ internal sealed class KubernetesWorkloadPreflightChecker
             fixSnippet: "Turn security.userNamespace off for this workload, or set nodeSelector to nodes that support user namespaces.");
     }
 
-    private static IReadOnlyList<string> DisallowedCapabilities(IReadOnlyList<string> caps, PsaLevel level)
+    private static List<string> DisallowedCapabilities(IReadOnlyList<string> caps, PsaLevel level)
     {
         if (caps is null || caps.Count == 0)
         {

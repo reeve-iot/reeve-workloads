@@ -9,29 +9,29 @@ namespace Reeve.Workloads.Manifest;
 
 /// <summary>Strict parser and validator for the manifest <c>deployment</c> object: maps a <see cref="JsonElement"/> to a
 /// typed <see cref="DeploymentManifest"/>, collecting every violation instead of throwing at the first — a non-empty <c>errors</c> list means reject, even when a model is still returned.</summary>
-public static class DeploymentManifestParser
+public static partial class DeploymentManifestParser
 {
     private const int SupportedSchemaVersion = 1;
 
     private const int DefaultHeartbeatSeconds = 30;
 
-    private static readonly Regex SlugPattern =
-        new("^[a-z0-9-]{1,40}\\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    [GeneratedRegex("^[a-z0-9-]{1,40}\\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex SlugPattern { get; }
 
-    private static readonly Regex DigestPattern =
-        new("^sha256:[0-9a-f]{64}\\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    [GeneratedRegex("^sha256:[0-9a-f]{64}\\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex DigestPattern { get; }
 
-    private static readonly Regex PortNamePattern =
-        new("^(?!.*--)(?=.*[a-z])[a-z0-9](?:[a-z0-9-]{0,13}[a-z0-9])?\\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    [GeneratedRegex("^(?!.*--)(?=.*[a-z])[a-z0-9](?:[a-z0-9-]{0,13}[a-z0-9])?\\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex PortNamePattern { get; }
 
-    private static readonly Regex EnvNamePattern =
-        new(@"^[A-Za-z_][A-Za-z0-9_]*\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex EnvNamePattern { get; }
 
-    private static readonly Regex ImageRefPattern =
-        new("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,254}\\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,254}\\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ImageRefPattern { get; }
 
-    private static readonly Regex JsonPointerPattern =
-        new("^(?:/(?:[^/~]|~0|~1)*)*\\z", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    [GeneratedRegex("^(?:/(?:[^/~]|~0|~1)*)*\\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex JsonPointerPattern { get; }
 
     private static readonly HashSet<string> LibraryBootstrapKeys = new(StringComparer.Ordinal) { "instanceId", "specHash" };
 
@@ -687,7 +687,7 @@ public static class DeploymentManifestParser
         return gid;
     }
 
-    private static IReadOnlyList<WorkloadVolume> ParseVolumes(JsonElement wl, string parent, List<DeploymentValidationError> errs)
+    private static List<WorkloadVolume> ParseVolumes(JsonElement wl, string parent, List<DeploymentValidationError> errs)
     {
         var path = $"{parent}.volumes";
         var volumes = new List<WorkloadVolume>();
@@ -743,7 +743,7 @@ public static class DeploymentManifestParser
         return volumes;
     }
 
-    private static IReadOnlyList<ConfigMapMount> ParseConfigMapMounts(JsonElement wl, string parent, List<DeploymentValidationError> errs)
+    private static List<ConfigMapMount> ParseConfigMapMounts(JsonElement wl, string parent, List<DeploymentValidationError> errs)
     {
         var path = $"{parent}.configMapMount";
         var mounts = new List<ConfigMapMount>();
@@ -945,7 +945,7 @@ public static class DeploymentManifestParser
             : new WorkloadExtensions { ByNamespace = byNamespace };
     }
 
-    private static IReadOnlyList<HostRequirement> ParseHostRequirements(JsonElement wl, string parent, List<DeploymentValidationError> errs)
+    private static List<HostRequirement> ParseHostRequirements(JsonElement wl, string parent, List<DeploymentValidationError> errs)
     {
         var path = $"{parent}.hostRequirements";
         var list = new List<HostRequirement>();
@@ -1018,7 +1018,7 @@ public static class DeploymentManifestParser
         return new WorkloadObservability { Metrics = metrics };
     }
 
-    private static IReadOnlyList<WorkloadEnv> ParseEnv(JsonElement wl, string parent, List<DeploymentValidationError> errs)
+    private static List<WorkloadEnv> ParseEnv(JsonElement wl, string parent, List<DeploymentValidationError> errs)
     {
         var path = $"{parent}.env";
         var list = new List<WorkloadEnv>();
@@ -1060,7 +1060,7 @@ public static class DeploymentManifestParser
         return list;
     }
 
-    private static IReadOnlyList<WorkloadParameter> ParseParameters(JsonElement wl, string parent, List<DeploymentValidationError> errs)
+    private static List<WorkloadParameter> ParseParameters(JsonElement wl, string parent, List<DeploymentValidationError> errs)
     {
         var path = $"{parent}.parameters";
         var list = new List<WorkloadParameter>();
@@ -1084,7 +1084,7 @@ public static class DeploymentManifestParser
             {
                 RejectUnknownKeys(p, pPath, ParameterKeys, errs);
 
-                IReadOnlyList<string>? enumValues = null;
+                List<string>? enumValues = null;
                 if (p.TryGetProperty("enumValues", out var evEl))
                 {
                     if (evEl.ValueKind != JsonValueKind.Array)
@@ -1755,7 +1755,7 @@ public static class DeploymentManifestParser
         return widget;
     }
 
-    private static IReadOnlyDictionary<string, string>? ReadEnumLabels(JsonElement p, string path, List<DeploymentValidationError> errs)
+    private static Dictionary<string, string>? ReadEnumLabels(JsonElement p, string path, List<DeploymentValidationError> errs)
     {
         if (!p.TryGetProperty("enumLabels", out var el) || el.ValueKind == JsonValueKind.Null) return null;
         if (el.ValueKind != JsonValueKind.Object)
@@ -1782,7 +1782,7 @@ public static class DeploymentManifestParser
         return labels;
     }
 
-    private static IReadOnlyDictionary<string, IReadOnlyList<string>>? ReadReveals(JsonElement p, string path, List<DeploymentValidationError> errs)
+    private static Dictionary<string, IReadOnlyList<string>>? ReadReveals(JsonElement p, string path, List<DeploymentValidationError> errs)
     {
         if (!p.TryGetProperty("reveals", out var el) || el.ValueKind == JsonValueKind.Null) return null;
         if (el.ValueKind != JsonValueKind.Object)
@@ -1932,7 +1932,7 @@ public static class DeploymentManifestParser
         return false;
     }
 
-    private static IReadOnlyList<string> ReadStringArray(JsonElement obj, string field, string path, List<DeploymentValidationError> errs)
+    private static List<string> ReadStringArray(JsonElement obj, string field, string path, List<DeploymentValidationError> errs)
     {
         var list = new List<string>();
         if (!obj.TryGetProperty(field, out var el))

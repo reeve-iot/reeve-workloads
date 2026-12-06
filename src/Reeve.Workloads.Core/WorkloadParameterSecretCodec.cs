@@ -65,7 +65,7 @@ public sealed class WorkloadParameterSecretCodec(IDataProtectionProvider provide
         WorkloadManifest workload, IReadOnlyDictionary<string, string?> values, IEnumerable<string> passwordNames)
         => Transform(workload, values, protect: false, passwordNames.ToHashSet(StringComparer.Ordinal));
 
-    private IReadOnlyDictionary<string, string?> Transform(
+    private Dictionary<string, string?> Transform(
         WorkloadManifest workload, IReadOnlyDictionary<string, string?> values, bool protect,
         IReadOnlySet<string>? passwordNamesOverride = null)
     {

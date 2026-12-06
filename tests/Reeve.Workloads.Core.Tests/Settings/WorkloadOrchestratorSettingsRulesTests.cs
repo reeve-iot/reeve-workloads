@@ -280,7 +280,7 @@ public sealed class WorkloadOrchestratorSettingsRulesTests
     public void A_mis_cased_secret_key_in_a_submission_is_not_kept(string provider, string entry)
     {
         var submitted = new WorkloadOrchestratorSettings().WithProvider(
-            WorkloadProviderId.Parse(provider), System.Text.Json.JsonDocument.Parse(entry).RootElement);
+            WorkloadProviderId.Parse(provider), System.Text.Json.JsonElement.Parse(entry));
 
         var resolved = rules.ResolveMasked(submitted, new WorkloadOrchestratorSettings());
 
@@ -293,7 +293,7 @@ public sealed class WorkloadOrchestratorSettingsRulesTests
         var nomad = WorkloadProviderId.Parse("nomad");
         var codec = new ScriptedCodec(nomad);
         var scripted = new WorkloadOrchestratorSettingsRules(SettingsKit.ShippedCatalog(), [codec]);
-        var submitted = new WorkloadOrchestratorSettings().WithProvider(nomad, System.Text.Json.JsonDocument.Parse("{}").RootElement);
+        var submitted = new WorkloadOrchestratorSettings().WithProvider(nomad, System.Text.Json.JsonElement.Parse("{}"));
 
         scripted.ResolveMasked(submitted, new WorkloadOrchestratorSettings());
 
@@ -305,7 +305,7 @@ public sealed class WorkloadOrchestratorSettingsRulesTests
     public void Entries_of_a_provider_without_a_codec_pass_every_rule_untouched()
     {
         var nomad = WorkloadProviderId.Parse("nomad");
-        var entry = System.Text.Json.JsonDocument.Parse("""{"token":"***"}""").RootElement;
+        var entry = System.Text.Json.JsonElement.Parse("""{"token":"***"}""");
         var document = new WorkloadOrchestratorSettings().WithProvider(nomad, entry);
 
         rules.Validate(document).Should().BeEmpty();
@@ -330,10 +330,9 @@ public sealed class WorkloadOrchestratorSettingsRulesTests
     public void Docker_placement_is_the_socket_and_an_unset_socket_equals_the_platform_default()
     {
         var codec = new DockerProviderSettingsCodec();
-        var unset = codec.Placement(System.Text.Json.JsonDocument.Parse("{}").RootElement);
-        var blank = codec.Placement(System.Text.Json.JsonDocument.Parse("""{"socketUri":" "}""").RootElement);
-        var explicitDefault = codec.Placement(System.Text.Json.JsonDocument.Parse(
-            $$"""{"socketUri":"{{unset["socketUri"]}}"}""").RootElement);
+        var unset = codec.Placement(System.Text.Json.JsonElement.Parse("{}"));
+        var blank = codec.Placement(System.Text.Json.JsonElement.Parse("""{"socketUri":" "}"""));
+        var explicitDefault = codec.Placement(System.Text.Json.JsonElement.Parse($$"""{"socketUri":"{{unset["socketUri"]}}"}"""));
 
         unset.Keys.Should().Equal("socketUri");
         blank["socketUri"].Should().Be(unset["socketUri"]);

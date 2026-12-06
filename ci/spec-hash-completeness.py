@@ -131,12 +131,16 @@ def blank_bodies(text):
 RECORD_DECL = re.compile(r'\brecord\s+(?P<name>[A-Z][A-Za-z0-9_]*)\s*(?P<tail>[({;])')
 
 PROP_ACCESSOR = re.compile(
-    r'^[ \t]*public\s+(?:required\s+)?(?P<type>[^\s;=].*?)\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*\{\s*get\b', re.M)
+    r'^[ \t]*public\s+(?:required\s+)?(?P<type>[^\s;=]\S*(?:[ \t]+\S+)*?)\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*\{\s*get\b', re.M)
 PROP_EXPRESSION = re.compile(
-    r'^[ \t]*public\s+(?:required\s+)?(?P<type>[^\s;=].*?)\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*=>', re.M)
+    r'^[ \t]*public\s+(?:required\s+)?(?P<type>[^\s;=]\S*(?:[ \t]+\S+)*?)\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*=>', re.M)
 
 COLLECTION = re.compile(r'^(?:IReadOnlyList|IReadOnlyCollection|IReadOnlySet|IList|ICollection|IEnumerable|List|HashSet)<(?P<of>.+)>$')
-DICTIONARY = re.compile(r'^(?:IReadOnlyDictionary|IDictionary|Dictionary|SortedDictionary)<[^,]+,\s*(?P<of>.+)>$')
+DICTIONARY = re.compile(r'^(?:IReadOnlyDictionary|IDictionary|Dictionary|SortedDictionary)<[^,]+,\s*(?P<of>\S.*)>$')
+
+
+def path_without_whitespace(text):
+    return re.sub(r'\s+', '', text).replace('?.', '.')
 
 
 def unwrap(type_name):
@@ -201,7 +205,7 @@ LEADING_PATH = re.compile(r'^(?P<path>[A-Za-z_][A-Za-z0-9_]*(?:\??\.[A-Za-z_][A-
 
 # `spec-hash-excluded: Type.Property -- reason`. Read from the RAW text: the blanker would erase it.
 EXCLUSION = re.compile(
-    r'//\s*spec-hash-excluded:\s*(?P<type>[A-Z][A-Za-z0-9_]*)\.(?P<prop>[A-Za-z_][A-Za-z0-9_]*)\s*(?:--|—)\s*(?P<reason>\S.*?)\s*$',
+    r'//\s*spec-hash-excluded:\s*(?P<type>[A-Z][A-Za-z0-9_]*)\.(?P<prop>[A-Za-z_][A-Za-z0-9_]*)\s*(?:--|—)\s*(?P<reason>\S(?:.*\S)?)[ \t]*$',
     re.M)
 
 MIN_REASON = 20
@@ -247,7 +251,7 @@ def parse_hasher(text, records):
         if found is None:
             return None
         path = found.group('path')
-        segments = [s.strip() for s in re.sub(r'\s*\??\.\s*', '.', path).split('.')]
+        segments = [s.strip() for s in path_without_whitespace(path).split('.')]
         head, rest = segments[0], segments[1:]
         start = bindings.get(head)
         if start is None:
@@ -274,7 +278,7 @@ def parse_hasher(text, records):
 
     for name, type_name in bindings.items():
         for match in re.finditer(rf'\b{name}((?:\s*\??\.\s*[A-Za-z_][A-Za-z0-9_]*)+)', blanked):
-            segments = [s for s in re.sub(r'\s*\??\.\s*', '.', match.group(1)).split('.') if s]
+            segments = [s for s in path_without_whitespace(match.group(1)).split('.') if s]
             for owner, prop in walk(records, type_name, segments):
                 reads.add((owner, prop))
 

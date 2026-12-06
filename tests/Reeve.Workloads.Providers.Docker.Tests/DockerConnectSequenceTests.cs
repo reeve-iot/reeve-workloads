@@ -429,7 +429,7 @@ public sealed class DockerConnectSequenceTests
     public async Task a_reapply_after_the_held_credential_was_revoked_puts_the_fresh_one_in_a_new_container()
     {
         var deployed = await DeployedWith(new RecordingCredentialPort { Answer = (_, id) => $"first-{id}" });
-        var daemon = new FakeDaemon { Observed = [AsListed(deployed)], HeldEnv = [.. deployed.Env] };
+        var daemon = new FakeDaemon { Observed = [AsListed(deployed)], HeldEnv = [.. deployed.Env!] };
         var port = new RecordingCredentialPort();
         var provider = BuildProvider(daemon, _sut, port, new DockerJournaledRecreate(_sut));
 
@@ -445,7 +445,7 @@ public sealed class DockerConnectSequenceTests
     public async Task a_reapply_whose_held_credentials_are_still_valid_creates_nothing()
     {
         var deployed = await DeployedWith(new RecordingCredentialPort { Answer = (_, id) => $"first-{id}" });
-        var daemon = new FakeDaemon { Observed = [AsListed(deployed)], HeldEnv = [.. deployed.Env] };
+        var daemon = new FakeDaemon { Observed = [AsListed(deployed)], HeldEnv = [.. deployed.Env!] };
         var port = new RecordingCredentialPort { Live = { "first-tok", "first-foo" } };
         var provider = BuildProvider(daemon, _sut, port, new DockerJournaledRecreate(_sut));
 
@@ -460,8 +460,8 @@ public sealed class DockerConnectSequenceTests
     {
         var deployed = await DeployedWith(new RecordingCredentialPort { Answer = (_, id) => $"first-{id}" });
         var listed = AsListed(deployed);
-        listed.Labels.Remove(DockerProviderConstants.CredentialDigestLabelKey);
-        var daemon = new FakeDaemon { Observed = [listed], HeldEnv = [.. deployed.Env] };
+        listed.Labels!.Remove(DockerProviderConstants.CredentialDigestLabelKey);
+        var daemon = new FakeDaemon { Observed = [listed], HeldEnv = [.. deployed.Env!] };
         var provider = BuildProvider(daemon, _sut, new RecordingCredentialPort(), new DockerJournaledRecreate(_sut));
 
         (await provider.ApplyAsync(CredentialSpec(), progress: null)).Succeeded.Should().BeTrue();
@@ -474,7 +474,7 @@ public sealed class DockerConnectSequenceTests
     {
         var none = new RecordingCredentialPort { Answer = (_, _) => null };
         var deployed = await DeployedWith(none);
-        var daemon = new FakeDaemon { Observed = [AsListed(deployed)], HeldEnv = [.. deployed.Env] };
+        var daemon = new FakeDaemon { Observed = [AsListed(deployed)], HeldEnv = [.. deployed.Env!] };
         var provider = BuildProvider(daemon, _sut, none, new DockerJournaledRecreate(_sut));
 
         (await provider.ApplyAsync(CredentialSpec(), progress: null)).Succeeded.Should().BeTrue();
@@ -494,7 +494,7 @@ public sealed class DockerConnectSequenceTests
         ID = ContainerId,
         Names = [$"/{created.Name}"],
         State = "running",
-        Labels = new Dictionary<string, string>(created.Labels, StringComparer.Ordinal),
+        Labels = new Dictionary<string, string>(created.Labels!, StringComparer.Ordinal),
     };
 
     [Fact]
@@ -535,7 +535,7 @@ public sealed class DockerConnectSequenceTests
     public async Task a_reapply_with_only_an_unhashed_value_changed_puts_the_new_value_in_a_container()
     {
         var live = Listed("wl-matter", TargetSpecHash, "running");
-        live.Labels[DockerProviderConstants.UnhashedEnvDigestLabelKey] = DockerProviderConstants.UnhashedEnvDigest(
+        live.Labels![DockerProviderConstants.UnhashedEnvDigestLabelKey] = DockerProviderConstants.UnhashedEnvDigest(
             [new ResolvedEnvVar { Name = "EXCLUDED", Kind = ResolvedEnvKind.Literal, Value = "old", ExcludedFromSpecHash = true }])!;
         var daemon = new FakeDaemon { Observed = [live], HeldEnv = ["EXCLUDED=old"] };
         var provider = BuildProvider(daemon, _sut, new RecordingCredentialPort(), new DockerJournaledRecreate(_sut));
@@ -551,7 +551,7 @@ public sealed class DockerConnectSequenceTests
     public async Task a_reapply_with_the_unhashed_value_unchanged_creates_nothing()
     {
         var live = Listed("wl-matter", TargetSpecHash, "running");
-        live.Labels[DockerProviderConstants.UnhashedEnvDigestLabelKey] = DockerProviderConstants.UnhashedEnvDigest(
+        live.Labels![DockerProviderConstants.UnhashedEnvDigestLabelKey] = DockerProviderConstants.UnhashedEnvDigest(
             [new ResolvedEnvVar { Name = "EXCLUDED", Kind = ResolvedEnvKind.Literal, Value = "same", ExcludedFromSpecHash = true }])!;
         var daemon = new FakeDaemon { Observed = [live], HeldEnv = ["EXCLUDED=same"] };
         var provider = BuildProvider(daemon, _sut, new RecordingCredentialPort(), new DockerJournaledRecreate(_sut));
@@ -756,7 +756,7 @@ public sealed class DockerConnectSequenceTests
 
         result.Succeeded.Should().BeTrue(result.Message);
         port.Asks.Should().BeEmpty("the declared env owns the only name the credential had");
-        recreate.Desired!.Env.Where(e => e.StartsWith("REEVE_WORKLOAD_TOKEN=", StringComparison.Ordinal))
+        recreate.Desired!.Env!.Where(e => e.StartsWith("REEVE_WORKLOAD_TOKEN=", StringComparison.Ordinal))
             .Should().Equal("REEVE_WORKLOAD_TOKEN=declared");
     }
 
@@ -864,7 +864,7 @@ public sealed class DockerConnectSequenceTests
 
         result.Succeeded.Should().BeTrue(result.Message);
         port.Asks.Should().Equal((InstanceId, "tok", "held-tok"));
-        recreate.Desired!.Env.Where(e => e.StartsWith("REEVE_WORKLOAD_TOKEN=", StringComparison.Ordinal))
+        recreate.Desired!.Env!.Where(e => e.StartsWith("REEVE_WORKLOAD_TOKEN=", StringComparison.Ordinal))
             .Should().Equal("REEVE_WORKLOAD_TOKEN=held-tok");
     }
 
@@ -888,7 +888,7 @@ public sealed class DockerConnectSequenceTests
 
         result.Succeeded.Should().BeTrue(result.Message);
         port.Asks.Should().BeEmpty();
-        recreate.Desired!.Env.Where(e => e.StartsWith("FEED_URL=", StringComparison.Ordinal)).Should().Equal("FEED_URL=v");
+        recreate.Desired!.Env!.Where(e => e.StartsWith("FEED_URL=", StringComparison.Ordinal)).Should().Equal("FEED_URL=v");
     }
 
     [Fact]

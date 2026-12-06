@@ -546,7 +546,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         return statuses;
     }
 
-    private static IReadOnlyDictionary<WorkloadRef, WorkloadStatus> AllUnknown(
+    private static Dictionary<WorkloadRef, WorkloadStatus> AllUnknown(
         IReadOnlyList<WorkloadRef> references, string message)
     {
         var statuses = new Dictionary<WorkloadRef, WorkloadStatus>(references.Count);

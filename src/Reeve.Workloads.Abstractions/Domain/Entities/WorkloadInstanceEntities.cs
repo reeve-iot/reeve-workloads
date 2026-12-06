@@ -863,6 +863,6 @@ public static class WorkloadInstanceStateMachine
     public static IReadOnlySet<WorkloadInstanceState> AllowedTargets(WorkloadInstanceState from)
         => Allowed.TryGetValue(from, out var targets) ? targets : Set();
 
-    private static IReadOnlySet<WorkloadInstanceState> Set(params WorkloadInstanceState[] states)
+    private static HashSet<WorkloadInstanceState> Set(params WorkloadInstanceState[] states)
         => new HashSet<WorkloadInstanceState>(states);
 }

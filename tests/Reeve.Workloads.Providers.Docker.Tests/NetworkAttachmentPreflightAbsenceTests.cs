@@ -67,7 +67,7 @@ public sealed class NetworkAttachmentPreflightAbsenceTests
 
         descriptors.Should().ContainSingle(d => d.ServiceType == typeof(INetworkAttachmentEvaluator))
             .Which.ImplementationType.Should()
-            .Be(typeof(Reeve.Workloads.Core.Network.NetworkAttachmentEvaluator));
+            .Be<Core.Network.NetworkAttachmentEvaluator>();
 
         typeof(INetworkAttachmentEvaluator).Assembly.Should().BeSameAs(typeof(PreflightCheck).Assembly,
             "the seam lives beside the PreflightCheck type its three callers already consume — both moved to Reeve.Workloads.Abstractions together, and this asserts they did not come apart");

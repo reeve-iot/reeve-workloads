@@ -231,7 +231,7 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
     private static int ClampRestartCount(long value) =>
         value <= 0 ? 0 : value >= int.MaxValue ? int.MaxValue : (int)value;
 
-    private static IDictionary<string, IDictionary<string, bool>> InstanceLabelFilter(Guid instanceId) =>
+    private static Dictionary<string, IDictionary<string, bool>> InstanceLabelFilter(Guid instanceId) =>
         new Dictionary<string, IDictionary<string, bool>>(StringComparer.Ordinal)
         {
             ["label"] = new Dictionary<string, bool>(StringComparer.Ordinal)
@@ -240,7 +240,7 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
             },
         };
 
-    private static IDictionary<string, IDictionary<string, bool>> AnyInstanceLabelFilter() =>
+    private static Dictionary<string, IDictionary<string, bool>> AnyInstanceLabelFilter() =>
         new Dictionary<string, IDictionary<string, bool>>(StringComparer.Ordinal)
         {
             ["label"] = new Dictionary<string, bool>(StringComparer.Ordinal)

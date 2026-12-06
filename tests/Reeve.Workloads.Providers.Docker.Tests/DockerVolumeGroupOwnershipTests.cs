@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
@@ -18,6 +19,7 @@ using Xunit;
 
 namespace Reeve.Workloads.Providers.Docker.Tests;
 
+[SupportedOSPlatform("linux")]
 public sealed class DockerVolumeGroupOwnershipTests
 {
     private const string WorkloadImage = "ghcr.io/reeve/matter@sha256:1111111111111111111111111111111111111111111111111111111111111111";
@@ -100,8 +102,8 @@ public sealed class DockerVolumeGroupOwnershipTests
         helper.Image.Should().MatchRegex("@sha256:[0-9a-f]{64}$", "the trusted helper is pinned by digest");
         helper.User.Should().Be("0");
 
-        helper.Entrypoint.TakeLast(3).Should().Equal("1000", "/data", "/ota-images");
-        helper.HostConfig.Mounts.Select(m => (m.Type, m.Source, m.Target)).Should().BeEquivalentTo(new[]
+        helper.Entrypoint!.TakeLast(3).Should().Equal("1000", "/data", "/ota-images");
+        helper.HostConfig!.Mounts!.Select(m => (m.Type, m.Source, m.Target)).Should().BeEquivalentTo(new[]
         {
             ("volume", "reeve-volume-data", "/data"),
             ("volume", "reeve-volume-ota", "/ota-images"),
@@ -453,7 +455,7 @@ public sealed class DockerVolumeGroupOwnershipTests
         await daemon.Client.Containers.Received(1).RemoveContainerAsync("stale-1", Arg.Any<ContainerRemoveParameters>(), Arg.Any<CancellationToken>());
         await daemon.Client.Containers.Received(1).ListContainersAsync(
             Arg.Is<ContainersListParameters>(p => p.All == true
-                && p.Filters["label"].ContainsKey($"{DockerVolumeGroupOwnership.HelperInstanceLabelKey}={spec.InstanceId:D}")),
+                && p.Filters!["label"].ContainsKey($"{DockerVolumeGroupOwnership.HelperInstanceLabelKey}={spec.InstanceId:D}")),
             Arg.Any<CancellationToken>());
     }
 
@@ -464,7 +466,7 @@ public sealed class DockerVolumeGroupOwnershipTests
 
         await new DockerVolumeGroupOwnership().EnsureAsync(daemon.Client, Spec(1000, Volume("data", "/data")), CancellationToken.None);
 
-        var host = daemon.Created.Single().HostConfig;
+        var host = daemon.Created.Single().HostConfig!;
         host.Memory.Should().BeGreaterThan(0);
         host.PidsLimit.Should().BeGreaterThan(0);
         host.NanoCPUs.Should().BeGreaterThan(0);

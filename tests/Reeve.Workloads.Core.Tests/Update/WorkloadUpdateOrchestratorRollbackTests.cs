@@ -30,7 +30,7 @@ public sealed class WorkloadUpdateOrchestratorRollbackTests
         secondResult.Detail.Should().Be("plan unavailable");
         pair.First.Phase.Should().Be(WorkloadUpdatePhase.StagingParams, "spec 7.2: an unavailable plan holds, it does not veto");
         pair.Second.Phase.Should().Be(WorkloadUpdatePhase.StagingParams);
-        pair.First.ReadStageJournal().Value.Direction.Should().Be(PipelineDirection.Forward);
+        pair.First.ReadStageJournal().Value!.Direction.Should().Be(PipelineDirection.Forward);
         pair.H.Repo.CohortDecisionSaveCount.Should().Be(0);
         pair.H.Planner.BuildCount.Should().Be(2, "each tick tries the plan again");
     }
@@ -61,7 +61,7 @@ public sealed class WorkloadUpdateOrchestratorRollbackTests
         var result = await pair.Orchestrator.AdvanceAsync(pair.First);
 
         result.Phase.Should().Be(WorkloadUpdatePhase.RollingBack);
-        pair.First.ReadStageJournal().Value.Direction.Should().Be(PipelineDirection.Compensating);
+        pair.First.ReadStageJournal().Value!.Direction.Should().Be(PipelineDirection.Compensating);
         pair.H.Repo.CohortDecisionSaveCount.Should().Be(1);
         pair.H.Repo.SavedJournals.Last()!.Direction.Should().Be(PipelineDirection.Compensating,
             "the turn is on the row, fenced, although the plan its unwind needs cannot be built");
@@ -82,7 +82,7 @@ public sealed class WorkloadUpdateOrchestratorRollbackTests
 
         result.Detail.Should().StartWith("plan unavailable");
         pair.First.Phase.Should().Be(WorkloadUpdatePhase.SwappingModule, "the cohort's commit landed; one instance cannot be moved back alone");
-        pair.First.ReadStageJournal().Value.Direction.Should().Be(PipelineDirection.Forward);
+        pair.First.ReadStageJournal().Value!.Direction.Should().Be(PipelineDirection.Forward);
         pair.H.Repo.CohortDecisionSaveCount.Should().Be(0);
         pair.Group.InstalledVersion.Should().Be("2.6.0");
     }
@@ -100,7 +100,7 @@ public sealed class WorkloadUpdateOrchestratorRollbackTests
         result.Detail.Should().StartWith("plan unavailable");
         pair.First.Phase.Should().Be(phaseBefore);
         pair.First.Outcome.Should().Be(WorkloadUpdateOutcome.InProgress);
-        pair.First.ReadStageJournal().Value.Direction.Should().Be(PipelineDirection.Forward);
+        pair.First.ReadStageJournal().Value!.Direction.Should().Be(PipelineDirection.Forward);
         pair.H.Repo.CohortDecisionSaveCount.Should().Be(0, "the gate refuses the unwind, so no decision is written");
         pair.H.HostStage.Downs.Should().Be(0);
         pair.Group.InstalledVersion.Should().Be("2.5.0");
@@ -118,7 +118,7 @@ public sealed class WorkloadUpdateOrchestratorRollbackTests
 
         result.Detail.Should().Be("plan unavailable");
         pair.First.Phase.Should().Be(WorkloadUpdatePhase.RollingBack);
-        pair.First.ReadStageJournal().Value.Direction.Should().Be(PipelineDirection.Compensating);
+        pair.First.ReadStageJournal().Value!.Direction.Should().Be(PipelineDirection.Compensating);
         pair.H.Repo.CohortDecisionSaveCount.Should().Be(1);
         pair.H.Repo.SavedJournals.Last()!.Direction.Should().Be(PipelineDirection.Compensating,
             "the fenced decision saved the turn, not the forward journal it was asked on");
@@ -156,7 +156,7 @@ public sealed class WorkloadUpdateOrchestratorRollbackTests
 
         result.Detail.Should().Be("plan unavailable");
         intent.Phase.Should().Be(WorkloadUpdatePhase.RollingBack);
-        intent.ReadStageJournal().Value.Direction.Should().Be(PipelineDirection.Forward,
+        intent.ReadStageJournal().Value!.Direction.Should().Be(PipelineDirection.Forward,
             "a single intent turns after its plan is built, as it always did");
         h.Repo.UpdateCallCount.Should().Be(savesBefore);
         h.Repo.CohortDecisionSaveCount.Should().Be(0);

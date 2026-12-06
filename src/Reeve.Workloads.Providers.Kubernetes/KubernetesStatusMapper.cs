@@ -30,7 +30,7 @@ internal sealed record KubernetesWorkloadCondition
     };
 }
 
-internal static class KubernetesStatusMapper
+internal static partial class KubernetesStatusMapper
 {
     public const int RecentEventCap = 20;
 
@@ -226,13 +226,20 @@ internal static class KubernetesStatusMapper
 
     private const string SandboxCreationFailedReason = "FailedCreatePodSandBox";
 
+    [GeneratedRegex("error adding container to network\\s+\"(?<n>[^\"]+)\"", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex CniAddFailurePattern();
+
+    [GeneratedRegex("network[-_ ]?attachment[-_ ]?definitions?(?:\\.k8s\\.cni\\.cncf\\.io)?\\s+(?:\"(?<n>[^\"]+)\"|(?<n>[A-Za-z0-9][A-Za-z0-9._/-]*))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex AttachmentDefinitionPattern();
+
+    [GeneratedRegex("network\\s+\"(?<n>[^\"]+)\"", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex NamedNetworkPattern();
+
     private static readonly Regex[] AttachmentNamePatterns =
     [
-        new("error adding container to network\\s+\"(?<n>[^\"]+)\"", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
-        new(
-            "network[-_ ]?attachment[-_ ]?definitions?(?:\\.k8s\\.cni\\.cncf\\.io)?\\s+(?:\"(?<n>[^\"]+)\"|(?<n>[A-Za-z0-9][A-Za-z0-9._/-]*))",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
-        new("network\\s+\"(?<n>[^\"]+)\"", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+        CniAddFailurePattern(),
+        AttachmentDefinitionPattern(),
+        NamedNetworkPattern(),
     ];
 
     private static KubernetesWorkloadCondition? TryDetectAttachmentMissing(
@@ -284,7 +291,7 @@ internal static class KubernetesStatusMapper
         return null;
     }
 
-    private static IReadOnlyList<WorkloadProviderEvent> MapEvents(
+    private static List<WorkloadProviderEvent> MapEvents(
         IReadOnlyList<(DateTimeOffset AtUtc, string Reason, string Message, bool Warning)> events)
     {
         if (events.Count == 0)

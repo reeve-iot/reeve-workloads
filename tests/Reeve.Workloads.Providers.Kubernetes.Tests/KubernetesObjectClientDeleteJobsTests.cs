@@ -16,7 +16,7 @@ using Xunit;
 
 namespace Reeve.Workloads.Providers.Kubernetes.Tests;
 
-public sealed class KubernetesObjectClientDeleteJobsTests
+public sealed partial class KubernetesObjectClientDeleteJobsTests
 {
     private const string Namespace = "reeve";
     private const string InstanceValue = "11111111";
@@ -157,6 +157,9 @@ public sealed class KubernetesObjectClientDeleteJobsTests
         harness.JobDeletes.Should().NotBeEmpty().And.OnlyContain(d => d.Propagation == "Background");
         harness.JobListSelector.Should().Be(ExpectedInstanceSelector, "a null exceptRunId adds no notin clause");
     }
+
+    [GeneratedRegex(WorkloadResourceLabels.ScanRunLabelKey + @"\s+notin\s+\(([^)]*)\)")]
+    private static partial Regex ScanRunNotInClause();
 
     private sealed class Harness
     {
@@ -317,7 +320,7 @@ public sealed class KubernetesObjectClientDeleteJobsTests
                 return true;
             }
 
-            var match = Regex.Match(selector, WorkloadResourceLabels.ScanRunLabelKey + @"\s+notin\s+\(([^)]*)\)");
+            var match = ScanRunNotInClause().Match(selector);
             if (!match.Success)
             {
                 return true;

@@ -92,7 +92,7 @@ public sealed class KubernetesArtifactRenderer : IWorkloadArtifactRenderer
         return string.Join("\n---\n", parts);
     }
 
-    private static IReadOnlyList<(string Key, string? Value)> CredentialKeys(
+    private static List<(string Key, string? Value)> CredentialKeys(
         WorkloadDesiredSpec spec, WorkloadArtifactRenderOptions options)
         => WorkloadSpecCredentials.Of(spec).Credentials
             .SelectMany(credential => credential.Names.Select(name => (
@@ -120,9 +120,9 @@ public sealed class KubernetesArtifactRenderer : IWorkloadArtifactRenderer
             + $"-n {@namespace}";
     }
 
-    private static IReadOnlyList<string> BuildNotes(
+    private static List<string> BuildNotes(
         WorkloadDesiredSpec spec, string @namespace, WorkloadArtifactRenderOptions options,
-        IReadOnlyList<string> patchViolations, IReadOnlyCollection<string> adoptedClaimNames)
+        List<string> patchViolations, HashSet<string> adoptedClaimNames)
     {
         var notes = new List<string>
         {

@@ -8,7 +8,7 @@ namespace Reeve.Workloads.Domain.DesiredSpec;
 
 /// <summary>The one grammar for a node-placement expression, shared by the desired-spec factory and the relocate
 /// encoder so a value written by one is always read the same way by the other.</summary>
-public static class WorkloadNodeSelectorGrammar
+public static partial class WorkloadNodeSelectorGrammar
 {
     /// <summary>Separates label expressions within one parameter value. A placement is frequently more than one
     /// label, and a single expression per parameter would leave those unrepresentable.</summary>
@@ -53,14 +53,14 @@ public static class WorkloadNodeSelectorGrammar
         return sb.ToString();
     }
 
-    private static readonly Regex LabelNamePattern =
-        new(@"\A([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9]\z", RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"\A([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9]\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex LabelNamePattern { get; }
 
-    private static readonly Regex LabelValuePattern =
-        new(@"\A(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?\z", RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"\A(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex LabelValuePattern { get; }
 
-    private static readonly Regex DnsSubdomainPattern =
-        new(@"\A[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\z", RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"\A[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex DnsSubdomainPattern { get; }
 
     private const int MaxLabelNameLength = 63;
     private const int MaxKeyPrefixLength = 253;

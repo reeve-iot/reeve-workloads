@@ -403,7 +403,7 @@ internal sealed class KubernetesPatchRevalidator
     }
 
     private static void ValidateHostPaths(
-        IReadOnlyDictionary<string, List<KubernetesWorkloadRenderer.HostPathSource>> hostPathSources,
+        Dictionary<string, List<KubernetesWorkloadRenderer.HostPathSource>> hostPathSources,
         V1PodSpec pod, List<string> violations)
     {
         foreach (var volume in pod.Volumes ?? Enumerable.Empty<V1Volume>())
@@ -650,7 +650,7 @@ internal sealed class KubernetesPatchRevalidator
 
     private static void ValidateContainerEnv(
         WorkloadDesiredSpec desired,
-        IReadOnlyDictionary<string, ResolvedEnvVar> declaredEnv,
+        Dictionary<string, ResolvedEnvVar> declaredEnv,
         PatchedContainer container,
         List<string> violations)
     {

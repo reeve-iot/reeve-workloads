@@ -152,7 +152,7 @@ internal sealed class KubernetesWorkloadRenderer
     }
 
 
-    private static IReadOnlyList<V1Job> RenderScanJobs(
+    private static List<V1Job> RenderScanJobs(
         WorkloadDesiredSpec spec,
         KubernetesRenderContext ctx,
         IReadOnlyDictionary<string, string> podAnnotations,
@@ -330,7 +330,7 @@ internal sealed class KubernetesWorkloadRenderer
     }
 
 
-    private static IList<V1EnvVar> RenderEnv(WorkloadDesiredSpec spec)
+    private static List<V1EnvVar> RenderEnv(WorkloadDesiredSpec spec)
     {
         var env = new List<V1EnvVar>();
         foreach (var e in spec.Env)

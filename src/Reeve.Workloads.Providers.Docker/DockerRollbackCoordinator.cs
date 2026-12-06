@@ -216,14 +216,14 @@ internal sealed class DockerRollbackCoordinator : IDockerRollbackCoordinator
 
             if (read.Count > 0)
             {
-                merged.Write(buffer, 0, read.Count);
+                await merged.WriteAsync(buffer.AsMemory(0, read.Count), cancellationToken).ConfigureAwait(false);
             }
         }
 
         return Encoding.UTF8.GetString(merged.ToArray());
     }
 
-    private static IReadOnlyList<string> SplitLines(string? raw)
+    private static string[] SplitLines(string? raw)
     {
         if (string.IsNullOrEmpty(raw))
         {

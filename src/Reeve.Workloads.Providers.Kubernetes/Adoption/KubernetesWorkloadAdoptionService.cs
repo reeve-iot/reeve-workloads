@@ -116,7 +116,7 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(expected);
 
-        var evidence = VerifyEvidence(candidate, expected);
+        var evidence = await VerifyEvidenceAsync(candidate, expected, cancellationToken).ConfigureAwait(false);
         if (!evidence.Verified)
         {
             return new AdoptionResult

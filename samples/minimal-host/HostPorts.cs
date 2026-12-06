@@ -22,7 +22,7 @@ internal sealed class InMemoryManifestSource : IWorkloadGroupManifestSource
         => Task.FromResult(new AvailableGroupManifestRead
         {
             HighestAvailable = published
-                .Where(entry => entry.Key.Module == groupId.ToLowerInvariant())
+                .Where(entry => entry.Key.Module.Equals(groupId, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(entry => entry.Key.Version, StringComparer.Ordinal)
                 .Select(entry => entry.Value)
                 .FirstOrDefault(),

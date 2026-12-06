@@ -275,7 +275,7 @@ internal sealed class WorkloadKubernetesWatchSource : IWorkloadWatchSource
         {
             if (!sessionCts.IsCancellationRequested)
             {
-                sessionCts.Cancel();
+                await sessionCts.CancelAsync().ConfigureAwait(false);
             }
 
             try
@@ -324,14 +324,14 @@ internal sealed class WorkloadKubernetesWatchSource : IWorkloadWatchSource
                 if (!ReferenceEquals(latest, current))
                 {
                     logger.LogInformation("Kubernetes connection fingerprint changed; restarting the workload watch against the new endpoint.");
-                    sessionCts.Cancel();
+                    await sessionCts.CancelAsync().ConfigureAwait(false);
                     return;
                 }
 
                 if (!string.Equals(latestNamespace, currentNamespace, StringComparison.Ordinal))
                 {
                     logger.LogInformation("Kubernetes workloads namespace changed; restarting the workload watch in the new namespace.");
-                    sessionCts.Cancel();
+                    await sessionCts.CancelAsync().ConfigureAwait(false);
                     return;
                 }
             }

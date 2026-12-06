@@ -257,7 +257,7 @@ internal sealed class WorkloadResourceLimitsService : IWorkloadResourceLimitsSer
             && string.Equals(a.LimitsCpu, b.LimitsCpu, StringComparison.Ordinal)
             && string.Equals(a.LimitsMemory, b.LimitsMemory, StringComparison.Ordinal);
 
-    private static IReadOnlyList<string> DescribeChanges(
+    private static List<string> DescribeChanges(
         WorkloadResourceValues before, WorkloadResourceValues after, WorkloadResourceValues declared)
     {
         var changes = new List<string>();

@@ -222,7 +222,7 @@ public static class WorkloadDeploymentDiffPolicy
         return byId;
     }
 
-    private static IReadOnlyList<string> ComputeNewRequiredParameters(
+    private static List<string> ComputeNewRequiredParameters(
         WorkloadManifest candidate,
         IReadOnlyDictionary<string, string?>? previousResolvedValues)
     {

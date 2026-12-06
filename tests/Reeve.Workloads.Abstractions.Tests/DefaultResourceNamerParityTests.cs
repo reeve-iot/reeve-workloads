@@ -7,8 +7,7 @@ namespace Reeve.Workloads.Abstractions.Tests;
 
 public sealed class DefaultResourceNamerParityTests
 {
-    private static readonly JsonElement Golden = JsonDocument.Parse(
-        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "resource-names.json"))).RootElement;
+    private static readonly JsonElement Golden = JsonElement.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "resource-names.json")));
 
     public static TheoryData<int> Rows()
     {

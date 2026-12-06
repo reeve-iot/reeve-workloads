@@ -349,7 +349,7 @@ public sealed class DockerPrivilegeRenderTests
             NetworkHostConfig = new HostConfig(),
         });
 
-        body.HostConfig.GroupAdd.Should().Equal("993", "1000");
+        body.HostConfig!.GroupAdd!.Should().Equal("993", "1000");
         body.HostConfig.CapDrop.Should().Equal(privilege.HostConfig.CapDrop);
         body.HostConfig.CapAdd.Should().Equal(privilege.HostConfig.CapAdd);
         body.HostConfig.Privileged.Should().BeTrue();

@@ -311,7 +311,7 @@ public static class WorkloadDesiredSpecFactory
             : declared;
     }
 
-    private static IReadOnlyList<string> FlattenAttachments(
+    private static List<string> FlattenAttachments(
         WorkloadNetwork net, IReadOnlyDictionary<string, string?> resolved)
     {
         var ordered = new List<string>();
@@ -361,7 +361,7 @@ public static class WorkloadDesiredSpecFactory
         return declared;
     }
 
-    private static IReadOnlyDictionary<string, string> ResolveNodeSelector(
+    private static SortedDictionary<string, string> ResolveNodeSelector(
         WorkloadManifest workload, IReadOnlyDictionary<string, string?> resolved)
     {
         var map = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -472,7 +472,7 @@ public static class WorkloadDesiredSpecFactory
         };
     }
 
-    private static IReadOnlyList<ResolvedVolume> ResolveVolumes(
+    private static List<ResolvedVolume> ResolveVolumes(
         WorkloadManifest workload, WorkloadOrchestratorSettings settings, IWorkloadResourceNamer namer,
         WorkloadNamingSubject subject,
         IReadOnlyDictionary<string, string?> resolvedParameters)
@@ -518,7 +518,7 @@ public static class WorkloadDesiredSpecFactory
         return declaredOk ? declared : @override;
     }
 
-    private static IReadOnlyList<ResolvedConfigMapMount> ResolveConfigMapMounts(
+    private static List<ResolvedConfigMapMount> ResolveConfigMapMounts(
         WorkloadManifest workload, IReadOnlyDictionary<string, string?> resolved)
     {
         var list = new List<ResolvedConfigMapMount>();
@@ -535,7 +535,7 @@ public static class WorkloadDesiredSpecFactory
             p.Type == WorkloadParameterType.Password
             && string.Equals(p.Name, parameterName, StringComparison.Ordinal));
 
-    private static IReadOnlyList<ResolvedEnvVar> ResolveEnv(
+    private static List<ResolvedEnvVar> ResolveEnv(
         WorkloadManifest workload,
         IReadOnlyDictionary<string, string?> resolved,
         WorkloadBootstrapContext bootstrap,

@@ -444,7 +444,7 @@ internal sealed class InMemoryGroupManifests : IWorkloadGroupManifestSource
         => Task.FromResult(new AvailableGroupManifestRead
         {
             HighestAvailable = published
-                .Where(p => p.Key.Module == groupId.ToLowerInvariant())
+                .Where(p => p.Key.Module.Equals(groupId, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(p => p.Key.Version, StringComparer.Ordinal)
                 .Select(p => p.Value)
                 .FirstOrDefault(),

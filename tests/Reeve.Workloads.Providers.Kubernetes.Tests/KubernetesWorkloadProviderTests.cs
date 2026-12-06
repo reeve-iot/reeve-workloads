@@ -1507,7 +1507,7 @@ public sealed class KubernetesWorkloadProviderTests
     [Fact]
     public void KubernetesObjectKind_Job_is_defined_at_ordinal_five_without_renumbering_existing_kinds()
     {
-        Enum.IsDefined(typeof(KubernetesObjectKind), KubernetesObjectKind.Job).Should().BeTrue();
+        Enum.IsDefined(KubernetesObjectKind.Job).Should().BeTrue();
         ((int)KubernetesObjectKind.Job).Should().Be(5);
         ((int)KubernetesObjectKind.Deployment).Should().Be(0);
         ((int)KubernetesObjectKind.DaemonSet).Should().Be(1);

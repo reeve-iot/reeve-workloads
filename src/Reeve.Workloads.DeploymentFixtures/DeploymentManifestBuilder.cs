@@ -45,7 +45,7 @@ public static class DeploymentManifestBuilder
     public static WorkloadExtensions Extensions(string json)
         => new()
         {
-            ByNamespace = JsonDocument.Parse(json).RootElement.EnumerateObject()
+            ByNamespace = JsonElement.Parse(json).EnumerateObject()
                 .ToDictionary(p => p.Name, p => p.Value.Clone(), StringComparer.Ordinal),
         };
 

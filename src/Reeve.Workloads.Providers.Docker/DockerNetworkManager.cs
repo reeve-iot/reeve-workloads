@@ -159,7 +159,7 @@ internal sealed class DockerNetworkManager : IDockerNetworkManager
         return networks.FirstOrDefault(n => string.Equals(n.Name, name, StringComparison.Ordinal));
     }
 
-    private static IDictionary<string, IList<PortBinding>> BuildPortBindings(ResolvedNetwork? network)
+    private static Dictionary<string, IList<PortBinding>> BuildPortBindings(ResolvedNetwork? network)
     {
         var bindings = new Dictionary<string, IList<PortBinding>>(StringComparer.Ordinal);
         if (network is null)

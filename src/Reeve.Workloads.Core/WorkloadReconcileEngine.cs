@@ -1148,7 +1148,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         => status.Phase == WorkloadProviderPhase.NotFound
            || (status.Phase == WorkloadProviderPhase.Ready && status.ScanRunTerminal);
 
-    private static IReadOnlyList<string> MissingRequiredParameters(
+    private static List<string> MissingRequiredParameters(
         WorkloadReconcileInputs inputs, IReadOnlyDictionary<string, string?> resolvedSet)
     {
         var missing = new List<string>();

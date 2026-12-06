@@ -801,6 +801,6 @@ internal static class WorkloadUpdateIntentPhaseMachine
     public static IReadOnlySet<WorkloadUpdatePhase> AllowedTargets(WorkloadUpdatePhase from)
         => Allowed.TryGetValue(from, out var targets) ? targets : Set();
 
-    private static IReadOnlySet<WorkloadUpdatePhase> Set(params WorkloadUpdatePhase[] phases)
+    private static HashSet<WorkloadUpdatePhase> Set(params WorkloadUpdatePhase[] phases)
         => new HashSet<WorkloadUpdatePhase>(phases);
 }

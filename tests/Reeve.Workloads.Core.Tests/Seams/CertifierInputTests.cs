@@ -306,7 +306,7 @@ public sealed class CertifierInputTests
     {
         ByNamespace = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
         {
-            ["acme"] = JsonDocument.Parse($$"""{"side":"{{side}}"}""").RootElement.Clone(),
+            ["acme"] = JsonElement.Parse($$"""{"side":"{{side}}"}""").Clone(),
         },
     };
 }

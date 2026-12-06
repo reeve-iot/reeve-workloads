@@ -27,7 +27,7 @@ public static partial class WorkloadParameterResolver
         WorkloadProviderDescriptor provider)
         => ResolveCore(workload, operatorValues, provider, enforcePolicies: false);
 
-    private static IReadOnlyDictionary<string, string?> ResolveCore(
+    private static Dictionary<string, string?> ResolveCore(
         WorkloadManifest workload,
         IReadOnlyDictionary<string, string?> operatorValues,
         WorkloadProviderDescriptor provider,

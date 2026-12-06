@@ -286,7 +286,7 @@ public sealed class DockerRollbackEvidenceTests
         };
     }
 
-    private async Task<bool> EnsureImageAsync(IDockerClient client)
+    private static async Task<bool> EnsureImageAsync(IDockerClient client)
     {
         try
         {

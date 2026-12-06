@@ -239,8 +239,7 @@ public sealed class KubernetesArtifactRendererTests
             },
         }), Reveal());
 
-        System.Text.RegularExpressions.Regex.Matches(result.PrimaryContent, "kind: PersistentVolumeClaim")
-            .Count.Should().Be(1, "only the fresh (non-adopted) volume yields a create-able PVC document");
+        (result.PrimaryContent.Split("kind: PersistentVolumeClaim").Length - 1).Should().Be(1, "only the fresh (non-adopted) volume yields a create-able PVC document");
         result.PrimaryContent.Should().Contain("name: reeve-wl-pvc-fresh-cache");
         result.PrimaryContent.Should().NotContain("name: reeve-wl-pvc-retained-state");
         result.PrimaryContent.Should().Contain("claimName: reeve-wl-pvc-retained-state");

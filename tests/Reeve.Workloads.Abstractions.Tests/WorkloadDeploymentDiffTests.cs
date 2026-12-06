@@ -227,7 +227,7 @@ public sealed class WorkloadDeploymentDiffTests
     private static WorkloadExtensions Extensions(string json)
         => new()
         {
-            ByNamespace = System.Text.Json.JsonDocument.Parse(json).RootElement.EnumerateObject()
+            ByNamespace = System.Text.Json.JsonElement.Parse(json).EnumerateObject()
                 .ToDictionary(p => p.Name, p => p.Value.Clone(), StringComparer.Ordinal),
         };
 

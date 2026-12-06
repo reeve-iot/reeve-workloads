@@ -26,9 +26,8 @@ public sealed class WorkloadUpdateReadServiceTests
 
     private static readonly WorkloadExtensions ReeveEnvelope = new()
     {
-        ByNamespace = System.Text.Json.JsonDocument
-            .Parse("{\"reeve\":{\"protocol\":{\"version\":\"1\",\"minSupported\":\"1\"}}}")
-            .RootElement.EnumerateObject()
+        ByNamespace = System.Text.Json.JsonElement.Parse("{\"reeve\":{\"protocol\":{\"version\":\"1\",\"minSupported\":\"1\"}}}")
+            .EnumerateObject()
             .ToDictionary(p => p.Name, p => p.Value.Clone(), StringComparer.Ordinal),
     };
 
@@ -584,7 +583,7 @@ public sealed class WorkloadUpdateReadServiceTests
         var r = await svc.GetStatusAsync(Instance);
 
         r.ActiveIntentId.Should().Be(active.Id, "the single non-terminal intent is the active one");
-        r.Intents.First().Id.Should().Be(active.Id, "the active intent is listed first");
+        r.Intents[0].Id.Should().Be(active.Id, "the active intent is listed first");
         r.Intents.Select(i => i.Id).Should().Contain(new[] { completed.Id, rolledBack.Id });
 
         var activeRow = r.Intents.Single(i => i.Id == active.Id);

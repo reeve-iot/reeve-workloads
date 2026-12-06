@@ -63,7 +63,7 @@ internal sealed class DockerWorkloadProviderProbe : IWorkloadProviderProbe
         };
     }
 
-    private static IReadOnlyList<string> ProjectWarnings(IReadOnlyList<PreflightCheck> checks)
+    private static List<string> ProjectWarnings(IReadOnlyList<PreflightCheck> checks)
         => checks.Where(c => !c.Passed).Select(c => $"{c.Id}: {c.Message}").ToList();
 
     private static string Summarize(DockerPreflightResult preflight, int blockingErrors)

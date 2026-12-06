@@ -73,7 +73,7 @@ public sealed class WorkloadKubernetesWatchSourceTests
         var source = h.Build();
         await source.StartAsync(h.Sink, CancellationToken.None);
 
-        await h.Sink.WaitUntilAsync(() => h.Sink.DirtyInstances.Count >= 2, Timeout5);
+        await RecordingSink.WaitUntilAsync(() => h.Sink.DirtyInstances.Count >= 2, Timeout5);
 
         h.Sink.DirtyInstances.Should().BeEquivalentTo(new[] { InstanceX, InstanceY });
         h.Sink.DirtyInstances.Should().NotContain(Guid.Empty, "an object without a parseable GUID label is ignored, never mapped to a name");
@@ -90,7 +90,7 @@ public sealed class WorkloadKubernetesWatchSourceTests
         var source = h.Build();
         await source.StartAsync(h.Sink, CancellationToken.None);
 
-        await h.Sink.WaitUntilAsync(() => h.Sink.LastHealth == WorkloadWatchHealth.Connected, Timeout5);
+        await RecordingSink.WaitUntilAsync(() => h.Sink.LastHealth == WorkloadWatchHealth.Connected, Timeout5);
 
         h.Sink.LastHealth.Should().Be(WorkloadWatchHealth.Connected);
 
@@ -109,7 +109,7 @@ public sealed class WorkloadKubernetesWatchSourceTests
         var source = h.Build();
         await source.StartAsync(h.Sink, CancellationToken.None);
 
-        await h.Sink.WaitUntilAsync(() => h.Sink.AllDirtyCount >= 1, Timeout5);
+        await RecordingSink.WaitUntilAsync(() => h.Sink.AllDirtyCount >= 1, Timeout5);
         await h.WaitUntilAsync(() => h.WatchCallCount >= 2, Timeout5);
 
         h.Sink.AllDirtyCount.Should().BeGreaterThanOrEqualTo(1, "a 410 re-lists and reconciles all");
@@ -229,7 +229,7 @@ public sealed class WorkloadKubernetesWatchSourceTests
 
         var source = h.Build();
         await source.StartAsync(h.Sink, CancellationToken.None);
-        await h.Sink.WaitUntilAsync(() => h.Sink.LastHealth == WorkloadWatchHealth.Connected, Timeout5);
+        await RecordingSink.WaitUntilAsync(() => h.Sink.LastHealth == WorkloadWatchHealth.Connected, Timeout5);
 
         await source.StopAsync(CancellationToken.None);
 
@@ -253,7 +253,7 @@ public sealed class WorkloadKubernetesWatchSourceTests
         var source = h.Build();
         await source.StartAsync(h.Sink, CancellationToken.None);
         await source.StartAsync(h.Sink, CancellationToken.None);
-        await h.Sink.WaitUntilAsync(() => h.Sink.LastHealth == WorkloadWatchHealth.Connected, Timeout5);
+        await RecordingSink.WaitUntilAsync(() => h.Sink.LastHealth == WorkloadWatchHealth.Connected, Timeout5);
 
         await source.StopAsync(CancellationToken.None);
         await source.StopAsync(CancellationToken.None);
@@ -459,7 +459,7 @@ public sealed class WorkloadKubernetesWatchSourceTests
             lock (_gate) { _health.Add(health); }
         }
 
-        public async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
+        public static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
         {
             var deadline = DateTime.UtcNow + timeout;
             while (DateTime.UtcNow < deadline)

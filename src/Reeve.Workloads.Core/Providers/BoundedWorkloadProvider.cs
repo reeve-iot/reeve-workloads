@@ -81,7 +81,7 @@ internal sealed class BoundedWorkloadProvider : IWorkloadProvider
             token => inner.GetStatusesAsync(references, token),
             elapsed => Unknown(references, $"The provider did not answer within {elapsed}."));
 
-    private static IReadOnlyDictionary<WorkloadRef, WorkloadStatus> Unknown(
+    private static Dictionary<WorkloadRef, WorkloadStatus> Unknown(
         IReadOnlyList<WorkloadRef> references, string message)
     {
         var statuses = new Dictionary<WorkloadRef, WorkloadStatus>(references.Count);
