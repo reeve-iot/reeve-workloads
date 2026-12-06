@@ -45,7 +45,7 @@ internal class KubernetesPvcInspector : IKubernetesPvcInspector
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Reading PVC {Pvc} in {Namespace} failed; treating binding as unknown.", pvcName, ns);
+            logger.PvcReadFailed(ex, pvcName, ns);
             return new PvcBinding { Name = pvcName, Bound = false, Phase = string.Empty, BindingUnreadable = true };
         }
 
@@ -92,7 +92,7 @@ internal class KubernetesPvcInspector : IKubernetesPvcInspector
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Reading live PVC status for {Pvc} in {Namespace} failed; reporting resize state Unknown.", pvcName, ns);
+            logger.PvcLiveStatusReadFailed(ex, pvcName, ns);
             return new PvcLiveStatus
             {
                 Name = pvcName,
@@ -135,9 +135,7 @@ internal class KubernetesPvcInspector : IKubernetesPvcInspector
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex,
-                "Deleting PVC {Pvc} in {Namespace} failed.",
-                pvcName, ns);
+            logger.PvcDeleteFailed(ex, pvcName, ns);
             return false;
         }
     }
@@ -215,8 +213,23 @@ internal class KubernetesPvcInspector : IKubernetesPvcInspector
         }
         catch (Exception ex)
         {
-            logger.LogDebug(ex, "Reading PV {Pv} node-affinity for PVC {Pvc} in {Namespace} failed; bound node unknown.", pvName, pvcName, ns);
+            logger.PvNodeAffinityReadFailed(ex, pvName, pvcName, ns);
             return (null, false);
         }
     }
+}
+
+internal static partial class KubernetesPvcInspectorLog
+{
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Reading PVC {Pvc} in {Namespace} failed; treating binding as unknown.")]
+    internal static partial void PvcReadFailed(this ILogger logger, Exception exception, string pvc, string @namespace);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Reading live PVC status for {Pvc} in {Namespace} failed; reporting resize state Unknown.")]
+    internal static partial void PvcLiveStatusReadFailed(this ILogger logger, Exception exception, string pvc, string @namespace);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Deleting PVC {Pvc} in {Namespace} failed.")]
+    internal static partial void PvcDeleteFailed(this ILogger logger, Exception exception, string pvc, string @namespace);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Reading PV {Pv} node-affinity for PVC {Pvc} in {Namespace} failed; bound node unknown.")]
+    internal static partial void PvNodeAffinityReadFailed(this ILogger logger, Exception exception, string pv, string pvc, string @namespace);
 }

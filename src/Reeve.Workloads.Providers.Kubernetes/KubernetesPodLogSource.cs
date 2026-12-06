@@ -56,11 +56,7 @@ internal sealed class KubernetesPodLogSource : IKubernetesPodLogSource
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(
-                ex,
-                "Listing pods for log read failed (namespace {Namespace}, selector {Selector}); returning no pods.",
-                @namespace,
-                labelSelector);
+            _logger.PodListFailed(ex, @namespace, labelSelector);
             return [];
         }
     }
@@ -103,12 +99,7 @@ internal sealed class KubernetesPodLogSource : IKubernetesPodLogSource
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(
-                ex,
-                "Reading pod log failed (pod {Pod}, namespace {Namespace}, previous {Previous}); returning no text.",
-                podName,
-                @namespace,
-                previous);
+            _logger.PodLogReadFailed(ex, podName, @namespace, previous);
             return null;
         }
     }
@@ -145,7 +136,7 @@ internal sealed class KubernetesPodLogSource : IKubernetesPodLogSource
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Reading events for pod {Pod} in {Namespace} failed; returning none.", podName, @namespace);
+            _logger.PodEventsReadFailed(ex, podName, @namespace);
             return [];
         }
     }
@@ -173,4 +164,16 @@ internal sealed class KubernetesPodLogSource : IKubernetesPodLogSource
                 && annotations.TryGetValue(NetworkStatusAnnotationKey, out var status) ? status : null,
         };
     }
+}
+
+internal static partial class KubernetesPodLogSourceLog
+{
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Listing pods for log read failed (namespace {Namespace}, selector {Selector}); returning no pods.")]
+    internal static partial void PodListFailed(this ILogger logger, Exception exception, string @namespace, string selector);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Reading pod log failed (pod {Pod}, namespace {Namespace}, previous {Previous}); returning no text.")]
+    internal static partial void PodLogReadFailed(this ILogger logger, Exception exception, string pod, string @namespace, bool previous);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Reading events for pod {Pod} in {Namespace} failed; returning none.")]
+    internal static partial void PodEventsReadFailed(this ILogger logger, Exception exception, string pod, string @namespace);
 }

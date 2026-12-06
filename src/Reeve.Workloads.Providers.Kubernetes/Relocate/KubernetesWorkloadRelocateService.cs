@@ -102,9 +102,7 @@ internal sealed class KubernetesWorkloadRelocateService : IWorkloadRelocateServi
 
         if (instance.IsHeldByHost)
         {
-            logger.LogInformation(
-                "workloads.relocate: instance={InstanceId} refused — the host holds it suspended; only the host resumes it.",
-                instance.Id);
+            logger.RelocateRefusedHeldByHost(instance.Id);
             return RelocateResult.NotMutable();
         }
 
@@ -206,10 +204,10 @@ internal sealed class KubernetesWorkloadRelocateService : IWorkloadRelocateServi
         }
         else
         {
-            logger.LogInformation(
-                "workloads.relocate: instance={InstanceId} moved to selector={Selector}.",
-                instance.Id,
-                string.Join(",", newNodeSelector.Select(kv => $"{kv.Key}={kv.Value}")));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.Relocated(instance.Id, string.Join(",", newNodeSelector.Select(kv => $"{kv.Key}={kv.Value}")));
+            }
         }
 
         return RelocateResult.Relocated(plan);
@@ -339,4 +337,13 @@ internal sealed class KubernetesWorkloadRelocateService : IWorkloadRelocateServi
             instance.Id,
             inputs.InstallationId,
             inputs.ProductImages);
+}
+
+internal static partial class KubernetesWorkloadRelocateServiceLog
+{
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.relocate: instance={InstanceId} refused — the host holds it suspended; only the host resumes it.")]
+    internal static partial void RelocateRefusedHeldByHost(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "workloads.relocate: instance={InstanceId} moved to selector={Selector}.")]
+    internal static partial void Relocated(this ILogger logger, Guid instanceId, string selector);
 }
