@@ -743,7 +743,7 @@ public sealed class WorkloadStateTransitionException : InvalidOperationException
 /// so it is exhaustively unit-testable; self-transitions are handled by the entity, not this table.</summary>
 public static class WorkloadInstanceStateMachine
 {
-    private static readonly IReadOnlyDictionary<WorkloadInstanceState, IReadOnlySet<WorkloadInstanceState>> Allowed =
+    private static readonly Dictionary<WorkloadInstanceState, IReadOnlySet<WorkloadInstanceState>> Allowed =
         new Dictionary<WorkloadInstanceState, IReadOnlySet<WorkloadInstanceState>>
         {
             [WorkloadInstanceState.PendingConfiguration] = Set(

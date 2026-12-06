@@ -34,7 +34,7 @@ internal sealed class KubernetesWorkloadPreflightChecker
 
     private const string PsaRestrictedAllowedCapability = "NET_BIND_SERVICE";
 
-    private static readonly IReadOnlySet<string> PsaBaselineAllowedCapabilities = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> PsaBaselineAllowedCapabilities = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "AUDIT_WRITE", "CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "MKNOD",
         "NET_BIND_SERVICE", "SETFCAP", "SETGID", "SETPCAP", "SETUID", "SYS_CHROOT",

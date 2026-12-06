@@ -16,7 +16,7 @@ public sealed class WorkloadOrchestratorSettingsService : IWorkloadOrchestratorS
     private readonly IWorkloadOrchestratorSettingsSource source;
     private readonly IWorkloadOrchestratorSettingsRules rules;
     private readonly ICompiledProviderCatalog catalog;
-    private readonly IReadOnlyDictionary<WorkloadProviderId, IWorkloadProviderProbe> probes;
+    private readonly Dictionary<WorkloadProviderId, IWorkloadProviderProbe> probes;
     private readonly EffectiveProviderResolver resolver;
 
     public WorkloadOrchestratorSettingsService(

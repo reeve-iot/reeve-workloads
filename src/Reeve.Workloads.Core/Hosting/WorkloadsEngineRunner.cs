@@ -8,7 +8,7 @@ internal sealed class WorkloadsEngineRunner
 {
     private readonly IWorkloadLeaderElection election;
 
-    private readonly IReadOnlyList<IWorkloadEngineUnit> units;
+    private readonly List<IWorkloadEngineUnit> units;
 
     private readonly WorkloadsEngineHostingOptions options;
     private readonly ILogger<WorkloadsEngineRunner> logger;

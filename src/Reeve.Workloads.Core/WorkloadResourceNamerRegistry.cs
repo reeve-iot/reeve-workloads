@@ -11,7 +11,7 @@ namespace Reeve.Workloads.Core;
 /// at all could not be materialized, so there is no "no namer" answer to give.</remarks>
 public sealed class WorkloadResourceNamerRegistry : IWorkloadResourceNamerRegistry
 {
-    private readonly IReadOnlyDictionary<WorkloadProviderId, IWorkloadResourceNamer> byProvider;
+    private readonly Dictionary<WorkloadProviderId, IWorkloadResourceNamer> byProvider;
 
     public WorkloadResourceNamerRegistry(IEnumerable<IWorkloadResourceNamer> namers)
     {
