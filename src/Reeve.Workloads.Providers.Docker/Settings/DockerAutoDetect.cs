@@ -37,11 +37,16 @@ internal sealed class DockerAutoDetect : IWorkloadProviderAutoDetect
         }
         catch (Exception ex)
         {
-            logger.LogDebug(
-                ex,
-                "Docker auto-detect found no usable daemon at {SocketUri}; the chain moves on.",
-                socketUri ?? "the platform default socket");
+            logger.NoUsableDaemon(ex, socketUri ?? "the platform default socket");
             return false;
         }
     }
+}
+
+internal static partial class DockerAutoDetectLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Docker auto-detect found no usable daemon at {SocketUri}; the chain moves on.")]
+    internal static partial void NoUsableDaemon(this ILogger logger, Exception exception, string socketUri);
 }

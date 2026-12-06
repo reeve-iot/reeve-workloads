@@ -41,25 +41,19 @@ internal sealed class ManualWorkloadProvider : IWorkloadProvider
 
     public Task TeardownAsync(WorkloadRef reference, bool retainVolumes, CancellationToken cancellationToken = default)
     {
-        _logger.LogDebug(
-            "Manual teardown of instance {InstanceId} is a no-op — the operator removes their own deployment.",
-            reference.InstanceId);
+        _logger.TeardownIsNoOp(reference.InstanceId);
         return Task.CompletedTask;
     }
 
     public Task SuspendAsync(WorkloadRef reference, CancellationToken cancellationToken = default)
     {
-        _logger.LogDebug(
-            "Manual suspend of instance {InstanceId} is a no-op — Reeve cannot pause the operator's deployment.",
-            reference.InstanceId);
+        _logger.SuspendIsNoOp(reference.InstanceId);
         return Task.CompletedTask;
     }
 
     public Task ResumeAsync(WorkloadRef reference, CancellationToken cancellationToken = default)
     {
-        _logger.LogDebug(
-            "Manual resume of instance {InstanceId} is a no-op — Reeve cannot start the operator's deployment.",
-            reference.InstanceId);
+        _logger.ResumeIsNoOp(reference.InstanceId);
         return Task.CompletedTask;
     }
 
@@ -81,9 +75,7 @@ internal sealed class ManualWorkloadProvider : IWorkloadProvider
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex,
-                "Manual GetStatus of instance {InstanceId} could not read whether it is live; reporting Unknown.",
-                reference.InstanceId);
+            _logger.GetStatusLivenessUnreadable(ex, reference.InstanceId);
             return new WorkloadStatus
             {
                 Phase = WorkloadProviderPhase.Unknown,
@@ -152,4 +144,27 @@ internal sealed class ManualWorkloadProvider : IWorkloadProvider
                 PreflightSeverity.Info));
         }
     }
+}
+
+internal static partial class ManualWorkloadProviderLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Manual teardown of instance {InstanceId} is a no-op — the operator removes their own deployment.")]
+    internal static partial void TeardownIsNoOp(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Manual suspend of instance {InstanceId} is a no-op — Reeve cannot pause the operator's deployment.")]
+    internal static partial void SuspendIsNoOp(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Manual resume of instance {InstanceId} is a no-op — Reeve cannot start the operator's deployment.")]
+    internal static partial void ResumeIsNoOp(this ILogger logger, Guid instanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Manual GetStatus of instance {InstanceId} could not read whether it is live; reporting Unknown.")]
+    internal static partial void GetStatusLivenessUnreadable(this ILogger logger, Exception exception, Guid instanceId);
 }

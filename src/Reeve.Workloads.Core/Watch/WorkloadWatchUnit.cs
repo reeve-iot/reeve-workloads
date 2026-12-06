@@ -132,9 +132,11 @@ internal sealed class WorkloadWatchUnit : IWorkloadEngineUnit, IWorkloadWatchSin
                 return;
             }
 
-            logger.LogInformation(
-                "Workload watch moves from provider(s) {Previous} to {Watched}: the effective provider, or the providers live instances are bound to, now need a different set of watch sources.",
-                Describe(watchedProviders), Describe(providers));
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.WatchSourcesChanging(Describe(watchedProviders), Describe(providers));
+            }
+
             await StopSourcesAsync(CancellationToken.None).ConfigureAwait(false);
             await StartSourcesAsync(providers, token).ConfigureAwait(false);
         }
@@ -179,9 +181,10 @@ internal sealed class WorkloadWatchUnit : IWorkloadEngineUnit, IWorkloadWatchSin
 
         await StartSourcesAsync(providers, token).ConfigureAwait(false);
 
-        logger.LogInformation(
-            "Workload watcher started (watched provider(s) {Watched}, {SourceCount} source(s) hosted, debounce {Debounce}).",
-            Describe(providers), startedSources.Count, watchOptions.DebounceWindow);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.WatcherStarted(Describe(providers), startedSources.Count, watchOptions.DebounceWindow);
+        }
     }
 
     private HashSet<WorkloadProviderId> WithSource(IReadOnlySet<WorkloadProviderId> providers)
@@ -197,9 +200,11 @@ internal sealed class WorkloadWatchUnit : IWorkloadEngineUnit, IWorkloadWatchSin
         {
             if (providers is null || !providers.Contains(source.Provider))
             {
-                logger.LogDebug(
-                    "Workload watch source for provider {Provider} NOT started (watched provider(s) {Watched}) — poll-only for it.",
-                    source.Provider, Describe(providers));
+                if (logger.IsEnabled(LogLevel.Debug))
+                {
+                    logger.WatchSourceNotStarted(source.Provider, Describe(providers));
+                }
+
                 continue;
             }
 
@@ -316,7 +321,7 @@ internal sealed class WorkloadWatchUnit : IWorkloadEngineUnit, IWorkloadWatchSin
     void IWorkloadWatchSink.AllDirty() => coalescer?.MarkAllDirty();
 
     void IWorkloadWatchSink.ReportHealth(WorkloadProviderId provider, WorkloadWatchHealth health)
-        => logger.LogDebug("Workload watch for provider {Provider} reports {Health}.", provider, health);
+        => logger.WatchHealthReported(provider, health);
 
     internal IWorkloadWatchSink Sink => this;
 
@@ -338,4 +343,25 @@ internal sealed class WorkloadWatchUnit : IWorkloadEngineUnit, IWorkloadWatchSin
         c.CycleDrained += Handler;
         return tcs.Task.WaitAsync(timeout);
     }
+}
+
+internal static partial class WorkloadWatchUnitLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Workload watch moves from provider(s) {Previous} to {Watched}: the effective provider, or the providers live instances are bound to, now need a different set of watch sources.")]
+    internal static partial void WatchSourcesChanging(this ILogger logger, string previous, string watched);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Workload watcher started (watched provider(s) {Watched}, {SourceCount} source(s) hosted, debounce {Debounce}).")]
+    internal static partial void WatcherStarted(this ILogger logger, string watched, int sourceCount, TimeSpan debounce);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Workload watch source for provider {Provider} NOT started (watched provider(s) {Watched}) — poll-only for it.")]
+    internal static partial void WatchSourceNotStarted(this ILogger logger, WorkloadProviderId provider, string watched);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Workload watch for provider {Provider} reports {Health}.")]
+    internal static partial void WatchHealthReported(this ILogger logger, WorkloadProviderId provider, WorkloadWatchHealth health);
 }

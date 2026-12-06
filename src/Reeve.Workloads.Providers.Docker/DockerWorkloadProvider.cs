@@ -256,8 +256,7 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
             var current = await _containerManager.FindContainerAsync(client, reference, cancellationToken).ConfigureAwait(false);
             if (current is null)
             {
-                _logger.LogDebug("{Op} of instance {InstanceId}: no container found; no-op.",
-                    run ? "Resume" : "Suspend", reference.InstanceId);
+                _logger.NoContainerToSuspendOrResume(run ? "Resume" : "Suspend", reference.InstanceId);
                 return;
             }
 
@@ -296,7 +295,7 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "GetStatus of instance {InstanceId} failed; reporting Unknown.", reference.InstanceId);
+            _logger.GetStatusFailed(ex, reference.InstanceId);
             return new WorkloadStatus
             {
                 Phase = WorkloadProviderPhase.Unknown,
@@ -324,7 +323,7 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Fleet GetStatus of {Count} instances failed; reporting Unknown.", references.Count);
+            _logger.FleetGetStatusFailed(ex, references.Count);
 
             var unreachable = new Dictionary<WorkloadRef, WorkloadStatus>(references.Count);
             foreach (var reference in references)
@@ -413,7 +412,7 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "GetRecentLogs of instance {InstanceId} could not read logs; returning empty.", reference.InstanceId);
+            _logger.GetRecentLogsFailed(ex, reference.InstanceId);
             return WorkloadLogs.Empty();
         }
     }
@@ -444,9 +443,11 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex,
-                "Could not list the docker networks to check that the attachment(s) [{Attachments}] exist.",
-                string.Join(", ", attachments));
+            if (_logger.IsEnabled(LogLevel.Debug))
+            {
+                _logger.AttachmentNetworksNotListed(ex, string.Join(", ", attachments));
+            }
+
             return WorkloadAttachmentExistence.Unreadable(
                 "the docker daemon could not be asked which networks exist");
         }
@@ -533,4 +534,24 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
 
         public void Report(T value) => onReport(value);
     }
+}
+
+internal static partial class DockerWorkloadProviderLog
+{
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Op} of instance {InstanceId}: no container found; no-op.")]
+    internal static partial void NoContainerToSuspendOrResume(this ILogger logger, string op, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "GetStatus of instance {InstanceId} failed; reporting Unknown.")]
+    internal static partial void GetStatusFailed(this ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Fleet GetStatus of {Count} instances failed; reporting Unknown.")]
+    internal static partial void FleetGetStatusFailed(this ILogger logger, Exception exception, int count);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "GetRecentLogs of instance {InstanceId} could not read logs; returning empty.")]
+    internal static partial void GetRecentLogsFailed(this ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Could not list the docker networks to check that the attachment(s) [{Attachments}] exist.")]
+    internal static partial void AttachmentNetworksNotListed(this ILogger logger, Exception exception, string attachments);
 }

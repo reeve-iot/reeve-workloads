@@ -72,9 +72,7 @@ internal sealed class WorkloadUpdateWalkUnit : IWorkloadEngineUnit, IWorkloadUpd
 
         loop = Task.Run(() => RunAsync(token), CancellationToken.None);
 
-        logger.LogInformation(
-            "Workload update walk started (working tick {WorkingTick}, idle fallback {IdleFallback}).",
-            options.WorkingTickInterval, options.IdleFallbackInterval);
+        logger.WalkStarted(options.WorkingTickInterval, options.IdleFallbackInterval);
         return Task.CompletedTask;
     }
 
@@ -269,9 +267,7 @@ internal sealed class WorkloadUpdateWalkUnit : IWorkloadEngineUnit, IWorkloadUpd
         walking.Intent = intent;
         var result = await scope.ServiceProvider.GetRequiredService<WorkloadUpdateOrchestrator>()
             .WalkAsync(intent, token).ConfigureAwait(false);
-        logger.LogDebug(
-            "Walked update intent {IntentId} (group {GroupId}): {Phase} ({Progressed}) — {Detail}.",
-            intent.Id, group, result.Phase, result.Progressed ? "advanced" : "stayed", result.Detail);
+        logger.IntentWalked(intent.Id, group, result.Phase, result.Progressed ? "advanced" : "stayed", result.Detail);
 
         return (!result.IsTerminal, result.IsTerminal ? null : result.WalkFault);
     }
@@ -291,9 +287,7 @@ internal sealed class WorkloadUpdateWalkUnit : IWorkloadEngineUnit, IWorkloadUpd
 
             if (walking.MovedByAnotherWriter(intent))
             {
-                logger.LogInformation(
-                    "Update intent {IntentId} was moved to {Phase} by another writer while it was walked; that is not a walk fault.",
-                    intentId, intent.Phase);
+                logger.IntentMovedByAnotherWriter(intentId, intent.Phase);
                 return;
             }
 
@@ -312,4 +306,23 @@ internal sealed class WorkloadUpdateWalkUnit : IWorkloadEngineUnit, IWorkloadUpd
                 intentId);
         }
     }
+}
+
+internal static partial class WorkloadUpdateWalkUnitLog
+{
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Workload update walk started (working tick {WorkingTick}, idle fallback {IdleFallback}).")]
+    internal static partial void WalkStarted(this ILogger logger, TimeSpan workingTick, TimeSpan idleFallback);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "Walked update intent {IntentId} (group {GroupId}): {Phase} ({Progressed}) — {Detail}.")]
+    internal static partial void IntentWalked(
+        this ILogger logger, Guid intentId, Guid groupId, WorkloadUpdatePhase phase, string progressed, string? detail);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Update intent {IntentId} was moved to {Phase} by another writer while it was walked; that is not a walk fault.")]
+    internal static partial void IntentMovedByAnotherWriter(this ILogger logger, Guid intentId, WorkloadUpdatePhase phase);
 }
