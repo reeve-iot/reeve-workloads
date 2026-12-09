@@ -10,6 +10,7 @@ namespace Reeve.Workloads.Core;
 
 internal sealed partial class UnpinnedReferenceRolloutGuard(IDataProtectionProvider protectionProvider)
 {
+    private const string ProtectorPurpose = "Reeve.Workloads.ReferenceRolloutKey";
     private readonly IDataProtectionProvider _protectionProvider = protectionProvider;
 
     internal sealed record CheckResult(string? ChangedParameter, string? PendingState);
@@ -216,7 +217,7 @@ internal sealed partial class UnpinnedReferenceRolloutGuard(IDataProtectionProvi
         {
             key = RandomNumberGenerator.GetBytes(32);
             state ??= NewState(id);
-            state.ProtectedKey = _protectionProvider.CreateProtector("Reeve.Workloads.ReferenceRolloutKey", id.ToString("N"))
+            state.ProtectedKey = _protectionProvider.CreateProtector(ProtectorPurpose, id.ToString("N"))
                 .Protect(Convert.ToBase64String(key));
         }
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -239,7 +240,7 @@ internal sealed partial class UnpinnedReferenceRolloutGuard(IDataProtectionProvi
     private byte[]? UnprotectKey(Guid id, string? protectedKey)
     {
         if (protectedKey is null) return null;
-        var text = _protectionProvider.CreateProtector("Reeve.Workloads.ReferenceRolloutKey", id.ToString("N")).Unprotect(protectedKey);
+        var text = _protectionProvider.CreateProtector(ProtectorPurpose, id.ToString("N")).Unprotect(protectedKey);
         return Convert.FromBase64String(text);
     }
 
@@ -252,7 +253,7 @@ internal sealed partial class UnpinnedReferenceRolloutGuard(IDataProtectionProvi
         if (createKey)
         {
             var key = RandomNumberGenerator.GetBytes(32);
-            state.ProtectedKey = _protectionProvider.CreateProtector("Reeve.Workloads.ReferenceRolloutKey", id.ToString("N"))
+            state.ProtectedKey = _protectionProvider.CreateProtector(ProtectorPurpose, id.ToString("N"))
                 .Protect(Convert.ToBase64String(key));
         }
         return state;
@@ -283,7 +284,7 @@ internal sealed partial class UnpinnedReferenceRolloutGuard(IDataProtectionProvi
         var key = UnprotectKey(id, state.ProtectedKey);
         if (key is not null) return key;
         key = RandomNumberGenerator.GetBytes(32);
-        state.ProtectedKey = _protectionProvider.CreateProtector("Reeve.Workloads.ReferenceRolloutKey", id.ToString("N"))
+        state.ProtectedKey = _protectionProvider.CreateProtector(ProtectorPurpose, id.ToString("N"))
             .Protect(Convert.ToBase64String(key));
         return key;
     }

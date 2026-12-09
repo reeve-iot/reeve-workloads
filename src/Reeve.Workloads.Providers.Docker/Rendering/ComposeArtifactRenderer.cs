@@ -19,6 +19,7 @@ namespace Reeve.Workloads.Providers.Docker.Rendering;
 /// service, image passed through verbatim, restart: unless-stopped, sorted env, host-published ports, mapped privileges, and PVC-backed volumes as named volumes using the same naming scheme the future docker provider will manage, so data survives a later adoption.</summary>
 public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
 {
+    private const string ListItemPrefix = "      - ";
     /// <summary>The format this renderer declares: <c>compose</c>.</summary>
     public static WorkloadArtifactFormatId FormatId { get; } = WorkloadArtifactFormatId.Parse("compose");
 
@@ -90,10 +91,10 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         }
 
         sb.Append("    networks:\n");
-        sb.Append("      - ").Append(DockerProviderConstants.DefaultNetworkName).Append('\n');
+        sb.Append(ListItemPrefix).Append(DockerProviderConstants.DefaultNetworkName).Append('\n');
         foreach (var name in attachments)
         {
-            sb.Append("      - ").Append(ComposePlainOrQuotedValue(name)).Append('\n');
+            sb.Append(ListItemPrefix).Append(ComposePlainOrQuotedValue(name)).Append('\n');
         }
     }
 
@@ -182,10 +183,10 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         sb.Append("    cap_drop:\n");
         sb.Append("      - ALL\n");
         sb.Append("    security_opt:\n");
-        sb.Append("      - ").Append(DockerPrivilegeRenderer.NoNewPrivileges).Append(":true\n");
+        sb.Append(ListItemPrefix).Append(DockerPrivilegeRenderer.NoNewPrivileges).Append(":true\n");
         if (appArmorProfile is not null)
         {
-            sb.Append("      - ").Append(ComposeValue(DockerPrivilegeRenderer.AppArmorSecurityOption(appArmorProfile))).Append('\n');
+            sb.Append(ListItemPrefix).Append(ComposeValue(DockerPrivilegeRenderer.AppArmorSecurityOption(appArmorProfile))).Append('\n');
         }
 
         // Without consent to run as root the service runs as a fixed non-root user: compose cannot read the image's
@@ -208,7 +209,7 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
             sb.Append("    cap_add:\n");
             foreach (var cap in priv.Capabilities.OrderBy(c => c, StringComparer.Ordinal))
             {
-                sb.Append("      - ").Append(ComposePlainOrQuotedValue(cap)).Append('\n');
+                sb.Append(ListItemPrefix).Append(ComposePlainOrQuotedValue(cap)).Append('\n');
             }
         }
 
@@ -223,7 +224,7 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
             sb.Append("    devices:\n");
             foreach (var dev in devices.OrderBy(d => d, StringComparer.Ordinal))
             {
-                sb.Append("      - ").Append(ComposeValue($"{dev}:{dev}")).Append('\n');
+                sb.Append(ListItemPrefix).Append(ComposeValue($"{dev}:{dev}")).Append('\n');
             }
         }
 
@@ -264,26 +265,26 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         var lines = new List<string>();
         foreach (var v in named)
         {
-            lines.Add("      - " + ComposeValue(v.ReadOnly ? $"{v.VolumeName}:{v.MountPath}:ro" : $"{v.VolumeName}:{v.MountPath}"));
+            lines.Add(ListItemPrefix + ComposeValue(v.ReadOnly ? $"{v.VolumeName}:{v.MountPath}:ro" : $"{v.VolumeName}:{v.MountPath}"));
         }
 
         var nodeLocalState = spec.Privileges?.NodeLocalState;
         if (nodeLocalState is { } nls && !string.IsNullOrEmpty(nls.HostPath))
         {
-            lines.Add("      - " + ComposeValue($"{nls.HostPath}:{nls.HostPath}"));
+            lines.Add(ListItemPrefix + ComposeValue($"{nls.HostPath}:{nls.HostPath}"));
         }
 
         var dbus = spec.Privileges?.DbusHostPath;
         if (!string.IsNullOrEmpty(dbus))
         {
-            lines.Add("      - " + ComposeValue($"{dbus}:{dbus}:ro"));
+            lines.Add(ListItemPrefix + ComposeValue($"{dbus}:{dbus}:ro"));
         }
 
         foreach (var hp in spec.Privileges?.HostPaths ?? [])
         {
             if (!string.IsNullOrEmpty(hp.HostPath) && !string.IsNullOrEmpty(hp.MountPath))
             {
-                lines.Add("      - " + ComposeValue($"{hp.HostPath}:{hp.MountPath}:ro"));
+                lines.Add(ListItemPrefix + ComposeValue($"{hp.HostPath}:{hp.MountPath}:ro"));
             }
         }
 

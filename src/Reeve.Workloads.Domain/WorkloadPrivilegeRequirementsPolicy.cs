@@ -14,6 +14,7 @@ namespace Reeve.Workloads.Domain;
 /// from a workload or a desired spec. The record is vocabulary the ports carry; these rules are the domain's.</summary>
 public static class WorkloadPrivilegeRequirementsPolicy
 {
+    private const string NoneLabel = "(none)";
     extension(WorkloadPrivilegeRequirements profile)
     {
         public bool Covers(WorkloadPrivilegeRequirements desired, out IReadOnlyList<string> violations)
@@ -72,8 +73,8 @@ public static class WorkloadPrivilegeRequirementsPolicy
             if (!string.Equals(desired.UnsupportedPodPatchDigest, profile.UnsupportedPodPatchDigest, StringComparison.Ordinal))
             {
                 reasons.Add(
-                    $"Patch: desired unsupportedPodPatch digest '{desired.UnsupportedPodPatchDigest ?? "(none)"}' " +
-                    $"!= covered '{profile.UnsupportedPodPatchDigest ?? "(none)"}'.");
+                    $"Patch: desired unsupportedPodPatch digest '{desired.UnsupportedPodPatchDigest ?? NoneLabel}' " +
+                    $"!= covered '{profile.UnsupportedPodPatchDigest ?? NoneLabel}'.");
             }
 
             if (desired.AppArmorProfile is { } desiredAppArmorProfile
@@ -210,8 +211,8 @@ public static class WorkloadPrivilegeRequirementsPolicy
             if (!string.Equals(old.UnsupportedPodPatchDigest, @new.UnsupportedPodPatchDigest, StringComparison.Ordinal))
             {
                 escalated.Add(
-                    $"Patch: unsupportedPodPatch digest '{old.UnsupportedPodPatchDigest ?? "(none)"}' → " +
-                    $"'{@new.UnsupportedPodPatchDigest ?? "(none)"}'");
+                    $"Patch: unsupportedPodPatch digest '{old.UnsupportedPodPatchDigest ?? NoneLabel}' → " +
+                    $"'{@new.UnsupportedPodPatchDigest ?? NoneLabel}'");
             }
 
             if (!string.Equals(old.AppArmorProfile, @new.AppArmorProfile, StringComparison.Ordinal))
@@ -425,7 +426,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
     }
 
     private static string DescribeDigest(string? digest)
-        => string.IsNullOrWhiteSpace(digest) ? "(none)"
+        => string.IsNullOrWhiteSpace(digest) ? NoneLabel
             : digest.Length <= 19 ? digest : digest[..19] + "…";
 
     private static string? NullIfBlank(string? value)
@@ -477,7 +478,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
     }
 
     private static string DescribeGroup(int? group)
-        => group is { } gid ? gid.ToString(System.Globalization.CultureInfo.InvariantCulture) : "(none)";
+        => group is { } gid ? gid.ToString(System.Globalization.CultureInfo.InvariantCulture) : NoneLabel;
 
     private static void DiffBool(List<string> escalated, List<string> narrowed, string field, bool old, bool @new)
     {

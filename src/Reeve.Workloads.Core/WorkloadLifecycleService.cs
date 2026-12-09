@@ -16,6 +16,8 @@ namespace Reeve.Workloads.Core;
 
 internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWorkloadDroppedWorkloadTeardown
 {
+    private const string NoneLabel = "(none)";
+    private const string ExistingClaimPrefix = "existingClaim.";
     private const int ConflictReapplyAttempts = 3;
 
     private readonly IWorkloadDeploymentContextSource contextSource;
@@ -93,7 +95,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         {
             if (await modules.TryAddAsync(candidate, cancellationToken).ConfigureAwait(false))
             {
-                logger.ModuleAdopted(candidate.GroupId, candidate.SourceKey, candidate.InstalledVersion ?? "(none)");
+                logger.ModuleAdopted(candidate.GroupId, candidate.SourceKey, candidate.InstalledVersion ?? NoneLabel);
                 return WorkloadGroupAdoptOutcome.Created;
             }
 
@@ -106,7 +108,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         {
             logger.LogWarning(
                 "Module '{GroupId}' is recorded at '{Recorded}'; adopting it at '{Adopted}' was refused. Moving a version is an update.",
-                existing.GroupId, existing.InstalledVersion ?? "(none)", candidate.InstalledVersion ?? "(none)");
+                existing.GroupId, existing.InstalledVersion ?? NoneLabel, candidate.InstalledVersion ?? NoneLabel);
             return WorkloadGroupAdoptOutcome.VersionMismatch;
         }
 
@@ -181,7 +183,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
 
         if (reinstall)
         {
-            logger.ModuleReinstalled(candidate.GroupId, candidate.SourceKey, candidate.InstalledVersion ?? "(none)", existingGroup!.SourceKey, existingGroup.InstalledVersion ?? "(none)");
+            logger.ModuleReinstalled(candidate.GroupId, candidate.SourceKey, candidate.InstalledVersion ?? NoneLabel, existingGroup!.SourceKey, existingGroup.InstalledVersion ?? NoneLabel);
             existingGroup.Reinstall(candidate.SourceKey, candidate.InstalledVersion, clock.UtcNow);
             await modules.UpdateAsync(existingGroup, cancellationToken).ConfigureAwait(false);
         }
@@ -254,7 +256,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         {
             logger.LogWarning(
                 "Module '{GroupId}' is recorded at '{Recorded}'; materializing it at '{Requested}' was refused. Moving a version is an update.",
-                recorded.GroupId, recorded.InstalledVersion ?? "(none)", candidate.InstalledVersion ?? "(none)");
+                recorded.GroupId, recorded.InstalledVersion ?? NoneLabel, candidate.InstalledVersion ?? NoneLabel);
             return WorkloadMaterializeResult.Refused(
                 WorkloadMaterializeOutcome.VersionMismatch,
                 $"Module '{recorded.GroupId}' is installed at {recorded.InstalledVersion ?? "(bundled)"}; moving it to {candidate.InstalledVersion ?? "(bundled)"} is an update.");
@@ -497,7 +499,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         if (manifest is null)
         {
             var restoreBindings = resolvedParameters
-                .Where(kv => kv.Key.StartsWith("existingClaim.", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(kv.Value))
+                .Where(kv => kv.Key.StartsWith(ExistingClaimPrefix, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(kv.Value))
                 .Select(kv => kv.Key)
                 .OrderBy(name => name, StringComparer.Ordinal)
                 .ToList();
@@ -546,7 +548,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         }
 
         var lateExistingClaims = resolvedParameters
-            .Where(kv => kv.Key.StartsWith("existingClaim.", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(kv.Value))
+            .Where(kv => kv.Key.StartsWith(ExistingClaimPrefix, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(kv.Value))
             .Select(kv => kv.Key)
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToList();
@@ -568,7 +570,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         CancellationToken cancellationToken)
     {
         var claims = resolvedParameters
-            .Where(kv => kv.Key.StartsWith("existingClaim.", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(kv.Value))
+            .Where(kv => kv.Key.StartsWith(ExistingClaimPrefix, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(kv.Value))
             .Select(kv => (Key: kv.Key, Value: kv.Value!.Trim()))
             .ToList();
         if (claims.Count == 0)
@@ -626,7 +628,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         var matchedRows = new List<RetainedVolume>();
         foreach (var claim in claims)
         {
-            var targetVolumeId = claim.Key["existingClaim.".Length..];
+            var targetVolumeId = claim.Key[ExistingClaimPrefix.Length..];
             var match = byName.TryGetValue(claim.Value, out var rows)
                 ? rows.FirstOrDefault(r =>
                     string.Equals(r.VolumeId, targetVolumeId, StringComparison.Ordinal)

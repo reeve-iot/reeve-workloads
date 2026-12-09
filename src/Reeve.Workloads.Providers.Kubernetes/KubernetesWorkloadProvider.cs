@@ -21,6 +21,8 @@ namespace Reeve.Workloads.Providers.Kubernetes;
 
 internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
 {
+    private const string SuspendOperation = "Suspend";
+    private const string ResumeOperation = "Resume";
     public const string FieldManager = "reeve-workloads";
 
     private const string AutoImagePullSecretSuffix = "-imagepull";
@@ -411,7 +413,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         if (string.IsNullOrWhiteSpace(ns))
         {
             _logger.LogWarning("{Op} of instance {InstanceId} skipped — workloads namespace not configured.",
-                suspended ? "Suspend" : "Resume", reference.InstanceId);
+                suspended ? SuspendOperation : ResumeOperation, reference.InstanceId);
             return;
         }
 
@@ -425,7 +427,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
 
             if (raw is null)
             {
-                _logger.WorkloadProviderUnreachable(suspended ? "Suspend" : "Resume", reference.InstanceId);
+                _logger.WorkloadProviderUnreachable(suspended ? SuspendOperation : ResumeOperation, reference.InstanceId);
                 return;
             }
 
@@ -439,7 +441,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
 
             if (!raw.Found)
             {
-                _logger.WorkloadObjectNotFound(suspended ? "Suspend" : "Resume", reference.InstanceId);
+                _logger.WorkloadObjectNotFound(suspended ? SuspendOperation : ResumeOperation, reference.InstanceId);
                 return;
             }
 
@@ -463,7 +465,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "{Op} of instance {InstanceId} failed (will retry).",
-                suspended ? "Suspend" : "Resume", reference.InstanceId);
+                suspended ? SuspendOperation : ResumeOperation, reference.InstanceId);
         }
     }
 
