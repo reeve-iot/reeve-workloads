@@ -13,7 +13,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.DataProtection.Abstractions" VersionOverride="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" VersionOverride="10.0.15" />
-    <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" VersionOverride="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" VersionOverride="10.0.15" />
   </ItemGroup>
 

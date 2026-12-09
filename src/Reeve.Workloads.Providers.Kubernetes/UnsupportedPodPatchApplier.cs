@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using k8s;
 using k8s.Models;
 using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
@@ -9,8 +10,10 @@ using Microsoft.AspNetCore.JsonPatch.SystemTextJson.Operations;
 
 namespace Reeve.Workloads.Providers.Kubernetes;
 
-internal sealed class UnsupportedPodPatchApplier
+internal sealed partial class UnsupportedPodPatchApplier
 {
+    private static readonly JsonSerializerOptions PatchValueOptions = new() { TypeInfoResolver = PatchValueJsonContext.Default };
+
     public RenderedKubernetesObjects Apply(RenderedKubernetesObjects rendered, string patchJson)
     {
         ArgumentNullException.ThrowIfNull(rendered);
@@ -38,7 +41,7 @@ internal sealed class UnsupportedPodPatchApplier
 
     private static JsonPatchDocument SingleOperation(string op, string path, string? from, JsonNode? value)
     {
-        var document = new JsonPatchDocument();
+        var document = new JsonPatchDocument { SerializerOptions = PatchValueOptions };
         document.Operations.Add(new Operation(op, path, from, value is null ? null : ElementOf(value)));
         return document;
     }
@@ -48,6 +51,10 @@ internal sealed class UnsupportedPodPatchApplier
         using var parsed = JsonDocument.Parse(value.ToJsonString());
         return parsed.RootElement.Clone();
     }
+
+    [JsonSerializable(typeof(JsonElement))]
+    [JsonSerializable(typeof(JsonNode))]
+    private sealed partial class PatchValueJsonContext : JsonSerializerContext;
 
     private static List<PatchOperation> Parse(string patchJson)
     {

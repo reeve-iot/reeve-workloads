@@ -22,7 +22,7 @@ providers.
 
 - The `Workloads:*` options bind through the configuration-binding source generator and are validated by generated
   `[OptionsValidator]` validators instead of `ValidateDataAnnotations`. Configuration keys, defaults and ranges are
-  unchanged.
+  unchanged. `Reeve.Workloads.Core` no longer depends on `Microsoft.Extensions.Options.DataAnnotations`.
 - The properties of `WorkloadReconcilerOptions`, `WorkloadWatchOptions`, `WorkloadProviderTimeoutOptions`,
   `WorkloadUpdateWalkOptions`, `WorkloadRetainedScanOptions`, `WorkloadRepairsOptions` and
   `WorkloadUpdateOrchestratorOptions` have `set` accessors instead of `init`, because the generator does not bind
@@ -43,6 +43,8 @@ providers.
 ### Host authors
 
 - Rebuild against this version: the options `init` to `set` change is a binary break.
+- A host that calls `ValidateDataAnnotations` itself references `Microsoft.Extensions.Options.DataAnnotations`
+  directly; Core no longer brings it in.
 - A NativeAOT host runs `ValidateHostPorts` in a test that builds the same composition instead of at boot, applies
   migrations from a script with `runMigrations: false`, and does not use the EF Core store or the Kubernetes
   provider. See [NativeAOT](docs/operations/host-setup.md#nativeaot).
