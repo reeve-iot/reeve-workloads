@@ -7,7 +7,7 @@ namespace Reeve.Workloads.Providers.Kubernetes;
 
 /// <summary>How the Kubernetes provider connects to its cluster. <see cref="InCluster"/> is ordinal 0 so an
 /// absent field deserializes unchanged; ordinals are APPEND-ONLY, never reordered.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter))]
+[JsonConverter(typeof(JsonStringEnumConverter<KubernetesConnectionMode>))]
 public enum KubernetesConnectionMode
 {
     /// <summary><c>inCluster</c>: the in-cluster ServiceAccount (the production default, unchanged). The dev/e2e
@@ -38,13 +38,13 @@ public sealed record KubernetesProviderSettings
     /// <summary>The inline kubeconfig used when <see cref="ConnectionMode"/> is RemoteKubeconfig. SECRET (masked on read,
     /// protected at rest by the host, `***` resolves to the stored value); MUST be self-contained — the backend cannot read `*-file` path references.</summary>
     [JsonPropertyName("kubeconfig")]
-    [MaxLength(65536)]
+    [StringLength(65536)]
     public string? Kubeconfig { get; init; }
 
     /// <summary>Optional context name to select within <see cref="Kubeconfig"/>; null uses the kubeconfig's
     /// <c>current-context</c>. Not a secret.</summary>
     [JsonPropertyName("kubeconfigContext")]
-    [MaxLength(253)]
+    [StringLength(253)]
     public string? KubeconfigContext { get; init; }
 
     /// <summary>Default StorageClass name for PVCs; null ⇒ cluster default.</summary>
@@ -72,5 +72,8 @@ public sealed record KubernetesProviderSettings
     internal static KubernetesProviderSettings From(JsonElement entry)
         => entry.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null
             ? new KubernetesProviderSettings()
-            : entry.Deserialize<KubernetesProviderSettings>() ?? new KubernetesProviderSettings();
+            : entry.Deserialize(KubernetesProviderJsonContext.Default.KubernetesProviderSettings) ?? new KubernetesProviderSettings();
 }
+
+[JsonSerializable(typeof(KubernetesProviderSettings))]
+internal sealed partial class KubernetesProviderJsonContext : JsonSerializerContext;

@@ -14,8 +14,13 @@ The solution holds the packages under `src/`, the test projects under `tests/` a
 `ci/wire-shape` and `ci/api-surface` tools and their test projects are not in the solution, so `dotnet pack` never
 publishes them. Build them on their own.
 
-Warnings do not fail the build, but keep `src` free of them. Code in `src` awaits with `ConfigureAwait(false)`
-(`CA2007`).
+Warnings do not fail the build, but keep `src` free of them. The exception is a package marked `IsAotCompatible`,
+which every package is: there the trim and AOT analyzer warnings listed in `ReeveAotAnalyzerErrors`
+(`Directory.Build.props`) are errors. Code in `src` awaits with `ConfigureAwait(false)` (`CA2007`).
+
+An options class bound from configuration uses `set` accessors, not `init`: the configuration-binding source
+generator, which binds every `Workloads:*` section, skips `init` properties and leaves them at their defaults. Its
+range checks run through an `[OptionsValidator]` class registered next to the binding.
 
 ### Packages and versions
 
@@ -131,6 +136,7 @@ regenerate in the same pull request.
 | Wire shape | `dotnet run --project ci/wire-shape -- check` (`-- emit` regenerates `contracts/wire-shape.json`) | You change a wire contract. Tests: `ci/wire-shape.tests`. |
 | API surface | `dotnet run --project ci/api-surface -c Release -- check` (`-- emit` regenerates `contracts/api-surface.txt`) | You change a public type. Build the solution in Release first. Tests: `ci/api-surface.tests`. |
 | Spec hash | `python3 ci/spec-hash-completeness.py --self-test`, then `--check` | You change the desired spec or `SpecHasher`. Every spec property is hashed or listed on a `// spec-hash-excluded: Type.Property -- reason` line. |
+| NativeAOT consumer | `dotnet publish tests/Reeve.Workloads.AotConsumer -c Release -r linux-x64 -o artifacts/aot-consumer`, then run `artifacts/aot-consumer/Reeve.Workloads.AotConsumer` | You change options, registrations, JSON or anything else the trimmer or the AOT compiler reads. The publish fails on any trim or AOT warning; the binary exits non-zero if a configured value does not arrive. It needs the NativeAOT prerequisites (clang or gcc). |
 
 After an intended public API change, run `-- emit` for the API surface and commit `contracts/api-surface.txt`. See
 [the architecture overview](docs/architecture.md#contracts) for what the wire-shape and API-surface files record. A

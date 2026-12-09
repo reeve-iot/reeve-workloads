@@ -13,15 +13,15 @@ public sealed class WorkloadProviderTimeoutOptions
     /// <summary>The deadline for a read or a short mutation: status, preflight, logs, network digest,
     /// suspend, resume.</summary>
     [Range(1, 3600)]
-    public int CallTimeoutSeconds { get; init; } = 60;
+    public int CallTimeoutSeconds { get; set; } = 60;
 
     /// <summary>The deadline for an apply or a teardown, which pull images and delete volumes.</summary>
     [Range(1, 7200)]
-    public int MutationTimeoutSeconds { get; init; } = 300;
+    public int MutationTimeoutSeconds { get; set; } = 300;
 
     /// <summary>Set false to hand the provider the caller's token unchanged. For a host that has its own
     /// deadline somewhere outside this library — not a way to opt out of having one at all.</summary>
-    public bool Enabled { get; init; } = true;
+    public bool Enabled { get; set; } = true;
 
     public TimeSpan CallTimeout => TimeSpan.FromSeconds(CallTimeoutSeconds);
     public TimeSpan MutationTimeout => TimeSpan.FromSeconds(MutationTimeoutSeconds);

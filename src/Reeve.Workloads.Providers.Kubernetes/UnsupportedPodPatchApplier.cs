@@ -2,14 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using k8s;
 using k8s.Models;
 using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
+using Microsoft.AspNetCore.JsonPatch.SystemTextJson.Operations;
 
 namespace Reeve.Workloads.Providers.Kubernetes;
 
-internal sealed class UnsupportedPodPatchApplier
+internal sealed partial class UnsupportedPodPatchApplier
 {
+    private static readonly JsonSerializerOptions PatchValueOptions = new() { TypeInfoResolver = PatchValueJsonContext.Default };
+
     public RenderedKubernetesObjects Apply(RenderedKubernetesObjects rendered, string patchJson)
     {
         ArgumentNullException.ThrowIfNull(rendered);
@@ -35,9 +39,22 @@ internal sealed class UnsupportedPodPatchApplier
 
     private sealed record PatchOperation(string Op, string Path, string? From, JsonNode? Value, JsonPatchDocument Document);
 
-    private static JsonPatchDocument SingleOperation(JsonObject operation)
-        => JsonSerializer.Deserialize<JsonPatchDocument>(new JsonArray(operation).ToJsonString())
-            ?? throw new InvalidOperationException("unsupportedPodPatch deserialized to null — expected an RFC 6902 array.");
+    private static JsonPatchDocument SingleOperation(string op, string path, string? from, JsonNode? value)
+    {
+        var document = new JsonPatchDocument { SerializerOptions = PatchValueOptions };
+        document.Operations.Add(new Operation(op, path, from, value is null ? null : ElementOf(value)));
+        return document;
+    }
+
+    private static JsonElement ElementOf(JsonNode value)
+    {
+        using var parsed = JsonDocument.Parse(value.ToJsonString());
+        return parsed.RootElement.Clone();
+    }
+
+    [JsonSerializable(typeof(JsonElement))]
+    [JsonSerializable(typeof(JsonNode))]
+    private sealed partial class PatchValueJsonContext : JsonSerializerContext;
 
     private static List<PatchOperation> Parse(string patchJson)
     {
@@ -95,16 +112,8 @@ internal sealed class UnsupportedPodPatchApplier
         }
 
         var from = op is "move" or "copy" ? RequiredPointer(operation, "from", index) : null;
-
-        JsonPatchDocument document;
-        try
-        {
-            document = SingleOperation((JsonObject)operation.DeepClone());
-        }
-        catch (JsonException ex)
-        {
-            throw new InvalidOperationException($"unsupportedPodPatch is not a valid RFC 6902 JSON Patch: {ex.Message}", ex);
-        }
+        operation.TryGetPropertyValue("value", out var anyValue);
+        var document = SingleOperation(op, path, from, anyValue);
 
         return new PatchOperation(op, path, from, value?.DeepClone(), document);
     }
@@ -190,12 +199,7 @@ internal sealed class UnsupportedPodPatchApplier
                 throw NotApplied($"the 'from' location '{operation.From}' does not exist.");
             }
 
-            document = SingleOperation(new JsonObject
-            {
-                ["op"] = "add",
-                ["path"] = operation.Path,
-                ["value"] = value?.DeepClone(),
-            });
+            document = SingleOperation("add", operation.Path, from: null, value);
         }
 
         try

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Reeve.Workloads.Abstractions.Domain.Entities;
@@ -8,6 +9,13 @@ namespace Reeve.Workloads.EntityFrameworkCore.Persistence;
 /// A conventions package reads this and nothing else, so the model can grow without it being edited.</summary>
 public static class WorkloadsModelContract
 {
+    /// <summary>What Entity Framework reads of an entity type it is handed as a <see cref="Type"/>.</summary>
+    public const DynamicallyAccessedMemberTypes EntityMembers =
+        DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors
+        | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields
+        | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties
+        | DynamicallyAccessedMemberTypes.Interfaces;
+
     /// <summary>Typed JSON documents, each a complex property stored whole in one column. The agnostic model leaves
     /// the column the provider's default for JSON; a database pins its own, so a provider upgrade never moves it.</summary>
     public static IReadOnlyList<WorkloadsJsonColumn> JsonDocumentColumns { get; } =
@@ -63,7 +71,11 @@ public static class WorkloadsModelContract
 }
 
 /// <summary>One JSON-bearing property: the entity it is on and the property's CLR name.</summary>
-public sealed record WorkloadsJsonColumn(Type EntityType, string PropertyName)
+public sealed record WorkloadsJsonColumn(
+    [property: DynamicallyAccessedMembers(WorkloadsModelContract.EntityMembers)]
+    [param: DynamicallyAccessedMembers(WorkloadsModelContract.EntityMembers)]
+    Type EntityType,
+    string PropertyName)
 {
     /// <summary>The complex type this names, on the model being built, for a document column.</summary>
     public IMutableComplexType DocumentTypeIn(ModelBuilder modelBuilder)
@@ -87,6 +99,8 @@ public sealed record WorkloadsJsonColumn(Type EntityType, string PropertyName)
 /// <see cref="ExcludedProperty"/>, when set, holds none of <see cref="ExcludedValues"/> (stored as strings).
 /// The conditions are joined with AND, in the order given.</summary>
 public sealed record WorkloadsActiveRowIndex(
+    [property: DynamicallyAccessedMembers(WorkloadsModelContract.EntityMembers)]
+    [param: DynamicallyAccessedMembers(WorkloadsModelContract.EntityMembers)]
     Type EntityType,
     string DatabaseName,
     IReadOnlyList<string> NullProperties,

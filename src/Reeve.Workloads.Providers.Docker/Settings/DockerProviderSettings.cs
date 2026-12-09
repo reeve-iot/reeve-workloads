@@ -32,5 +32,8 @@ public sealed record DockerProviderSettings
     internal static DockerProviderSettings From(JsonElement entry)
         => entry.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null
             ? new DockerProviderSettings()
-            : entry.Deserialize<DockerProviderSettings>() ?? new DockerProviderSettings();
+            : entry.Deserialize(DockerProviderJsonContext.Default.DockerProviderSettings) ?? new DockerProviderSettings();
 }
+
+[JsonSerializable(typeof(DockerProviderSettings))]
+internal sealed partial class DockerProviderJsonContext : JsonSerializerContext;

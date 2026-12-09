@@ -14,7 +14,7 @@ using Reeve.Workloads.Domain.DesiredSpec;
 
 namespace Reeve.Workloads.Providers.Kubernetes;
 
-internal sealed class KubernetesWorkloadRenderer
+internal sealed partial class KubernetesWorkloadRenderer
 {
     public const string RestartGenerationAnnotationKey = "reeve-iot.dev/restart-generation";
 
@@ -25,6 +25,14 @@ internal sealed class KubernetesWorkloadRenderer
     private const string OperatorNetworkDnsPolicy = "ClusterFirst";
 
     private const string HostNetworkDnsPolicy = "ClusterFirstWithHostNet";
+
+    [JsonSourceGenerationOptions(
+        JsonSerializerDefaults.Web,
+        PropertyNameCaseInsensitive = true,
+        PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never)]
+    [JsonSerializable(typeof(List<MultusNetworkSelection>))]
+    private sealed partial class MultusJsonContext : JsonSerializerContext;
 
     private sealed record MultusNetworkSelection
     {
@@ -48,7 +56,7 @@ internal sealed class KubernetesWorkloadRenderer
             .Select(name => new MultusNetworkSelection { Name = name, Namespace = targetNamespace })
             .ToList();
 
-        return JsonSerializer.Serialize(selections, WorkloadJsonDefaults.CanonicalWire);
+        return JsonSerializer.Serialize(selections, MultusJsonContext.Default.ListMultusNetworkSelection);
     }
 
     private const long ScanJobActiveDeadlineSeconds = 300;

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using AwesomeAssertions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -13,7 +14,10 @@ namespace Reeve.Workloads.Composition.Tests.EntityFrameworkCore;
 
 public sealed class WorkloadSpecDocumentAcrossVersionsTests
 {
-    private static readonly JsonSerializerOptions Options = WorkloadDocumentStringColumns.Options;
+    private static readonly JsonSerializerOptions Options = new(WorkloadDocumentStringColumns.Options)
+    {
+        TypeInfoResolver = JsonTypeInfoResolver.Combine(WorkloadDocumentJsonContext.Default, new DefaultJsonTypeInfoResolver()),
+    };
 
     [Fact]
     public void A_document_without_credential_fields_reads_back_with_no_credentials()

@@ -9,7 +9,7 @@
 # IDesignTimeDbContextFactory. They are public because a TOOL requires it, are named by that tool, and
 # are found by reflection, so squashing or renaming one is not a source break. Matched by base type and
 # not by namespace, so a hand-written type never falls through. See IsScaffolded in ci/api-surface.
-# 12 packages, 5026 public members.
+# 12 packages, 5027 public members.
 
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution|protected Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution.WorkloadReferenceResolution(Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution original)
@@ -4054,10 +4054,10 @@ Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Providers.Workload
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions|public Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions.WorkloadProviderTimeoutOptions()
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions|public System.TimeSpan Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions.CallTimeout { get; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions|public System.TimeSpan Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions.MutationTimeout { get; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions|public bool Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions.Enabled { get; init; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions|public bool Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions.Enabled { get; set; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions|public const string Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions.SectionName
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions|public int Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions.CallTimeoutSeconds { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions|public int Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions.MutationTimeoutSeconds { get; init; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions|public int Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions.CallTimeoutSeconds { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions|public int Reeve.Workloads.Core.Providers.WorkloadProviderTimeoutOptions.MutationTimeoutSeconds { get; set; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Rendering.EnvArtifactRenderer
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Rendering.EnvArtifactRenderer|public Reeve.Workloads.Abstractions.Rendering.RenderedWorkloadArtifact Reeve.Workloads.Core.Rendering.EnvArtifactRenderer.Render(Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec spec, Reeve.Workloads.Abstractions.Rendering.WorkloadArtifactRenderOptions options)
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Rendering.EnvArtifactRenderer|public Reeve.Workloads.Abstractions.Rendering.WorkloadArtifactFormatId Reeve.Workloads.Core.Rendering.EnvArtifactRenderer.Format { get; }
@@ -4115,8 +4115,8 @@ Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Update.WorkloadUpd
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions|public System.TimeSpan Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions.IdleFallbackInterval { get; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions|public System.TimeSpan Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions.WorkingTickInterval { get; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions|public const string Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions.SectionName
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions|public int Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions.IdleFallbackSeconds { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions|public int Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions.WorkingTickSeconds { get; init; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions|public int Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions.IdleFallbackSeconds { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions|public int Reeve.Workloads.Core.Update.WorkloadUpdateWalkOptions.WorkingTickSeconds { get; set; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Watch.WorkloadWatchCoalescer
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Watch.WorkloadWatchCoalescer|public Reeve.Workloads.Core.Watch.WorkloadWatchCoalescer.WorkloadWatchCoalescer(System.TimeSpan debounceWindow, System.Func<System.Guid, System.Threading.CancellationToken, System.Threading.Tasks.Task> reconcileInstance, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task> reconcileAll, Microsoft.Extensions.Logging.ILogger<Reeve.Workloads.Core.Watch.WorkloadWatchCoalescer> logger, [System.Func<System.TimeSpan, System.Threading.CancellationToken, System.Threading.Tasks.Task>? debounceDelay = null], [System.Threading.CancellationToken lifetime = default(System.Threading.CancellationToken)], [System.Action? onPumpFaulted = null])
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Watch.WorkloadWatchCoalescer|public System.Threading.Tasks.ValueTask Reeve.Workloads.Core.Watch.WorkloadWatchCoalescer.DisposeAsync()
@@ -4126,7 +4126,7 @@ Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Watch.WorkloadWatc
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Watch.WorkloadWatchOptions|public Reeve.Workloads.Core.Watch.WorkloadWatchOptions.WorkloadWatchOptions()
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Watch.WorkloadWatchOptions|public System.TimeSpan Reeve.Workloads.Core.Watch.WorkloadWatchOptions.DebounceWindow { get; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Watch.WorkloadWatchOptions|public const string Reeve.Workloads.Core.Watch.WorkloadWatchOptions.SectionName
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Watch.WorkloadWatchOptions|public int Reeve.Workloads.Core.Watch.WorkloadWatchOptions.DebounceMilliseconds { get; init; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.Watch.WorkloadWatchOptions|public int Reeve.Workloads.Core.Watch.WorkloadWatchOptions.DebounceMilliseconds { get; set; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadActiveIntentProvider
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadActiveIntentProvider|public Reeve.Workloads.Core.WorkloadActiveIntentProvider.WorkloadActiveIntentProvider(Reeve.Workloads.Abstractions.IWorkloadUpdateIntentRepository intentRepository, [Microsoft.Extensions.Logging.ILogger<Reeve.Workloads.Core.WorkloadActiveIntentProvider>? logger = null])
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadActiveIntentProvider|public System.Threading.Tasks.Task<Reeve.Workloads.Abstractions.ActiveWorkloadIntentReplay?> Reeve.Workloads.Core.WorkloadActiveIntentProvider.TryGetActiveReplayAsync(System.Guid pluginInstanceId, string workloadId, System.Threading.CancellationToken cancellationToken)
@@ -4197,18 +4197,18 @@ Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconciler
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public System.TimeSpan Reeve.Workloads.Core.WorkloadReconcilerOptions.RetryBackoffBase { get; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public System.TimeSpan Reeve.Workloads.Core.WorkloadReconcilerOptions.RetryBackoffMax { get; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public System.TimeSpan Reeve.Workloads.Core.WorkloadReconcilerOptions.StatusResyncInterval { get; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public bool Reeve.Workloads.Core.WorkloadReconcilerOptions.WatchEnabled { get; init; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public bool Reeve.Workloads.Core.WorkloadReconcilerOptions.WatchEnabled { get; set; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public const string Reeve.Workloads.Core.WorkloadReconcilerOptions.SectionName
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.DeployStalledAfterSeconds { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.FleetStatusFreshnessSeconds { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.HealthBarrierDriveSeconds { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.HealthBarrierPollMilliseconds { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.HealthBarrierTimeoutSeconds { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.MaxConcurrentSettling { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.ReconcileWorkerCount { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.RetryBackoffBaseMilliseconds { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.RetryBackoffMaxSeconds { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.StatusResyncSeconds { get; init; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.DeployStalledAfterSeconds { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.FleetStatusFreshnessSeconds { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.HealthBarrierDriveSeconds { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.HealthBarrierPollMilliseconds { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.HealthBarrierTimeoutSeconds { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.MaxConcurrentSettling { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.ReconcileWorkerCount { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.RetryBackoffBaseMilliseconds { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.RetryBackoffMaxSeconds { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadReconcilerOptions|public int Reeve.Workloads.Core.WorkloadReconcilerOptions.StatusResyncSeconds { get; set; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public Reeve.Workloads.Core.WorkloadRepairsOptions.WorkloadRepairsOptions()
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public System.TimeSpan Reeve.Workloads.Core.WorkloadRepairsOptions.CrashLoopWindow { get; }
@@ -4217,12 +4217,12 @@ Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOpt
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public System.TimeSpan Reeve.Workloads.Core.WorkloadRepairsOptions.ScanCadence { get; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public System.TimeSpan Reeve.Workloads.Core.WorkloadRepairsOptions.StuckWarningAfter { get; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public const string Reeve.Workloads.Core.WorkloadRepairsOptions.SectionName
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public int Reeve.Workloads.Core.WorkloadRepairsOptions.CrashLoopRestartThreshold { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public int Reeve.Workloads.Core.WorkloadRepairsOptions.CrashLoopWindowSeconds { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public int Reeve.Workloads.Core.WorkloadRepairsOptions.ManualVersionSkewWarningAfterSeconds { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public int Reeve.Workloads.Core.WorkloadRepairsOptions.ParkedWarningAfterSeconds { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public int Reeve.Workloads.Core.WorkloadRepairsOptions.ScanCadenceSeconds { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public int Reeve.Workloads.Core.WorkloadRepairsOptions.StuckWarningAfterSeconds { get; init; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public int Reeve.Workloads.Core.WorkloadRepairsOptions.CrashLoopRestartThreshold { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public int Reeve.Workloads.Core.WorkloadRepairsOptions.CrashLoopWindowSeconds { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public int Reeve.Workloads.Core.WorkloadRepairsOptions.ManualVersionSkewWarningAfterSeconds { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public int Reeve.Workloads.Core.WorkloadRepairsOptions.ParkedWarningAfterSeconds { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public int Reeve.Workloads.Core.WorkloadRepairsOptions.ScanCadenceSeconds { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsOptions|public int Reeve.Workloads.Core.WorkloadRepairsOptions.StuckWarningAfterSeconds { get; set; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsScanner
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsScanner|public Reeve.Workloads.Core.WorkloadRepairsScanner.WorkloadRepairsScanner(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory scopeFactory, Reeve.Workloads.Abstractions.IWorkloadDiagnosticsSinkFactory registryFactory, Reeve.Workloads.Abstractions.Providers.IWorkloadProviderRegistry providerRegistry, Reeve.Workloads.Abstractions.IWorkloadClock clock, Microsoft.Extensions.Options.IOptions<Reeve.Workloads.Core.WorkloadRepairsOptions> options, Microsoft.Extensions.Logging.ILogger<Reeve.Workloads.Core.WorkloadRepairsScanner> logger)
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRepairsScanner|public System.Threading.Tasks.Task Reeve.Workloads.Core.WorkloadRepairsScanner.ScanAsync(System.Threading.CancellationToken cancellationToken)
@@ -4239,8 +4239,8 @@ Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRetainedSc
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRetainedScanOptions|public System.TimeSpan Reeve.Workloads.Core.WorkloadRetainedScanOptions.ScanInterval { get; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRetainedScanOptions|public System.TimeSpan Reeve.Workloads.Core.WorkloadRetainedScanOptions.Threshold { get; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRetainedScanOptions|public const string Reeve.Workloads.Core.WorkloadRetainedScanOptions.SectionName
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRetainedScanOptions|public int Reeve.Workloads.Core.WorkloadRetainedScanOptions.ScanIntervalHours { get; init; }
-Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRetainedScanOptions|public int Reeve.Workloads.Core.WorkloadRetainedScanOptions.ThresholdDays { get; init; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRetainedScanOptions|public int Reeve.Workloads.Core.WorkloadRetainedScanOptions.ScanIntervalHours { get; set; }
+Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadRetainedScanOptions|public int Reeve.Workloads.Core.WorkloadRetainedScanOptions.ThresholdDays { get; set; }
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadSwitchTakeoverRenderException
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadSwitchTakeoverRenderException|public Reeve.Workloads.Core.WorkloadSwitchTakeoverRenderException.WorkloadSwitchTakeoverRenderException(string message)
 Reeve.Workloads.Core|public sealed class Reeve.Workloads.Core.WorkloadsEngineHostingOptions
@@ -4429,10 +4429,10 @@ Reeve.Workloads.Core|public sealed record record Reeve.Workloads.Core.Relocate.U
 Reeve.Workloads.Core|public sealed record record Reeve.Workloads.Core.Relocate.UnverifiedVolume|public static bool Reeve.Workloads.Core.Relocate.UnverifiedVolume.operator ==(Reeve.Workloads.Core.Relocate.UnverifiedVolume? left, Reeve.Workloads.Core.Relocate.UnverifiedVolume? right)
 Reeve.Workloads.Core|public sealed record record Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions
 Reeve.Workloads.Core|public sealed record record Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions|public Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions.WorkloadUpdateOrchestratorOptions()
-Reeve.Workloads.Core|public sealed record record Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions|public System.TimeSpan Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions.HealthGateMaximumWait { get; init; }
+Reeve.Workloads.Core|public sealed record record Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions|public System.TimeSpan Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions.HealthGateMaximumWait { get; set; }
 Reeve.Workloads.Core|public sealed record record Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions|public System.TimeSpan Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions.HealthGateStageBudget { get; }
-Reeve.Workloads.Core|public sealed record record Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions|public System.TimeSpan Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions.HealthGateTimeout { get; init; }
-Reeve.Workloads.Core|public sealed record record Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions|public System.TimeSpan Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions.RollbackTimeout { get; init; }
+Reeve.Workloads.Core|public sealed record record Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions|public System.TimeSpan Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions.HealthGateTimeout { get; set; }
+Reeve.Workloads.Core|public sealed record record Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions|public System.TimeSpan Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions.RollbackTimeout { get; set; }
 Reeve.Workloads.Core|public sealed record record Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions|public bool Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions.Equals(Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions? other)
 Reeve.Workloads.Core|public sealed record record Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions|public const string Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions.SectionName
 Reeve.Workloads.Core|public sealed record record Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions|public override bool Reeve.Workloads.Core.Update.WorkloadUpdateOrchestratorOptions.Equals(object? obj)
@@ -4867,6 +4867,7 @@ Reeve.Workloads.EntityFrameworkCore|public sealed record record Reeve.Workloads.
 Reeve.Workloads.EntityFrameworkCore|public static class Reeve.Workloads.DependencyInjection.ReeveWorkloadsEntityFrameworkBuilderExtensions
 Reeve.Workloads.EntityFrameworkCore|public static class Reeve.Workloads.DependencyInjection.ReeveWorkloadsEntityFrameworkBuilderExtensions|public static Reeve.Workloads.DependencyInjection.ReeveWorkloadsBuilder Reeve.Workloads.DependencyInjection.ReeveWorkloadsEntityFrameworkBuilderExtensions.AddEntityFrameworkStores(Reeve.Workloads.DependencyInjection.ReeveWorkloadsBuilder builder, System.Action<Microsoft.EntityFrameworkCore.DbContextOptionsBuilder> configure)
 Reeve.Workloads.EntityFrameworkCore|public static class Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsModelContract
+Reeve.Workloads.EntityFrameworkCore|public static class Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsModelContract|public const System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsModelContract.EntityMembers
 Reeve.Workloads.EntityFrameworkCore|public static class Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsModelContract|public static System.Collections.Generic.IReadOnlyList<Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsActiveRowIndex> Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsModelContract.ActiveRowIndexes { get; }
 Reeve.Workloads.EntityFrameworkCore|public static class Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsModelContract|public static System.Collections.Generic.IReadOnlyList<Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsJsonColumn> Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsModelContract.JsonDocumentColumns { get; }
 Reeve.Workloads.EntityFrameworkCore|public static class Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsModelContract|public static System.Collections.Generic.IReadOnlyList<Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsJsonColumn> Reeve.Workloads.EntityFrameworkCore.Persistence.WorkloadsModelContract.ListColumns { get; }

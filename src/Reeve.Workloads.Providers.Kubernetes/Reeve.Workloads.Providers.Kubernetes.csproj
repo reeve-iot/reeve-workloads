@@ -4,6 +4,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageId>Reeve.Workloads.Providers.Kubernetes</PackageId>
     <Description>The Kubernetes provider for Reeve.Workloads: object rendering and apply, adoption, relocation, watch and network probing against a cluster. Taken only by a host that deploys workloads as Kubernetes objects.</Description>
   </PropertyGroup>

@@ -4,6 +4,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageId>Reeve.Workloads.Providers.Docker</PackageId>
     <Description>The Docker provider for Reeve.Workloads: container lifecycle, preflight, compose rendering and orphan detection against a Docker daemon. Taken only by a host that deploys workloads as containers.</Description>
   </PropertyGroup>

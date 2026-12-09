@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,7 +35,7 @@ public sealed class ReeveWorkloadsBuilder
     public IReadOnlyCollection<Assembly> LibraryAssemblies => libraryAssemblies;
 
     /// <summary>Registers one engine service and records its assembly as part of the engine.</summary>
-    public ReeveWorkloadsBuilder Add<TService, TImplementation>(ServiceLifetime lifetime)
+    public ReeveWorkloadsBuilder Add<TService, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(ServiceLifetime lifetime)
         where TService : class
         where TImplementation : class, TService
     {
@@ -44,7 +45,7 @@ public sealed class ReeveWorkloadsBuilder
 
     /// <summary>Registers an engine service only when the host has not already supplied its own. Used for the
     /// few services with a deliberate no-op default; a host override must win.</summary>
-    public ReeveWorkloadsBuilder TryAdd<TService, TImplementation>(ServiceLifetime lifetime)
+    public ReeveWorkloadsBuilder TryAdd<TService, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(ServiceLifetime lifetime)
         where TService : class
         where TImplementation : class, TService
     {
@@ -60,7 +61,7 @@ public sealed class ReeveWorkloadsBuilder
     /// resolves the last descriptor; registering EARLIER wins because this is a TryAdd and does nothing. A host
     /// that wires its own port on either side of <c>AddReeveWorkloads</c> therefore gets its own, and the
     /// composition tests assert both directions rather than the convenient one.</remarks>
-    public ReeveWorkloadsBuilder AddDefault<TService, TImplementation>(ServiceLifetime lifetime)
+    public ReeveWorkloadsBuilder AddDefault<TService, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(ServiceLifetime lifetime)
         where TService : class
         where TImplementation : class, TService
         => AddDefaultDescriptor<TService>(
@@ -125,7 +126,7 @@ public sealed class ReeveWorkloadsBuilder
 
     /// <summary>Appends an implementation to a multi-implementation service (providers, artifact renderers,
     /// watch sources), which resolve as <c>IEnumerable&lt;T&gt;</c>. Not TryAdd: each one is a distinct member.</summary>
-    public ReeveWorkloadsBuilder AddEnumerable<TService, TImplementation>(ServiceLifetime lifetime)
+    public ReeveWorkloadsBuilder AddEnumerable<TService, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(ServiceLifetime lifetime)
         where TService : class
         where TImplementation : class, TService
     {
@@ -145,7 +146,7 @@ public sealed class ReeveWorkloadsBuilder
     }
 
     /// <summary>Registers a concrete engine type as itself, for the cases a package resolves by concrete type.</summary>
-    public ReeveWorkloadsBuilder AddSelf<TImplementation>(ServiceLifetime lifetime)
+    public ReeveWorkloadsBuilder AddSelf<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(ServiceLifetime lifetime)
         where TImplementation : class
     {
         Services.Add(new ServiceDescriptor(typeof(TImplementation), typeof(TImplementation), lifetime));

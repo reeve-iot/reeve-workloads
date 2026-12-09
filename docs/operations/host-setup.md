@@ -86,7 +86,10 @@ Three audit calls show where a host stands:
 
 The audit reads constructors and generic `GetService<T>` and `GetRequiredService<T>` calls in method bodies. It
 cannot see a non-generic `GetService(Type)` or a type resolved through a variable, and it must run from an
-untrimmed build.
+untrimmed build. A NativeAOT build keeps no method bodies to read, so there `FindMissingHostPorts()`,
+`ValidateHostPorts()` and `FindSuppliedPortsTheEngineDoesNotAskFor()` throw `PlatformNotSupportedException`: run
+them in a test that builds the same composition. `FindHostPortsOnLibraryDefaults()` reads only the registrations
+and works in every build.
 
 Password parameters are stored encrypted with the Data Protection keys (`enc:v1:` prefix), so a host's own export of
 workload parameters must decrypt them or refuse to export. A stored password value that is neither ciphertext nor a
@@ -112,6 +115,27 @@ A consumer that trims with `TrimMode=partial` and binds the contracts of `Reeve.
 `.Manifest`, `.DeploymentFixtures` or `.Testing` by reflection must root those assemblies with `TrimmerRootAssembly`,
 or members that only reflection reaches are lost. A NativeAOT consumer serializes the contracts through its own
 `JsonSerializerContext`, set on a copy of `WorkloadJsonDefaults.CanonicalWire`.
+
+### NativeAOT
+
+Every package is marked trimmable and AOT-compatible, and its own code raises no trim or AOT warning. What a
+NativeAOT host gets from each part:
+
+- The engine (`AddEngine`), the Docker provider and the Manual provider publish without a warning. The `Workloads:*`
+  options bind through the configuration-binding source generator and are validated by generated validators, so
+  every key and every range check works as it does under JIT. `tests/Reeve.Workloads.AotConsumer` is a host of
+  this shape, published with warnings as errors.
+- The EF Core store does not run under NativeAOT. EF Core needs a compiled model and precompiled queries there, both
+  generated for one provider into the assembly that holds the queries, and the store's model and queries are
+  provider-agnostic, so the package ships neither. `AddEntityFrameworkStores` and the `WorkloadsDbContext`
+  constructor carry `RequiresUnreferencedCode` and `RequiresDynamicCode`, and at run time EF Core refuses with
+  "Model building is not supported when publishing with NativeAOT". A NativeAOT host implements the repository ports
+  itself or keeps the store in a JIT process. Migrations never run in a NativeAOT process; apply them
+  [from a script](database-and-upgrades.md#migrating-from-a-script) and pass `runMigrations: false`.
+- The Kubernetes provider's own code is clean, but `KubernetesClient` and the `YamlDotNet` it uses are not
+  trimmable, so a NativeAOT publish that includes the provider reports `IL2104` and `IL3053` for those two
+  assemblies. `KubernetesClient.Aot` is not a substitute: it has no watch API, which the provider's watch needs, and
+  its YAML serializer is internal.
 
 ### Optional seams a host should know about
 

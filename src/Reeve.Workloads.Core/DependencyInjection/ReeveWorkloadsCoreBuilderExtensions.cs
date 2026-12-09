@@ -160,14 +160,17 @@ public static class ReeveWorkloadsCoreBuilderExtensions
     private static ReeveWorkloadsBuilder AddReconciler(this ReeveWorkloadsBuilder builder)
     {
         builder.Services.AddOptions<WorkloadReconcilerOptions>()
-            .Bind(builder.Configuration.GetSection(WorkloadReconcilerOptions.SectionName))
-            .ValidateDataAnnotations();
+            .Bind(builder.Configuration.GetSection(WorkloadReconcilerOptions.SectionName));
+        builder.Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<WorkloadReconcilerOptions>, WorkloadReconcilerOptionsValidator>());
         builder.Services.AddOptions<WorkloadWatchOptions>()
-            .Bind(builder.Configuration.GetSection(WorkloadWatchOptions.SectionName))
-            .ValidateDataAnnotations();
+            .Bind(builder.Configuration.GetSection(WorkloadWatchOptions.SectionName));
+        builder.Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<WorkloadWatchOptions>, WorkloadWatchOptionsValidator>());
         builder.Services.AddOptions<WorkloadProviderTimeoutOptions>()
-            .Bind(builder.Configuration.GetSection(WorkloadProviderTimeoutOptions.SectionName))
-            .ValidateDataAnnotations();
+            .Bind(builder.Configuration.GetSection(WorkloadProviderTimeoutOptions.SectionName));
+        builder.Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<WorkloadProviderTimeoutOptions>, WorkloadProviderTimeoutOptionsValidator>());
 
         builder
             .Add<IActiveWorkloadIntentProvider, WorkloadActiveIntentProvider>(ServiceLifetime.Scoped)
@@ -194,8 +197,9 @@ public static class ReeveWorkloadsCoreBuilderExtensions
             builder.Configuration.GetSection(WorkloadUpdateOrchestratorOptions.SectionName).Get<WorkloadUpdateOrchestratorOptions>()
             ?? new WorkloadUpdateOrchestratorOptions());
         builder.Services.AddOptions<WorkloadUpdateWalkOptions>()
-            .Bind(builder.Configuration.GetSection(WorkloadUpdateWalkOptions.SectionName))
-            .ValidateDataAnnotations();
+            .Bind(builder.Configuration.GetSection(WorkloadUpdateWalkOptions.SectionName));
+        builder.Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<WorkloadUpdateWalkOptions>, WorkloadUpdateWalkOptionsValidator>());
 
         return builder
             .Add<IWorkloadUpdateEffects, WorkloadUpdateEffects>(ServiceLifetime.Scoped)
@@ -248,8 +252,9 @@ public static class ReeveWorkloadsCoreBuilderExtensions
     private static ReeveWorkloadsBuilder AddRetainedVolumes(this ReeveWorkloadsBuilder builder)
     {
         builder.Services.AddOptions<WorkloadRetainedScanOptions>()
-            .Bind(builder.Configuration.GetSection(WorkloadRetainedScanOptions.SectionName))
-            .ValidateDataAnnotations();
+            .Bind(builder.Configuration.GetSection(WorkloadRetainedScanOptions.SectionName));
+        builder.Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<WorkloadRetainedScanOptions>, WorkloadRetainedScanOptionsValidator>());
 
         return builder
             .Add<IRetainedVolumeDeleter, SchemeDispatchingRetainedVolumeDeleter>(ServiceLifetime.Scoped)
@@ -261,8 +266,9 @@ public static class ReeveWorkloadsCoreBuilderExtensions
     private static ReeveWorkloadsBuilder AddRepairs(this ReeveWorkloadsBuilder builder)
     {
         builder.Services.AddOptions<WorkloadRepairsOptions>()
-            .Bind(builder.Configuration.GetSection(WorkloadRepairsOptions.SectionName))
-            .ValidateDataAnnotations();
+            .Bind(builder.Configuration.GetSection(WorkloadRepairsOptions.SectionName));
+        builder.Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<WorkloadRepairsOptions>, WorkloadRepairsOptionsValidator>());
 
         return builder
             .AddSelf<WorkloadRepairsScanner>(ServiceLifetime.Singleton)
@@ -273,8 +279,9 @@ public static class ReeveWorkloadsCoreBuilderExtensions
     private static ReeveWorkloadsBuilder AddEngineHosting(this ReeveWorkloadsBuilder builder)
     {
         builder.Services.AddOptions<WorkloadsEngineHostingOptions>()
-            .Bind(builder.Configuration.GetSection(WorkloadsEngineHostingOptions.SectionName))
-            .ValidateDataAnnotations();
+            .Bind(builder.Configuration.GetSection(WorkloadsEngineHostingOptions.SectionName));
+        builder.Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<WorkloadsEngineHostingOptions>, WorkloadsEngineHostingOptionsValidator>());
 
         builder
             .AddDefault<IWorkloadLeaderElection, SingleReplicaLeaderElection>(ServiceLifetime.Singleton)

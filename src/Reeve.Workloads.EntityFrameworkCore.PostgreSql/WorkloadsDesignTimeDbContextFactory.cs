@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 using Reeve.Workloads.EntityFrameworkCore.Persistence;
@@ -16,6 +17,8 @@ public sealed class WorkloadsDesignTimeDbContextFactory : IDesignTimeDbContextFa
     private const string NeverDialled =
         "Host=workloads-design-time.invalid;Database=workloads;Username=none;Password=none";
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Called only by the dotnet-ef tool, which runs JIT.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Called only by the dotnet-ef tool, which runs JIT.")]
     public WorkloadsDbContext CreateDbContext(string[] args)
     {
         var store = new WorkloadsStoreOptions();

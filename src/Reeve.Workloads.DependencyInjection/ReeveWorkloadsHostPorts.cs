@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -22,7 +23,7 @@ public sealed class ReeveWorkloadsHostPorts
     public IServiceCollection Services => builder.Services;
 
     /// <summary>Answers <typeparamref name="TPort"/> with <typeparamref name="TImplementation"/>.</summary>
-    public ReeveWorkloadsHostPorts Use<TPort, TImplementation>(ServiceLifetime lifetime)
+    public ReeveWorkloadsHostPorts Use<TPort, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(ServiceLifetime lifetime)
         where TPort : class
         where TImplementation : class, TPort
     {
@@ -46,7 +47,7 @@ public sealed class ReeveWorkloadsHostPorts
     /// composition root that is itself called by an outer layer — a web host wiring its realtime notifiers before
     /// it calls the infrastructure's registration method — relies on exactly this to let the outer layer win,
     /// and it wins by registering EARLIER, which a plain Add would silently overturn.</remarks>
-    public ReeveWorkloadsHostPorts TryUse<TPort, TImplementation>(ServiceLifetime lifetime)
+    public ReeveWorkloadsHostPorts TryUse<TPort, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(ServiceLifetime lifetime)
         where TPort : class
         where TImplementation : class, TPort
     {

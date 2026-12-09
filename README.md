@@ -51,6 +51,8 @@ All packages share one version and target .NET 11 (`net11.0`).
 - PostgreSQL 11 or newer (tested against 18). PostgreSQL is the one database the library ships migrations for.
 - A Docker daemon, a Kubernetes cluster, or an operator applying artifacts by hand.
 - An ASP.NET Core Data Protection key ring that survives restarts and is shared by every replica.
+- For a NativeAOT host: the engine and the Docker and Manual providers publish clean; the EF Core store and the
+  Kubernetes provider do not. See [NativeAOT](docs/operations/host-setup.md#nativeaot).
 
 ## Installation
 

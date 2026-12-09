@@ -11,7 +11,7 @@ public sealed class WorkloadWatchOptions
     /// <summary>Per-instance debounce window in milliseconds: long enough to collapse the flurry of events one
     /// apply provokes into a single reconcile, short enough that convergence stays prompt.</summary>
     [Range(0, 60_000)]
-    public int DebounceMilliseconds { get; init; } = 250;
+    public int DebounceMilliseconds { get; set; } = 250;
 
     /// <summary>The debounce window as a <see cref="TimeSpan"/> for the coalescer.</summary>
     public TimeSpan DebounceWindow => TimeSpan.FromMilliseconds(DebounceMilliseconds);

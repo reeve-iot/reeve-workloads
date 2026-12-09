@@ -6,6 +6,49 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 2.0.0 - 2026-12-09
+
+Every runtime package is trimmable and AOT-compatible. A NativeAOT host can run the engine and the Docker and Manual
+providers.
+
+### Added
+
+- `IsAotCompatible` on Core, DependencyInjection, EntityFrameworkCore, EntityFrameworkCore.PostgreSql and the Docker,
+  Kubernetes and Manual providers. Trim and AOT analyzer warnings are build errors in those packages.
+- `WorkloadsModelContract.EntityMembers`, the members the trimmer keeps on an entity type named in
+  `WorkloadsJsonColumn` or `WorkloadsActiveRowIndex`.
+
+### Changed
+
+- The `Workloads:*` options bind through the configuration-binding source generator and are validated by generated
+  `[OptionsValidator]` validators instead of `ValidateDataAnnotations`. Configuration keys, defaults and ranges are
+  unchanged. `Reeve.Workloads.Core` no longer depends on `Microsoft.Extensions.Options.DataAnnotations`.
+- The properties of `WorkloadReconcilerOptions`, `WorkloadWatchOptions`, `WorkloadProviderTimeoutOptions`,
+  `WorkloadUpdateWalkOptions`, `WorkloadRetainedScanOptions`, `WorkloadRepairsOptions` and
+  `WorkloadUpdateOrchestratorOptions` have `set` accessors instead of `init`, because the generator does not bind
+  `init` properties. Source that sets them in an object initializer still compiles; an assembly compiled against an
+  earlier version must be rebuilt.
+- `FindMissingHostPorts`, `FindSuppliedPortsTheEngineDoesNotAskFor` and `ValidateHostPorts` carry
+  `RequiresUnreferencedCode` and `RequiresDynamicCode`, and throw `PlatformNotSupportedException` in a NativeAOT
+  process, where no method bodies remain to read. `FindHostPortsOnLibraryDefaults` reads only the registrations and
+  no longer carries `RequiresUnreferencedCode`.
+- `AddEntityFrameworkStores` and the `WorkloadsDbContext` constructor carry `RequiresUnreferencedCode` and
+  `RequiresDynamicCode`. The store builds its EF Core model and queries at run time and ships no compiled model, so
+  it does not run under NativeAOT.
+- The JSON document columns, the provider settings, the Multus network annotation and the rollout-guard state
+  serialize through source-generated contexts. The stored and wire JSON is unchanged.
+- The registration methods of `ReeveWorkloadsBuilder` and `ReeveWorkloadsHostPorts` require the implementation type's
+  public constructors (`DynamicallyAccessedMembers`).
+
+### Host authors
+
+- Rebuild against this version: the options `init` to `set` change is a binary break.
+- A host that calls `ValidateDataAnnotations` itself references `Microsoft.Extensions.Options.DataAnnotations`
+  directly; Core no longer brings it in.
+- A NativeAOT host runs `ValidateHostPorts` in a test that builds the same composition instead of at boot, applies
+  migrations from a script with `runMigrations: false`, and does not use the EF Core store or the Kubernetes
+  provider. See [NativeAOT](docs/operations/host-setup.md#nativeaot).
+
 ## 1.5.0 - 2026-12-04
 
 An operator can run a workload under an AppArmor profile of their own.
