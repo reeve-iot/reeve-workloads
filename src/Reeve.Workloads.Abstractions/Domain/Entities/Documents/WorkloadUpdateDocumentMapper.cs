@@ -395,17 +395,4 @@ internal static partial class WorkloadDocumentMapper
 
         return map;
     }
-
-    private sealed class GateClockColumn
-    {
-        public DateTimeOffset? ClockStartedAtUtc { get; init; }
-
-        public DateTimeOffset? PausedSinceUtc { get; init; }
-
-        public TimeSpan AccumulatedPause { get; init; }
-
-        public DateTimeOffset? ReconnectGraceUntilUtc { get; init; }
-
-        public bool GraceConsumed { get; init; }
-    }
 }

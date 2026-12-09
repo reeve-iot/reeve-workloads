@@ -102,8 +102,6 @@ internal static partial class WorkloadDocumentMapper
         AttachmentNames = [.. document.AttachmentNames],
     };
 
-    private static List<string> Sorted(IEnumerable<string> values) => values.OrderBy(value => value, StringComparer.Ordinal).ToList();
-
     private static TEnum Parse<TEnum>(string name) where TEnum : struct, Enum
         => Array.IndexOf(Enum.GetNames<TEnum>(), name) >= 0
             ? Enum.Parse<TEnum>(name)

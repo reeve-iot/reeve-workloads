@@ -676,12 +676,9 @@ public sealed class WorkloadInstance
     /// least one attachment name, since an empty one could only ever match nothing.</summary>
     public void PinAttachment(WorkloadAttachmentPin? pin, DateTimeOffset nowUtc)
     {
-        if (pin is not null)
+        if (pin is not null && (pin.AttachmentNames is not { Count: > 0 } names || names.Any(string.IsNullOrWhiteSpace)))
         {
-            if (pin.AttachmentNames is not { Count: > 0 } names || names.Any(string.IsNullOrWhiteSpace))
-            {
-                throw new ArgumentException("A pin names at least one attachment, and no blank one.", nameof(pin));
-            }
+            throw new ArgumentException("A pin names at least one attachment, and no blank one.", nameof(pin));
         }
 
         AttachmentPinDocument = pin is null ? null : WorkloadDocumentMapper.AttachmentPin(pin);

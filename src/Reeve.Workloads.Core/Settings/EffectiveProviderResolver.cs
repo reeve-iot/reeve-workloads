@@ -53,7 +53,6 @@ internal sealed class EffectiveProviderResolver
         }
 
         return (catalog.GetProviders()
-            .Where(p => configured is null || configured.Contains(p.Provider))
-            .FirstOrDefault()?.Provider ?? default, true);
+            .FirstOrDefault(p => configured is null || configured.Contains(p.Provider))?.Provider ?? default, true);
     }
 }

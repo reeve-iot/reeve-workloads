@@ -161,14 +161,10 @@ internal sealed class WorkloadKubernetesWatchSource : IWorkloadWatchSource
                     return;
 
                 case SessionOutcome.Resync:
-                    backoff = InitialReconnectBackoff;
-                    continue;
-
                 case SessionOutcome.FingerprintChanged:
                     backoff = InitialReconnectBackoff;
                     continue;
 
-                case SessionOutcome.Fault:
                 default:
                     if (result.Connected)
                     {
@@ -223,14 +219,14 @@ internal sealed class WorkloadKubernetesWatchSource : IWorkloadWatchSource
 
         using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(stopToken);
 
-        var watchdog = MonitorConnectionAsync(client, @namespace!, sessionCts, stopToken);
+        var watchdog = MonitorConnectionAsync(client, @namespace, sessionCts, stopToken);
 
         var connected = false;
 
         try
         {
             await foreach (var ev in objectClient
-                .WatchWorkloadsAsync(client, @namespace!, ManagedWorkloadSelector, sessionCts.Token)
+                .WatchWorkloadsAsync(client, @namespace, ManagedWorkloadSelector, sessionCts.Token)
                 .ConfigureAwait(false))
             {
                 switch (ev.Type)

@@ -122,7 +122,7 @@ internal sealed class WorkloadVolumeResizeService : IWorkloadVolumeResizeService
         var stored = instance.GetResolvedParameters();
         var overrideKey = $"{WorkloadDesiredSpecFactory.VolumeSizeOverrideParameterPrefix}{declared.Id}";
         var currentSize = stored.TryGetValue(overrideKey, out var currentOverride) && !string.IsNullOrWhiteSpace(currentOverride)
-            ? currentOverride!.Trim()
+            ? currentOverride.Trim()
             : declared.Size;
 
         var currentBytes = TryParseStorageBytes(currentSize, out var cb, out _) ? cb : 0L;

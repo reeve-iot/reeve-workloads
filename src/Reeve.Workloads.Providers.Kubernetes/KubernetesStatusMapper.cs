@@ -71,7 +71,7 @@ internal static partial class KubernetesStatusMapper
             var completedNodes = raw.Jobs.Count(j => j.Succeeded >= 1);
             var failedNodeNames = raw.Jobs
                 .Where(j => j.Failed >= 1 && j.Succeeded == 0)
-                .Select(j => string.IsNullOrWhiteSpace(j.NodeName) ? j.Name : j.NodeName!)
+                .Select(j => string.IsNullOrWhiteSpace(j.NodeName) ? j.Name : j.NodeName)
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .OrderBy(name => name, StringComparer.Ordinal)
                 .ToList();

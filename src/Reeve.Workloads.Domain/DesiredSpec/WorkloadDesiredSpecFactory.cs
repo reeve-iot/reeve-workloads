@@ -90,7 +90,7 @@ public static class WorkloadDesiredSpecFactory
 
         var nodeSelector = ResolveNodeSelector(workload, resolvedParameters);
 
-        var volumes = ResolveVolumes(workload, settings, namer, subject, resolvedParameters);
+        var volumes = ResolveVolumes(workload, namer, subject, resolvedParameters);
 
         var configMapMounts = ResolveConfigMapMounts(workload, resolvedParameters);
 
@@ -216,8 +216,8 @@ public static class WorkloadDesiredSpecFactory
                     WorkloadImageResolutionFailure.MissingRef);
             }
 
-            var digest = string.IsNullOrWhiteSpace(entry.Digest) ? null : entry.Digest!.Trim();
-            var rewritten = RegistryMirrorRewriter.Rewrite(entry.Ref!.Trim(), digest ?? string.Empty, settings.Mirrors);
+            var digest = string.IsNullOrWhiteSpace(entry.Digest) ? null : entry.Digest.Trim();
+            var rewritten = RegistryMirrorRewriter.Rewrite(entry.Ref.Trim(), digest ?? string.Empty, settings.Mirrors);
 
             if (digest is not null)
             {
@@ -232,7 +232,7 @@ public static class WorkloadDesiredSpecFactory
                     WorkloadImageResolutionFailure.UnpinnedImageBlocked);
             }
 
-            var tag = string.IsNullOrWhiteSpace(entry.Tag) ? null : entry.Tag!.Trim();
+            var tag = string.IsNullOrWhiteSpace(entry.Tag) ? null : entry.Tag.Trim();
             return tag is null ? rewritten : $"{rewritten}:{tag}";
         }
 
@@ -392,7 +392,7 @@ public static class WorkloadDesiredSpecFactory
         if (priv.HostDbus)
         {
             dbusPath = resolved.TryGetValue(WorkloadPrivilegeRequirements.DbusHostPathParameter, out var v) && !string.IsNullOrWhiteSpace(v)
-                ? v!.Trim()
+                ? v.Trim()
                 : WorkloadPrivilegeRequirements.DefaultDbusHostPath;
         }
 
@@ -413,7 +413,7 @@ public static class WorkloadDesiredSpecFactory
                 if (!resolved.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
                     continue;
 
-                devicePaths.Add(value!.Trim());
+                devicePaths.Add(value.Trim());
 
                 if (device.Group != WorkloadDeviceGroup.Auto)
                     continue;
@@ -436,7 +436,7 @@ public static class WorkloadDesiredSpecFactory
                 && resolved.TryGetValue(hp.Parameter, out var hpValue)
                 && !string.IsNullOrWhiteSpace(hpValue))
             {
-                hostPaths.Add(new ResolvedHostPath { HostPath = hpValue!.Trim(), MountPath = hp.MountPath });
+                hostPaths.Add(new ResolvedHostPath { HostPath = hpValue.Trim(), MountPath = hp.MountPath });
             }
         }
 
@@ -473,7 +473,7 @@ public static class WorkloadDesiredSpecFactory
     }
 
     private static List<ResolvedVolume> ResolveVolumes(
-        WorkloadManifest workload, WorkloadOrchestratorSettings settings, IWorkloadResourceNamer namer,
+        WorkloadManifest workload, IWorkloadResourceNamer namer,
         WorkloadNamingSubject subject,
         IReadOnlyDictionary<string, string?> resolvedParameters)
     {
@@ -488,7 +488,7 @@ public static class WorkloadDesiredSpecFactory
 
             var size = resolvedParameters.TryGetValue($"{VolumeSizeOverrideParameterPrefix}{v.Id}", out var sizeOverride)
                        && !string.IsNullOrWhiteSpace(sizeOverride)
-                ? MaxStorageSize(sizeOverride!.Trim(), v.Size)
+                ? MaxStorageSize(sizeOverride.Trim(), v.Size)
                 : v.Size;
 
             list.Add(new ResolvedVolume
@@ -653,7 +653,7 @@ public static class WorkloadDesiredSpecFactory
             }
         }
 
-        var appVersion = string.IsNullOrWhiteSpace(bootstrap.AppVersion) ? null : bootstrap.AppVersion!.Trim();
+        var appVersion = string.IsNullOrWhiteSpace(bootstrap.AppVersion) ? null : bootstrap.AppVersion.Trim();
         var hasAppVersionEnv = false;
         for (var i = 0; i < env.Count; i++)
         {

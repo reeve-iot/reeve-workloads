@@ -126,7 +126,7 @@ public static class WorkloadResourceNaming
     private static string? AdoptedClaim(WorkloadInstance instance, string volumeId)
         => instance.GetResolvedParameters().TryGetValue($"existingClaim.{volumeId}", out var claim)
             && !string.IsNullOrWhiteSpace(claim)
-            ? claim!.Trim()
+            ? claim.Trim()
             : null;
 
     /// <summary>The full k8s label set for a per-node scan Job: the identity labels plus the node and run labels, so

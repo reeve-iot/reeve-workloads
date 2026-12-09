@@ -44,9 +44,7 @@ jobs:
           /o:"reeve-iot"
           /d:sonar.host.url="https://sonarcloud.io"
           /d:sonar.token="$SONAR_TOKEN"
-          /d:sonar.cs.opencover.reportsPaths="**/TestResults/**/coverage.opencover.xml"
-          /d:sonar.coverage.exclusions="tests/**,ci/**,samples/**"
-          /d:sonar.exclusions="**/Migrations/20*.cs,**/Migrations/*ModelSnapshot.cs"
+          /s:"$GITHUB_WORKSPACE/.github/sonarqube/SonarQube.Analysis.xml"
       - run: dotnet build Reeve.Workloads.slnx -c Release
       - name: Unit tests
         run: |

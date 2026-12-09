@@ -22,7 +22,7 @@ public static class NomadProvider
 
 public sealed class NomadWorkloadProvider : IWorkloadProvider
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly Dictionary<Guid, Job> jobs = new();
 
     private sealed class Job

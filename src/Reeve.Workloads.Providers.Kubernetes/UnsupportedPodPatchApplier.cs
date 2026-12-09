@@ -103,12 +103,9 @@ internal sealed partial class UnsupportedPodPatchApplier
         var path = RequiredPointer(operation, "path", index);
 
         JsonNode? value = null;
-        if (op is "add" or "replace" or "test")
+        if (op is "add" or "replace" or "test" && !operation.TryGetPropertyValue("value", out value))
         {
-            if (!operation.TryGetPropertyValue("value", out value))
-            {
-                throw Invalid($"operation {index} ('{op}') has no 'value'");
-            }
+            throw Invalid($"operation {index} ('{op}') has no 'value'");
         }
 
         var from = op is "move" or "copy" ? RequiredPointer(operation, "from", index) : null;

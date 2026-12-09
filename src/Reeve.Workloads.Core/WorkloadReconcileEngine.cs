@@ -1033,13 +1033,10 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
                 .ConfigureAwait(false);
         }
 
-        if (scanSpec.ScanIneligibleNodeNames is { Count: > 0 } skipped)
+        if (scanSpec.ScanIneligibleNodeNames is { Count: > 0 } skipped && logger.IsEnabled(LogLevel.Information))
         {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.ScanFanningOutWithSkippedNodes(
-                    runId, instance.Id, readyNodes.Count, skipped.Count, string.Join(", ", skipped));
-            }
+            logger.ScanFanningOutWithSkippedNodes(
+                runId, instance.Id, readyNodes.Count, skipped.Count, string.Join(", ", skipped));
         }
 
         if (instance.Provider is null)
@@ -1530,9 +1527,6 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
                         $"Deploy stalled for over {StalledMinutes} min: {instance.StateMessage ?? "nothing was applied yet."}")
                     : (instance.State, instance.StateReason, instance.StateMessage);
 
-            case WorkloadProviderPhase.Pending:
-            case WorkloadProviderPhase.Running:
-            case WorkloadProviderPhase.Ready:
             default:
                 var providerKind = instance.Provider ?? inputs.EffectiveProvider.Id;
 
@@ -1633,7 +1627,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         }
 
         var names = hostRequirements
-            .Select(r => string.IsNullOrWhiteSpace(r.Name) ? HostRequirementKindLabel(r.Kind) : r.Name!)
+            .Select(r => string.IsNullOrWhiteSpace(r.Name) ? HostRequirementKindLabel(r.Kind) : r.Name)
             .Where(n => !string.IsNullOrWhiteSpace(n))
             .Distinct(StringComparer.Ordinal)
             .ToList();
@@ -1643,7 +1637,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             return baseMessage;
         }
 
-        var prefix = string.IsNullOrWhiteSpace(baseMessage) ? string.Empty : baseMessage!.TrimEnd() + " ";
+        var prefix = string.IsNullOrWhiteSpace(baseMessage) ? string.Empty : baseMessage.TrimEnd() + " ";
         return prefix
             + $"The manifest declares host prerequisites ({string.Join(", ", names)}) — verify they are present on the node.";
     }

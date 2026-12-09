@@ -13,7 +13,7 @@ internal sealed class WorkloadFleetStatusCache
     private readonly WorkloadReconcilerOptions options;
     private readonly ILogger<WorkloadFleetStatusCache> logger;
 
-    private readonly object gate = new();
+    private readonly Lock gate = new();
     private readonly Dictionary<WorkloadRef, WorkloadStatus> statuses = new();
     private DateTimeOffset primedAt;
 

@@ -221,12 +221,12 @@ public static partial class WorkloadParameterResolver
 
         if (priv.HostDbus
             && resolved.TryGetValue(WorkloadPrivilegeRequirements.DbusHostPathParameter, out var dbus)
-            && !string.IsNullOrWhiteSpace(dbus))
+            && !string.IsNullOrWhiteSpace(dbus)
+            && !WorkloadHostPathPolicy.IsAllowedDbusPath(dbus.Trim()))
         {
-            if (!WorkloadHostPathPolicy.IsAllowedDbusPath(dbus.Trim()))
-                throw new WorkloadParameterResolutionException(
-                    WorkloadPrivilegeRequirements.DbusHostPathParameter,
-                    $"dbus host path '{dbus}' must be under /run/** or /var/run/**, {WorkloadHostPathRefusal.Display} (a resolved value cannot widen the mount).");
+            throw new WorkloadParameterResolutionException(
+                WorkloadPrivilegeRequirements.DbusHostPathParameter,
+                $"dbus host path '{dbus}' must be under /run/** or /var/run/**, {WorkloadHostPathRefusal.Display} (a resolved value cannot widen the mount).");
         }
     }
 

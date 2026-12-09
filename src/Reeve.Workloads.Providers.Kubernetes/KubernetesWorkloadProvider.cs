@@ -663,10 +663,6 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         }
     }
 
-    private const string NetworkAttachmentGroup = "k8s.cni.cncf.io";
-    private const string NetworkAttachmentVersion = "v1";
-    private const string NetworkAttachmentPlural = "network-attachment-definitions";
-
     public async Task<WorkloadAttachmentExistence> GetAttachmentExistenceAsync(
         IReadOnlyList<string> attachments,
         CancellationToken cancellationToken = default)

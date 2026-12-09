@@ -27,7 +27,6 @@ internal sealed class KubernetesWorkloadPreflightChecker
     private const string AppArmorProfileId = "apparmor-profile";
 
     private const string PsaEnforceLabel = "pod-security.kubernetes.io/enforce";
-    private const string ArchLabel = "kubernetes.io/arch";
     private static readonly Version UserNamespacesOnByDefault = new(1, 33);
     private static readonly Version RestrictedExemptsUserNamespaces = new(1, 35);
     private static readonly Version AppArmorProfileField = new(1, 30);

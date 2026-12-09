@@ -836,7 +836,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
                 continue;
             }
 
-            (MatchesNodeEligibilitySelector(node, nodeEligibilitySelector) ? matching : excluded).Add(name!);
+            (MatchesNodeEligibilitySelector(node, nodeEligibilitySelector) ? matching : excluded).Add(name);
         }
 
         return new KubernetesReadyNodePartition { Matching = matching, Excluded = excluded };
@@ -1112,14 +1112,23 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         }
     }
 
-    public async IAsyncEnumerable<WorkloadWatchEvent> WatchWorkloadsAsync(
+    public IAsyncEnumerable<WorkloadWatchEvent> WatchWorkloadsAsync(
+        IKubernetes client,
+        string @namespace,
+        string labelSelector,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+
+        return WatchWorkloadsCoreAsync(client, @namespace, labelSelector, ct);
+    }
+
+    private static async IAsyncEnumerable<WorkloadWatchEvent> WatchWorkloadsCoreAsync(
         IKubernetes client,
         string @namespace,
         string labelSelector,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(client);
-
         var deployments = await client.AppsV1
             .ListNamespacedDeploymentAsync(@namespace, labelSelector: labelSelector, cancellationToken: ct).ConfigureAwait(false);
         var daemonSets = await client.AppsV1
@@ -1182,13 +1191,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         finally
         {
             await linked.CancelAsync().ConfigureAwait(false);
-            try
-            {
-                await pump.ConfigureAwait(false);
-            }
-            catch
-            {
-            }
+            await pump.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 
@@ -1636,7 +1639,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
                 message = status.Message;
             }
         }
-        catch (Exception)
+        catch (JsonException)
         {
         }
 
@@ -1662,7 +1665,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
                 return status.Message;
             }
         }
-        catch (Exception)
+        catch (JsonException)
         {
         }
 

@@ -121,7 +121,7 @@ internal sealed class ManualWorkloadProvider : IWorkloadProvider
         if (spec.HostRequirements.Count > 0)
         {
             var names = spec.HostRequirements
-                .Select(r => string.IsNullOrWhiteSpace(r.Name) ? r.Kind.ToString() : r.Name!)
+                .Select(r => string.IsNullOrWhiteSpace(r.Name) ? r.Kind.ToString() : r.Name)
                 .Where(n => !string.IsNullOrWhiteSpace(n))
                 .Distinct(StringComparer.Ordinal)
                 .ToList();

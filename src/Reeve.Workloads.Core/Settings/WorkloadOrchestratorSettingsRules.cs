@@ -35,7 +35,7 @@ public sealed class WorkloadOrchestratorSettingsRules : IWorkloadOrchestratorSet
             var info = catalog.GetProviders().FirstOrDefault(p => p.Provider == provider);
             var reason = string.IsNullOrWhiteSpace(info?.UnavailableReason)
                 ? "it is not compiled into this build."
-                : info!.UnavailableReason;
+                : info.UnavailableReason;
             problems.Add(new WorkloadSettingsProblem($"The '{provider}' provider cannot be selected: {reason}"));
         }
 

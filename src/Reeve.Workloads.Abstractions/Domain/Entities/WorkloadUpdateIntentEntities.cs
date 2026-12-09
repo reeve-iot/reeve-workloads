@@ -467,7 +467,7 @@ public sealed class WorkloadUpdateIntent
                     pair => pair.Key,
                     pair => (IReadOnlyList<string>)(string.IsNullOrEmpty(pair.Value)
                         ? Array.Empty<string>()
-                        : JsonSerializer.Deserialize(pair.Value!, WorkloadEntityJsonContext.Default.StringArray) ?? Array.Empty<string>()),
+                        : JsonSerializer.Deserialize(pair.Value, WorkloadEntityJsonContext.Default.StringArray) ?? Array.Empty<string>()),
                     StringComparer.Ordinal),
             () => new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal));
 
@@ -480,7 +480,7 @@ public sealed class WorkloadUpdateIntent
                     pair => pair.Key,
                     pair => (IReadOnlyList<string>)(string.IsNullOrEmpty(pair.Value)
                         ? Array.Empty<string>()
-                        : JsonSerializer.Deserialize(pair.Value!, WorkloadEntityJsonContext.Default.StringArray) ?? Array.Empty<string>()),
+                        : JsonSerializer.Deserialize(pair.Value, WorkloadEntityJsonContext.Default.StringArray) ?? Array.Empty<string>()),
                     StringComparer.Ordinal),
             () => new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal));
 
@@ -623,9 +623,6 @@ public sealed class WorkloadUpdateIntent
 
     private static string? Truncate(string? error)
         => error is { Length: > MaxErrorLength } ? error[..MaxErrorLength] : error;
-
-    private static string? NullIfBlank(string? value)
-        => string.IsNullOrWhiteSpace(value) ? null : value;
 }
 
 /// <summary>One per-workload progress row of an update intent, recording where each workload of a multi-workload

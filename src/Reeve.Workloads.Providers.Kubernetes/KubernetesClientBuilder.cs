@@ -33,7 +33,6 @@ internal static class KubernetesClientBuilder
                 var fileConfig = KubernetesClientConfiguration.BuildConfigFromConfigFile(source.KubeconfigPath);
                 return new k8s.Kubernetes(WithTimeout(fileConfig, httpTimeout));
 
-            case KubernetesConnectionKind.InCluster:
             default:
                 var inClusterConfig = KubernetesClientConfiguration.InClusterConfig();
                 return new k8s.Kubernetes(WithTimeout(inClusterConfig, httpTimeout));

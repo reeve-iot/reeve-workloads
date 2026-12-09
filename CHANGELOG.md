@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.6.1 - 2026-12-09
+
+### Changed
+
+- `Reeve.Workloads.EntityFrameworkCore.PostgreSql` is built against `Reeve.EntityFrameworkCore.AdvisoryLocks` 1.1.1.
+- Clearing the SonarQube Cloud "Sonar way comprehensive" findings changes neither behaviour nor the public API.
+
 ## 1.6.0 - 2026-12-09
 
 Every runtime package is trimmable and AOT-compatible. A NativeAOT host can run the engine and the Docker and Manual

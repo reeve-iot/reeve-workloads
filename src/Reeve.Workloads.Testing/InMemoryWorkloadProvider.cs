@@ -9,7 +9,7 @@ namespace Reeve.Workloads.Testing;
 /// end-to-end before a real provider exists. Stands in for whichever provider the descriptor it is built with declares. Ships in Reeve.Workloads.Testing rather than in the engine, so the hooks below - SetStatus, SimulateReady, InjectPreflightFailure and the rest - are not part of what a host binds to in production. Registered in no DI container anywhere. Guarded by a single lock so the reconciler may call it concurrently.</summary>
 public sealed class InMemoryWorkloadProvider : IWorkloadProvider
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly Dictionary<Guid, InstanceRecord> _instances = new();
     private readonly Dictionary<Guid, IReadOnlyList<RetainedVolume>> _retainedVolumes = new();
     private readonly List<PreflightCheck> _injectedPreflightChecks = new();

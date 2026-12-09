@@ -22,5 +22,5 @@ internal static class WorkloadUpdateSteps
     }
 
     public static string ExpectedHashFor(WorkloadUpdateIntentStep step, WorkloadUpdatePlanItem item)
-        => !string.IsNullOrEmpty(step.AppliedSpecHash) ? step.AppliedSpecHash! : item.TargetSpec.SpecHash;
+        => !string.IsNullOrEmpty(step.AppliedSpecHash) ? step.AppliedSpecHash : item.TargetSpec.SpecHash;
 }
