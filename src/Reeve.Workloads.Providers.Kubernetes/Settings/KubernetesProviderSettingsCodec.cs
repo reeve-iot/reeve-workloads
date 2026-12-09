@@ -72,12 +72,10 @@ internal sealed class KubernetesProviderSettingsCodec : IWorkloadProviderSetting
             ["namespace"] = settings.Namespace ?? string.Empty,
             ["connectionMode"] = settings.ConnectionMode.ToString(),
         };
-        if (settings.ConnectionMode == KubernetesConnectionMode.RemoteKubeconfig)
+        if (settings.ConnectionMode == KubernetesConnectionMode.RemoteKubeconfig
+            && KubeconfigValidator.ResolveServer(settings.Kubeconfig, settings.KubeconfigContext) is { } server)
         {
-            if (KubeconfigValidator.ResolveServer(settings.Kubeconfig, settings.KubeconfigContext) is { } server)
-            {
-                placement["server"] = server;
-            }
+            placement["server"] = server;
         }
 
         return placement;

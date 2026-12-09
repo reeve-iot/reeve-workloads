@@ -5,7 +5,7 @@ namespace Reeve.Workloads.Core.Update;
 internal interface IWorkloadUpdatePlanner
 {
     Task<WorkloadUpdatePlan> BuildPlanAsync(
-        Guid pluginInstanceId,
+        Guid groupInstanceId,
         string candidateVersion,
         Guid? intentId,
         IReadOnlyDictionary<string, string?>? operatorParameters = null,

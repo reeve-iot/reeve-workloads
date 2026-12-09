@@ -93,7 +93,7 @@ internal sealed class DockerDeviceDiscoveryProbe : IDockerDeviceDiscoveryProbe
         {
             if (!string.IsNullOrEmpty(containerId))
             {
-                await SafeRemoveAsync(client, containerId!).ConfigureAwait(false);
+                await SafeRemoveAsync(client, containerId).ConfigureAwait(false);
             }
         }
     }
@@ -251,15 +251,9 @@ internal sealed class DockerDeviceDiscoveryProbe : IDockerDeviceDiscoveryProbe
 
     private static async Task SafeRemoveAsync(IDockerClient client, string containerId)
     {
-        try
-        {
-            await client.Containers
-                .RemoveContainerAsync(containerId, new ContainerRemoveParameters { Force = true }, CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-        }
+        await client.Containers
+            .RemoveContainerAsync(containerId, new ContainerRemoveParameters { Force = true }, CancellationToken.None)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private static string Summarize(string? text)

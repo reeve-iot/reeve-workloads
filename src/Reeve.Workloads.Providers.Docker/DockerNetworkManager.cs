@@ -139,7 +139,7 @@ internal sealed class DockerNetworkManager : IDockerNetworkManager
     private static string ResolveNetworkName(DockerProviderSettings? settings)
         => string.IsNullOrWhiteSpace(settings?.NetworkName)
             ? DockerProviderConstants.DefaultNetworkName
-            : settings.NetworkName!.Trim();
+            : settings.NetworkName.Trim();
 
     private static async Task<NetworkResponse?> FindNetworkByExactNameAsync(
         IDockerClient client,

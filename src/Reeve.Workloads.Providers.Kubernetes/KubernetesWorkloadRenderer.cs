@@ -128,8 +128,6 @@ internal sealed partial class KubernetesWorkloadRenderer
                 };
                 break;
 
-            case WorkloadKind.Service:
-            case WorkloadKind.SingleNode:
             default:
                 deployment = new V1Deployment
                 {
@@ -360,8 +358,6 @@ internal sealed partial class KubernetesWorkloadRenderer
                     });
                     break;
 
-                case ResolvedEnvKind.Literal:
-                case ResolvedEnvKind.SpecHash:
                 default:
                     env.Add(new V1EnvVar { Name = e.Name, Value = KubernetesEnvValue.Escape(e.Value) });
                     break;

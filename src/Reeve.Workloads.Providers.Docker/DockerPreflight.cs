@@ -206,7 +206,7 @@ internal sealed class DockerPreflight
         for (var i = 0; i < credentials.Count; i++)
         {
             var credential = credentials[i];
-            var host = string.IsNullOrWhiteSpace(credential?.HostPattern) ? "(unset)" : credential!.HostPattern;
+            var host = string.IsNullOrWhiteSpace(credential?.HostPattern) ? "(unset)" : credential.HostPattern;
             hosts.Add(host);
 
             var authType = (credential?.AuthType ?? RegistryAuthType.Basic).ToString().ToLowerInvariant();

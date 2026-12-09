@@ -219,7 +219,6 @@ public sealed class GroupManifestUpdatePlanner : IWorkloadUpdatePlanner
             var previousBuild = await builder.BuildAsync(candidateWorkload, storedParams, provider,
                 DeployableParameterApplyContext.UpdateCandidate,
                 storedSchema: storedManifest, cancellationToken: cancellationToken, referenceScope: referenceScope).ConfigureAwait(false);
-            var operatorParams = previousBuild.Values;
             LogIgnoredRestoreBindings(candidateWorkload, instanceId, storedParams, submittedParameters, ambiguousExistingClaimKeys);
             var submittedBuild = await builder.BuildAsync(candidateWorkload, storedParams, provider,
                 DeployableParameterApplyContext.UpdateCandidate,

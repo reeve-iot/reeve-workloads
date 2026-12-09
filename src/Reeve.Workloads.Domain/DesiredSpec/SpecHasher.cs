@@ -17,16 +17,16 @@ public static class SpecHasher
     /// persisted spec hash and to every container label stamped from one, so it is declared, never derived.</summary>
     public const string GroupIdCanonicalKey = "pluginTypeId";
 
-    /// <summary>A <see cref="ResolvedEnvKind.SpecHash"/> env is hashed by name only, so this may be called BEFORE
-    /// the spec's own SpecHash is filled in. Returns lowercase hex, no prefix.</summary>
-    public static string Compute(WorkloadDesiredSpec spec)
-        => Compute(spec, null);
-
     /// <summary>The version of the runtime hardening the providers render around a spec (non-root user,
     /// <c>no-new-privileges</c>, no ServiceAccount token, the node-local state mount). It is hashed so that raising it
     /// re-applies every workload once: the engine applies only on a hash change, and a workload left running under an
     /// older baseline would keep the privileges the newer one takes away. 2 is the 1.2.0 audit baseline.</summary>
     internal const int SecurityBaseline = 2;
+
+    /// <summary>A <see cref="ResolvedEnvKind.SpecHash"/> env is hashed by name only, so this may be called BEFORE
+    /// the spec's own SpecHash is filled in. Returns lowercase hex, no prefix.</summary>
+    public static string Compute(WorkloadDesiredSpec spec)
+        => Compute(spec, null);
 
     /// <summary>Computes the hash and includes opaque parameter references while excluding their resolved values.</summary>
     public static string Compute(WorkloadDesiredSpec spec, IReadOnlyDictionary<string, string?>? parameterReferencesForHash)

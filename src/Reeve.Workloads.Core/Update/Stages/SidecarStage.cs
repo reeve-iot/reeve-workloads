@@ -78,8 +78,6 @@ internal sealed class SidecarStage(
 
             if (instance is not null && plan.CandidateManifest.Workloads.FirstOrDefault(w => w.Id == item.WorkloadId) is { } targetWorkload)
             {
-                var stored = plan.CandidateStoredParameters.GetValueOrDefault(item.WorkloadId)
-                    ?? new Dictionary<string, string?>(StringComparer.Ordinal);
                 var resolved = plan.CandidateResolvedParameters.GetValueOrDefault(item.WorkloadId)
                     ?? new Dictionary<string, string?>(StringComparer.Ordinal);
                 var refs = plan.CandidateUnpinnedReferences.GetValueOrDefault(item.WorkloadId)
@@ -126,8 +124,6 @@ internal sealed class SidecarStage(
             var appliedStep = WorkloadUpdateSteps.Ensure(intent, item.WorkloadId, now);
             if (instance is not null && plan.CandidateManifest.Workloads.FirstOrDefault(w => w.Id == item.WorkloadId) is { } appliedWorkload)
             {
-                var stored = plan.CandidateStoredParameters.GetValueOrDefault(item.WorkloadId)
-                    ?? new Dictionary<string, string?>(StringComparer.Ordinal);
                 var resolved = plan.CandidateResolvedParameters.GetValueOrDefault(item.WorkloadId)
                     ?? new Dictionary<string, string?>(StringComparer.Ordinal);
                 var refs = plan.CandidateUnpinnedReferences.GetValueOrDefault(item.WorkloadId)
@@ -179,8 +175,6 @@ internal sealed class SidecarStage(
                     }
 
                     var previousWorkload = plan.PreviousManifest.Workloads.FirstOrDefault(w => w.Id == item.WorkloadId);
-                    var previousStored = plan.PreviousStoredParameters.GetValueOrDefault(item.WorkloadId)
-                        ?? new Dictionary<string, string?>(StringComparer.Ordinal);
                     var previousResolved = plan.PreviousResolvedParameters.GetValueOrDefault(item.WorkloadId)
                         ?? new Dictionary<string, string?>(StringComparer.Ordinal);
                     var previousRefs = plan.PreviousUnpinnedReferences.GetValueOrDefault(item.WorkloadId)

@@ -179,12 +179,12 @@ internal sealed class DockerDaemonGate : IDockerDaemonGate
     {
         if (!string.IsNullOrWhiteSpace(version?.Arch))
         {
-            return NormalizeArch(version!.Arch);
+            return NormalizeArch(version.Arch);
         }
 
         if (!string.IsNullOrWhiteSpace(info?.Architecture))
         {
-            return NormalizeArch(info!.Architecture);
+            return NormalizeArch(info.Architecture);
         }
 
         return null;
@@ -206,12 +206,12 @@ internal sealed class DockerDaemonGate : IDockerDaemonGate
     {
         if (!string.IsNullOrWhiteSpace(info?.OSType))
         {
-            return info!.OSType.Trim().ToLowerInvariant();
+            return info.OSType.Trim().ToLowerInvariant();
         }
 
         if (!string.IsNullOrWhiteSpace(version?.Os))
         {
-            return version!.Os.Trim().ToLowerInvariant();
+            return version.Os.Trim().ToLowerInvariant();
         }
 
         return null;

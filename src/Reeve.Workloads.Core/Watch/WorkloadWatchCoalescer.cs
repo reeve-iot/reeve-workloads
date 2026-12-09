@@ -235,16 +235,7 @@ public sealed class WorkloadWatchCoalescer : IAsyncDisposable
 
         await cts.CancelAsync().ConfigureAwait(false);
 
-        try
-        {
-            await pumpLoop.ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch
-        {
-        }
+        await pumpLoop.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
         cts.Dispose();
     }

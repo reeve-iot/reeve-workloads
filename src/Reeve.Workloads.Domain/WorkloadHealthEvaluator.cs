@@ -31,13 +31,12 @@ public static class WorkloadHealthEvaluator
 
         return mode.IsLibraryOwned
             ? EvaluateProviderReadyOnly(providerReady, currentState)
-            : EvaluateContributedPresence(providerReady, presence, desiredSpecHash, currentState);
+            : EvaluateContributedPresence(providerReady, presence, currentState);
     }
 
     private static WorkloadInstanceState EvaluateContributedPresence(
         bool providerReady,
         WorkloadPresenceSignal presence,
-        string? desiredSpecHash,
         WorkloadInstanceState currentState)
     {
         if (!providerReady)

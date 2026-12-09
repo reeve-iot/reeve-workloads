@@ -331,12 +331,9 @@ internal sealed class WorkloadOperationsService : IWorkloadOperationsService
 
         logger.ScanInitiated(instance.Id, runId, eligible.Count);
 
-        if (ineligible.Count > 0)
+        if (ineligible.Count > 0 && logger.IsEnabled(LogLevel.Information))
         {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.ScanSkippedIneligibleNodes(instance.Id, runId, ineligible.Count, string.Join(", ", ineligible));
-            }
+            logger.ScanSkippedIneligibleNodes(instance.Id, runId, ineligible.Count, string.Join(", ", ineligible));
         }
 
         return WorkloadOperationResult.Success(instance.State);

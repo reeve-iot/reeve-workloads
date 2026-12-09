@@ -379,7 +379,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
             var dbusPaths = new HashSet<string>(StringComparer.Ordinal);
             if (!string.IsNullOrWhiteSpace(privileges?.DbusHostPath))
             {
-                dbusPaths.Add(privileges!.DbusHostPath!.Trim());
+                dbusPaths.Add(privileges.DbusHostPath.Trim());
             }
 
             NodeLocalStateRequirement? nodeLocalState = privileges?.NodeLocalState is { } nls

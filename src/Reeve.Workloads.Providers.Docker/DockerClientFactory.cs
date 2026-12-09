@@ -11,7 +11,7 @@ internal sealed class DockerClientFactory : IDockerClientFactory, IDisposable
 {
     private readonly ILogger<DockerClientFactory> _logger;
     private readonly WorkloadProviderTimeoutOptions _timeouts;
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
 
     private Uri? _cachedEndpoint;
     private IDockerClient? _cachedClient;

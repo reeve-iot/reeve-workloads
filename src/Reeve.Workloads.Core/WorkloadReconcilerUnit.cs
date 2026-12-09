@@ -74,7 +74,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
 
         busSubscription = clusterBus.Subscribe<WorkloadReconcileRequestMessage>(
             WorkloadClusterChannels.ReconcileRequest,
-            (msg, ct) => OnReconcileRequestAsync(msg, ct));
+            (msg, _) => OnReconcileRequestAsync(msg));
 
         bootPass = Task.Run(() => RunBootPassAsync(token), CancellationToken.None);
         periodicLoop = RunPeriodicLoopAsync(bootPass, token);
@@ -130,13 +130,13 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
         }
         foreach (var pass in pending)
         {
-            try { await pass.ConfigureAwait(false); } catch (OperationCanceledException) { } catch { }
+            await pass.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
         queue.Clear();
         foreach (var worker in workers)
         {
-            try { await worker.ConfigureAwait(false); } catch (OperationCanceledException) { } catch { }
+            await worker.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
         workers = Array.Empty<Task>();
@@ -188,7 +188,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
         }
     }
 
-    private Task OnReconcileRequestAsync(WorkloadReconcileRequestMessage message, CancellationToken cancellationToken)
+    private Task OnReconcileRequestAsync(WorkloadReconcileRequestMessage message)
     {
         if (message.InstanceId is { } instanceId)
         {
@@ -309,7 +309,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
             {
                 return;
             }
-            try { await Task.WhenAll(pending).ConfigureAwait(false); } catch { }
+            await Task.WhenAll(pending).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 
@@ -324,7 +324,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
 
     internal async Task ReconcileAllAsync(WorkloadReconcileTrigger trigger, CancellationToken cancellationToken)
     {
-        var started = Stopwatch.GetTimestamp();
+        var startedAt = Stopwatch.GetTimestamp();
         try
         {
             var scope = scopeFactory.CreateAsyncScope();
@@ -350,7 +350,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
             }
 
             await DrainAsync(cancellationToken).ConfigureAwait(false);
-            WorkloadsMetrics.PassCompleted(trigger, Stopwatch.GetElapsedTime(started));
+            WorkloadsMetrics.PassCompleted(trigger, Stopwatch.GetElapsedTime(startedAt));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -474,13 +474,13 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
         using var span = WorkloadsTelemetry.Source.StartActivity(WorkloadsTelemetry.ReconcileSpan);
         span?.SetTag("workload.instance_id", item.InstanceId);
         span?.SetTag("workload.trigger", item.Trigger.ToString());
-        var started = Stopwatch.GetTimestamp();
+        var startedAt = Stopwatch.GetTimestamp();
         try
         {
             var completion = await RunWorkItemAsync(item, token).ConfigureAwait(false);
             var settle = queue.Complete(item, completion);
             LogSettle(item, settle);
-            Record(item, Outcome(completion, settle), started, span);
+            Record(item, Outcome(completion, settle), startedAt, span);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -491,7 +491,7 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
             queue.Complete(item, new WorkloadReconcileCompletion { RequeueAfter = options.RetryBackoffBase });
             logger.ReconcileLostWriteRace(item.InstanceId, conflict.Message, options.RetryBackoffBase);
             WorkloadsMetrics.ReconcileFailed(item.Trigger, "conflict");
-            Record(item, "conflict", started, span);
+            Record(item, "conflict", startedAt, span);
         }
         catch (Exception ex)
         {
@@ -501,14 +501,14 @@ internal sealed class WorkloadReconcilerUnit : IWorkloadEngineUnit, IWorkloadRec
                 item.InstanceId, item.Trigger, worker, retryIn);
             WorkloadsMetrics.ReconcileFailed(item.Trigger, "fault");
             span?.SetStatus(ActivityStatusCode.Error, ex.Message);
-            Record(item, "fault", started, span);
+            Record(item, "fault", startedAt, span);
         }
     }
 
-    private static void Record(WorkloadReconcileWorkItem item, string outcome, long started, Activity? span)
+    private static void Record(WorkloadReconcileWorkItem item, string outcome, long startedAt, Activity? span)
     {
         span?.SetTag("workload.outcome", outcome);
-        WorkloadsMetrics.Reconciled(item.Trigger, outcome, Stopwatch.GetElapsedTime(started));
+        WorkloadsMetrics.Reconciled(item.Trigger, outcome, Stopwatch.GetElapsedTime(startedAt));
     }
 
     private static string Outcome(WorkloadReconcileCompletion completion, WorkloadSettleResult settle) => settle switch

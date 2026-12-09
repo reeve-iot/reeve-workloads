@@ -217,7 +217,7 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
 
     private static string BuildFailedMessage(State? state, int restartCount)
     {
-        var statusText = string.IsNullOrEmpty(state?.Status) ? "stopped" : state!.Status;
+        var statusText = string.IsNullOrEmpty(state?.Status) ? "stopped" : state.Status;
         var message = string.Format(CultureInfo.InvariantCulture, "Container {0} (exit code {1})", statusText, state?.ExitCode ?? 0);
 
         if (restartCount > 0)

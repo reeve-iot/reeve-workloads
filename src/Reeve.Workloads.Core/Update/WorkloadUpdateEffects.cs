@@ -52,7 +52,7 @@ internal sealed class WorkloadUpdateEffects(
         var wanted = new Dictionary<string, IReadOnlyDictionary<string, string?>>(StringComparer.Ordinal);
         foreach (var item in plan.Workloads)
         {
-            if (plan.CandidateResolvedParameters.TryGetValue(item.WorkloadId, out var resolved))
+            if (plan.CandidateResolvedParameters.TryGetValue(item.WorkloadId, out _))
             {
                 var workload = plan.CandidateManifest.Workloads.FirstOrDefault(w => w.Id == item.WorkloadId);
                 var stored = plan.CandidateStoredParameters[item.WorkloadId];

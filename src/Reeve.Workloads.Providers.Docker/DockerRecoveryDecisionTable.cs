@@ -41,7 +41,7 @@ internal static class DockerRecoveryDecisionTable
         ArgumentException.ThrowIfNullOrWhiteSpace(canonicalName);
         var hash8 = string.IsNullOrWhiteSpace(oldSpecHash)
             ? "unknown"
-            : (oldSpecHash!.Length <= 8 ? oldSpecHash : oldSpecHash[..8]);
+            : (oldSpecHash.Length <= 8 ? oldSpecHash : oldSpecHash[..8]);
         return $"{canonicalName}{RenamedSuffixMarker}{hash8}";
     }
 
@@ -57,13 +57,13 @@ internal static class DockerRecoveryDecisionTable
     public static string NormalizeRestartNonce(string? raw)
         => string.IsNullOrWhiteSpace(raw) ? DefaultRestartNonce : raw.Trim();
 
+    public static string NormalizeUnhashedEnvDigest(string? raw)
+        => string.IsNullOrWhiteSpace(raw) ? string.Empty : raw.Trim();
+
     public static DockerRecoveryDecision Decide(
         IReadOnlyList<DockerContainerRef> observed,
         string targetSpecHash)
         => Decide(observed, targetSpecHash, DefaultRestartNonce);
-
-    public static string NormalizeUnhashedEnvDigest(string? raw)
-        => string.IsNullOrWhiteSpace(raw) ? string.Empty : raw.Trim();
 
     public static DockerRecoveryDecision Decide(
         IReadOnlyList<DockerContainerRef> observed,

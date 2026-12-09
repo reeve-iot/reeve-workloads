@@ -164,7 +164,7 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         {
             if (!string.IsNullOrEmpty(containerId))
             {
-                await SafeRemoveAsync(client, containerId!).ConfigureAwait(false);
+                await SafeRemoveAsync(client, containerId).ConfigureAwait(false);
             }
         }
     }
@@ -272,15 +272,9 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
 
     private static async Task SafeRemoveAsync(IDockerClient client, string containerId)
     {
-        try
-        {
-            await client.Containers
-                .RemoveContainerAsync(containerId, new ContainerRemoveParameters { Force = true, RemoveVolumes = false }, CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-        }
+        await client.Containers
+            .RemoveContainerAsync(containerId, new ContainerRemoveParameters { Force = true, RemoveVolumes = false }, CancellationToken.None)
+            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private static string Summarize(string? text)

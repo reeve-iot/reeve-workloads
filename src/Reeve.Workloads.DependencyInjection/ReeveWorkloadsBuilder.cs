@@ -53,6 +53,19 @@ public sealed class ReeveWorkloadsBuilder
         return Track(typeof(TImplementation));
     }
 
+    /// <summary>Like <see cref="TryAdd{TService,TImplementation}(ServiceLifetime)"/>, from a factory: for a service
+    /// whose construction needs more than the container can infer from one constructor. Records no port.</summary>
+    public ReeveWorkloadsBuilder TryAdd<TService, TImplementation>(
+        Func<IServiceProvider, TImplementation> factory, ServiceLifetime lifetime)
+        where TService : class
+        where TImplementation : class, TService
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+
+        Services.TryAdd(new ServiceDescriptor(typeof(TService), sp => factory(sp), lifetime));
+        return Track(typeof(TImplementation));
+    }
+
     /// <summary>Supplies a HOST PORT the library can answer itself, so the host is not made to write a line of
     /// registration for a behaviour it does not want. Distinct from <see cref="TryAdd{TService,TImplementation}(ServiceLifetime)"/>
     /// only in that the port is remembered: a default that answers a port also HIDES it from the missing-port
@@ -82,19 +95,6 @@ public sealed class ReeveWorkloadsBuilder
 
         return AddDefaultDescriptor<TService>(
             new ServiceDescriptor(typeof(TService), sp => factory(sp), lifetime), typeof(TImplementation));
-    }
-
-    /// <summary>Like <see cref="TryAdd{TService,TImplementation}(ServiceLifetime)"/>, from a factory: for a service
-    /// whose construction needs more than the container can infer from one constructor. Records no port.</summary>
-    public ReeveWorkloadsBuilder TryAdd<TService, TImplementation>(
-        Func<IServiceProvider, TImplementation> factory, ServiceLifetime lifetime)
-        where TService : class
-        where TImplementation : class, TService
-    {
-        ArgumentNullException.ThrowIfNull(factory);
-
-        Services.TryAdd(new ServiceDescriptor(typeof(TService), sp => factory(sp), lifetime));
-        return Track(typeof(TImplementation));
     }
 
     private ReeveWorkloadsBuilder AddDefaultDescriptor<TService>(ServiceDescriptor descriptor, Type implementation)

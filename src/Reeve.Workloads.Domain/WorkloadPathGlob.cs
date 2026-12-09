@@ -40,24 +40,20 @@ public static class WorkloadPathGlob
     {
         Span<Token> tokens = pattern.Length <= 64 ? stackalloc Token[pattern.Length] : new Token[pattern.Length];
         var tokenCount = 0;
-        for (var i = 0; i < pattern.Length; i++)
+        var i = 0;
+        while (i < pattern.Length)
         {
             var c = pattern[i];
             if (c == '*')
             {
                 var run = 0;
                 while (i < pattern.Length && pattern[i] == '*') { run++; i++; }
-                i--;
                 tokens[tokenCount++] = run >= 2 ? Token.Double : Token.Single;
+                continue;
             }
-            else if (c == '?')
-            {
-                tokens[tokenCount++] = Token.Any;
-            }
-            else
-            {
-                tokens[tokenCount++] = Token.Of(c);
-            }
+
+            tokens[tokenCount++] = c == '?' ? Token.Any : Token.Of(c);
+            i++;
         }
 
         var m = text.Length;

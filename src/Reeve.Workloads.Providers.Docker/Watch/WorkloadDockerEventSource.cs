@@ -36,7 +36,6 @@ internal sealed class WorkloadDockerEventSource : IWorkloadWatchSource
     private readonly ILogger<WorkloadDockerEventSource> _logger;
 
     private readonly object _gate = new();
-    private IWorkloadWatchSink? _sink;
     private CancellationTokenSource? _cts;
     private Task? _runLoop;
     private bool _started;
@@ -85,7 +84,6 @@ internal sealed class WorkloadDockerEventSource : IWorkloadWatchSource
             }
 
             _started = true;
-            _sink = sink;
             _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var token = _cts.Token;
 
@@ -111,7 +109,6 @@ internal sealed class WorkloadDockerEventSource : IWorkloadWatchSource
             cts = _cts;
             _runLoop = null;
             _cts = null;
-            _sink = null;
         }
 
         if (cts is not null)
