@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -81,6 +82,29 @@ using (var engine = Compose(new Dictionary<string, string?>
         "ports on a library default include the clock",
         engine.Builder.FindHostPortsOnLibraryDefaults().Contains(typeof(IWorkloadClock)),
         true);
+
+    var codecs = engine.Provider.GetServices<IWorkloadProviderSettingsCodec>()
+        .ToDictionary(codec => codec.Provider.Value, StringComparer.Ordinal);
+
+    using var dockerStored = JsonDocument.Parse(
+        """{"socketUri":"unix:///run/docker.sock","registryCredentials":[{"hostPattern":"registry.example.com","username":"reeve","token":"secret"}],"hostOwned":"kept"}""");
+    var dockerMasked = codecs["docker"].Mask(dockerStored.RootElement);
+    Expect(
+        "docker settings: Mask hides the registry token",
+        dockerMasked.GetProperty("registryCredentials")[0].GetProperty("token").GetString(),
+        WorkloadSecretMask.Sentinel);
+    Expect("docker settings: Mask keeps a host key", dockerMasked.GetProperty("hostOwned").GetString(), "kept");
+    Expect(
+        "docker settings: ResolveMasked restores the registry token",
+        codecs["docker"].ResolveMasked(dockerMasked, dockerStored.RootElement)
+            .GetProperty("registryCredentials")[0].GetProperty("token").GetString(),
+        "secret");
+
+    using var manualStored = JsonDocument.Parse("""{"hostOwned":"kept"}""");
+    Expect(
+        "manual settings: Mask keeps a host key",
+        codecs["manual"].Mask(manualStored.RootElement).GetProperty("hostOwned").GetString(),
+        "kept");
 }
 
 using (var invalid = Compose(new Dictionary<string, string?> { ["Workloads:EngineHosting:LeadershipProbeInterval"] = "00:00:00" }))

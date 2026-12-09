@@ -16,7 +16,7 @@ public sealed class WorkloadSpecDocumentAcrossVersionsTests
 {
     private static readonly JsonSerializerOptions Options = new(WorkloadDocumentStringColumns.Options)
     {
-        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+        TypeInfoResolver = JsonTypeInfoResolver.Combine(WorkloadDocumentJsonContext.Default, new DefaultJsonTypeInfoResolver()),
     };
 
     [Fact]
