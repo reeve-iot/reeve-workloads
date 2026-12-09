@@ -1,0 +1,7 @@
+<Project>
+
+  <PropertyGroup Condition="'$(IsAotCompatible)' == 'true'">
+    <WarningsAsErrors>$(WarningsAsErrors);$(ReeveAotAnalyzerErrors)</WarningsAsErrors>
+  </PropertyGroup>
+
+</Project>

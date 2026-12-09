@@ -4,6 +4,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageId>Reeve.Workloads.EntityFrameworkCore.PostgreSql</PackageId>
     <Description>PostgreSQL support for Reeve.Workloads: the library's migrations, the persistence conventions (jsonb for the JSON columns, filtered partial unique indexes) and an advisory-lock leader election for the workload engine. AddEntityFrameworkStores picks up the migrations and conventions when the context runs on Npgsql; AddPostgreSqlLeaderElection() registers the election.</Description>
   </PropertyGroup>

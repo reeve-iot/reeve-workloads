@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Providers;
 
@@ -18,7 +19,7 @@ public sealed record ManualProviderSettings
     internal static ManualProviderSettings From(JsonElement entry)
         => entry.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null
             ? new ManualProviderSettings()
-            : entry.Deserialize<ManualProviderSettings>() ?? new ManualProviderSettings();
+            : entry.Deserialize(ManualProviderJsonContext.Default.ManualProviderSettings) ?? new ManualProviderSettings();
 }
 
 internal sealed class ManualProviderSettingsCodec : IWorkloadProviderSettingsCodec
@@ -40,5 +41,8 @@ internal sealed class ManualProviderSettingsCodec : IWorkloadProviderSettingsCod
 
     public IReadOnlyDictionary<string, string> Placement(JsonElement entry) => new Dictionary<string, string>();
 
-    private static JsonElement Owned(JsonElement entry) => JsonSerializer.SerializeToElement(ManualProviderSettings.From(entry));
+    private static JsonElement Owned(JsonElement entry) => JsonSerializer.SerializeToElement(ManualProviderSettings.From(entry), ManualProviderJsonContext.Default.ManualProviderSettings);
 }
+
+[JsonSerializable(typeof(ManualProviderSettings))]
+internal sealed partial class ManualProviderJsonContext : JsonSerializerContext;

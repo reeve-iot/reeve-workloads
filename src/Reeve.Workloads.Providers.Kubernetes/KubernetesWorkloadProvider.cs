@@ -760,14 +760,19 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
     private static string BuildDockerConfigJson(string registryHost, string username, string password)
     {
         var auth = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{username}:{password}"));
-        var config = new
+        var config = new System.Text.Json.Nodes.JsonObject
         {
-            auths = new System.Collections.Generic.Dictionary<string, object>
+            ["auths"] = new System.Text.Json.Nodes.JsonObject
             {
-                [registryHost] = new { username, password, auth },
+                [registryHost] = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["username"] = username,
+                    ["password"] = password,
+                    ["auth"] = auth,
+                },
             },
         };
-        return System.Text.Json.JsonSerializer.Serialize(config);
+        return config.ToJsonString();
     }
 
     private static WorkloadApplyResult? MapNonSuccess(KubernetesApplyOutcome outcome)

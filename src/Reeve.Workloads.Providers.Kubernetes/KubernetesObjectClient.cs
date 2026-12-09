@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Channels;
@@ -200,7 +201,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
             if (needsRelabel)
             {
                 var labelPatch = new V1Patch(
-                    JsonSerializer.Serialize(new { metadata = new { labels = identityLabels } }),
+                    new JsonObject { ["metadata"] = new JsonObject { ["labels"] = StringMap(identityLabels) } }.ToJsonString(),
                     V1Patch.PatchType.MergePatch);
                 try
                 {
@@ -228,13 +229,16 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         if (desired is { } d && current is { } c && d > c)
         {
             var resizePatch = new V1Patch(
-                JsonSerializer.Serialize(new
+                new JsonObject
                 {
-                    spec = new
+                    ["spec"] = new JsonObject
                     {
-                        resources = new { requests = new { storage = DesiredStorageString(pvc) } },
+                        ["resources"] = new JsonObject
+                        {
+                            ["requests"] = new JsonObject { ["storage"] = DesiredStorageString(pvc) },
+                        },
                     },
-                }),
+                }.ToJsonString(),
                 V1Patch.PatchType.MergePatch);
 
             try
@@ -684,7 +688,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         }
 
         var scalePatch = new V1Patch(
-            JsonSerializer.Serialize(new { spec = new { replicas } }),
+            new JsonObject { ["spec"] = new JsonObject { ["replicas"] = replicas } }.ToJsonString(),
             V1Patch.PatchType.MergePatch);
 
         await IgnoreNotFound(() => client.AppsV1.PatchNamespacedDeploymentAsync(
@@ -706,11 +710,21 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
 
         var key = Reeve.Workloads.Domain.WorkloadResourceNaming.SuspendSelectorKey(inst8);
 
-        object patchBody = suspended
-            ? new { spec = new { template = new { spec = new { nodeSelector = new Dictionary<string, string?> { [key] = "true" } } } } }
-            : new { spec = new { template = new { spec = new { nodeSelector = new Dictionary<string, string?> { [key] = null } } } } };
+        var patchBody = new JsonObject
+        {
+            ["spec"] = new JsonObject
+            {
+                ["template"] = new JsonObject
+                {
+                    ["spec"] = new JsonObject
+                    {
+                        ["nodeSelector"] = new JsonObject { [key] = suspended ? "true" : null },
+                    },
+                },
+            },
+        };
 
-        var patch = new V1Patch(JsonSerializer.Serialize(patchBody), V1Patch.PatchType.MergePatch);
+        var patch = new V1Patch(patchBody.ToJsonString(), V1Patch.PatchType.MergePatch);
         await IgnoreNotFound(() => client.AppsV1.PatchNamespacedDaemonSetAsync(
             patch, daemonSet.Metadata.Name, @namespace, cancellationToken: ct)).ConfigureAwait(false);
     }
@@ -725,7 +739,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         var jobs = await client.BatchV1.ListNamespacedJobAsync(@namespace, labelSelector: labelSelector, cancellationToken: ct).ConfigureAwait(false);
 
         var patch = new V1Patch(
-            JsonSerializer.Serialize(new { spec = new { suspend = suspended } }),
+            new JsonObject { ["spec"] = new JsonObject { ["suspend"] = suspended } }.ToJsonString(),
             V1Patch.PatchType.MergePatch);
 
         foreach (var job in jobs?.Items ?? Enumerable.Empty<V1Job>())
@@ -982,6 +996,18 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         return items;
     }
 
+    private static JsonObject StringMap<TValue>(IEnumerable<KeyValuePair<string, TValue>> entries)
+        where TValue : class?
+    {
+        var map = new JsonObject();
+        foreach (var (key, value) in entries)
+        {
+            map[key] = value is string text ? JsonValue.Create(text) : null;
+        }
+
+        return map;
+    }
+
     private static bool TryAsJsonElement(object? raw, out JsonElement element)
     {
         element = default;
@@ -1005,15 +1031,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
                 }
 
             default:
-                try
-                {
-                    element = JsonSerializer.SerializeToElement(raw);
-                    return true;
-                }
-                catch (NotSupportedException)
-                {
-                    return false;
-                }
+                return false;
         }
     }
 
@@ -1044,11 +1062,13 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
             annotations[key] = null;
         }
 
-        object metadata = annotations.Count > 0
-            ? new { labels, annotations }
-            : new { labels };
+        var metadata = new JsonObject { ["labels"] = StringMap(labels) };
+        if (annotations.Count > 0)
+        {
+            metadata["annotations"] = StringMap(annotations);
+        }
 
-        var patch = new V1Patch(JsonSerializer.Serialize(new { metadata }), V1Patch.PatchType.MergePatch);
+        var patch = new V1Patch(new JsonObject { ["metadata"] = metadata }.ToJsonString(), V1Patch.PatchType.MergePatch);
 
         await IgnoreNotFound(() => PatchByKindAsync(client, @namespace, kind, name, patch, ct)).ConfigureAwait(false);
     }

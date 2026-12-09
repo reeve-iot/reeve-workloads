@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -23,6 +24,8 @@ public static class ReeveWorkloadsEntityFrameworkBuilderExtensions
     /// answers can be right and it is not the host's.</param>
     /// <exception cref="InvalidOperationException">The collection already holds a <c>WorkloadsDbContext</c>
     /// registration — a host's own <c>AddDbContext</c> , or a second call to this method.</exception>
+    [RequiresUnreferencedCode(WorkloadsStoreAot.Unsupported)]
+    [RequiresDynamicCode(WorkloadsStoreAot.Unsupported)]
     public static ReeveWorkloadsBuilder AddEntityFrameworkStores(
         this ReeveWorkloadsBuilder builder,
         Action<DbContextOptionsBuilder> configure)

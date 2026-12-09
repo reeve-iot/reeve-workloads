@@ -12,12 +12,12 @@ public sealed class WorkloadUpdateWalkOptions
     /// <summary>The longest a <c>Working</c> stage waits to be asked again, in seconds. Seconds, not minutes: an
     /// update is somebody waiting on it, and a stage that knows when it is done wakes the walk sooner itself.</summary>
     [Range(1, 300)]
-    public int WorkingTickSeconds { get; init; } = 5;
+    public int WorkingTickSeconds { get; set; } = 5;
 
     /// <summary>How long the walk sleeps with no open intent, in seconds. An initiation wakes it at once; this only
     /// bounds how long an intent can wait when the nudge that should have woken the walk was lost.</summary>
     [Range(1, 3600)]
-    public int IdleFallbackSeconds { get; init; } = 60;
+    public int IdleFallbackSeconds { get; set; } = 60;
 
     public TimeSpan WorkingTickInterval => TimeSpan.FromSeconds(WorkingTickSeconds);
 

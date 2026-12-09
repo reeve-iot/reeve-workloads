@@ -46,7 +46,7 @@ internal sealed class KubernetesProviderSettingsCodec : IWorkloadProviderSetting
             };
         }
 
-        return ProviderSettingsPassThrough.Merge(JsonSerializer.SerializeToElement(settings), submitted, stored, OwnedKeys);
+        return ProviderSettingsPassThrough.Merge(JsonSerializer.SerializeToElement(settings, KubernetesProviderJsonContext.Default.KubernetesProviderSettings), submitted, stored, OwnedKeys);
     }
 
     public JsonElement Mask(JsonElement entry)
@@ -55,7 +55,7 @@ internal sealed class KubernetesProviderSettingsCodec : IWorkloadProviderSetting
         var masked = JsonSerializer.SerializeToElement(settings with
         {
             Kubeconfig = string.IsNullOrEmpty(settings.Kubeconfig) ? settings.Kubeconfig : WorkloadSecretMask.Sentinel,
-        });
+        }, KubernetesProviderJsonContext.Default.KubernetesProviderSettings);
         return ProviderSettingsPassThrough.Carry(masked, entry, OwnedKeys);
     }
 

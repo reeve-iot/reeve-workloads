@@ -4,6 +4,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageId>Reeve.Workloads.Providers.Manual</PackageId>
     <Description>The manual provider for Reeve.Workloads: the operator deploys the rendered artifact by hand and the host reports whether it is live. The smallest provider, and the one with no orchestrator to reach.</Description>
   </PropertyGroup>

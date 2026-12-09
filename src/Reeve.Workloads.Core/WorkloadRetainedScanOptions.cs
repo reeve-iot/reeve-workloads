@@ -11,11 +11,11 @@ public sealed class WorkloadRetainedScanOptions
     /// <summary>Age threshold in days: a retained volume older than this surfaces in the informational Repairs
     /// item.</summary>
     [Range(1, 3650)]
-    public int ThresholdDays { get; init; } = 90;
+    public int ThresholdDays { get; set; } = 90;
 
     /// <summary>Scan cadence in hours. Retained volumes never expire, so there is no need to sweep often.</summary>
     [Range(1, 168)]
-    public int ScanIntervalHours { get; init; } = 6;
+    public int ScanIntervalHours { get; set; } = 6;
 
     /// <summary>The age threshold as a <see cref="TimeSpan"/>.</summary>
     public TimeSpan Threshold => TimeSpan.FromDays(ThresholdDays);

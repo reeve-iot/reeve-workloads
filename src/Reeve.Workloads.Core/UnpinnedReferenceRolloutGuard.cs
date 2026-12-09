@@ -1,16 +1,16 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.DataProtection;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 
 namespace Reeve.Workloads.Core;
 
-internal sealed class UnpinnedReferenceRolloutGuard(IDataProtectionProvider protectionProvider)
+internal sealed partial class UnpinnedReferenceRolloutGuard(IDataProtectionProvider protectionProvider)
 {
     private readonly IDataProtectionProvider _protectionProvider = protectionProvider;
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     internal sealed record CheckResult(string? ChangedParameter, string? PendingState);
     internal sealed record PendingReference(string ParameterName, string? Reference, WorkloadReferenceRolloutState State);
@@ -101,7 +101,7 @@ internal sealed class UnpinnedReferenceRolloutGuard(IDataProtectionProvider prot
             keyFreeState.AppliedBindings.Clear();
             keyFreeState.Approved.Clear();
             keyFreeState.ApprovedBindings.Clear();
-            instance.SetReferenceRolloutState(JsonSerializer.Serialize(keyFreeState, JsonOptions), nowUtc);
+            instance.SetReferenceRolloutState(JsonSerializer.Serialize(keyFreeState, StateJsonContext.Default.State), nowUtc);
             return;
         }
         var state = Read(instance.ReferenceRolloutState) ?? NewState(instance.Id);
@@ -129,7 +129,7 @@ internal sealed class UnpinnedReferenceRolloutGuard(IDataProtectionProvider prot
         }
         state.Approved.Clear();
         state.ApprovedBindings.Clear();
-        instance.SetReferenceRolloutState(JsonSerializer.Serialize(state, JsonOptions), nowUtc);
+        instance.SetReferenceRolloutState(JsonSerializer.Serialize(state, StateJsonContext.Default.State), nowUtc);
     }
 
     public IReadOnlyDictionary<string, string?> ReferencesForHash(WorkloadInstance instance,
@@ -166,7 +166,7 @@ internal sealed class UnpinnedReferenceRolloutGuard(IDataProtectionProvider prot
             state.ApprovedBindings.Remove(parameterName);
             state.Approved.Remove(parameterName);
         }
-        var json = JsonSerializer.Serialize(state, JsonOptions);
+        var json = JsonSerializer.Serialize(state, StateJsonContext.Default.State);
         instance.SetReferenceRolloutState(json, nowUtc);
     }
 
@@ -203,7 +203,7 @@ internal sealed class UnpinnedReferenceRolloutGuard(IDataProtectionProvider prot
                 != ReferenceHashPinRules.Applicability.Invalid)
                 state.HashPinnedBindings.Remove(name);
         }
-        instance.SetReferenceRolloutState(JsonSerializer.Serialize(state, JsonOptions), nowUtc);
+        instance.SetReferenceRolloutState(JsonSerializer.Serialize(state, StateJsonContext.Default.State), nowUtc);
     }
 
     private Dictionary<string, string> Fingerprints(Guid id, IReadOnlyDictionary<string, string?> references,
@@ -232,7 +232,7 @@ internal sealed class UnpinnedReferenceRolloutGuard(IDataProtectionProvider prot
     private static State? Read(string? json)
     {
         if (string.IsNullOrEmpty(json)) return null;
-        try { return JsonSerializer.Deserialize<State>(json, JsonOptions); }
+        try { return JsonSerializer.Deserialize(json, StateJsonContext.Default.State); }
         catch (JsonException) { return null; }
     }
 
@@ -288,6 +288,10 @@ internal sealed class UnpinnedReferenceRolloutGuard(IDataProtectionProvider prot
         return key;
     }
 
+    [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
+    [JsonSerializable(typeof(State))]
+    private sealed partial class StateJsonContext : JsonSerializerContext;
+
     private sealed class State
     {
         public State() { }
@@ -296,7 +300,7 @@ internal sealed class UnpinnedReferenceRolloutGuard(IDataProtectionProvider prot
         public Dictionary<string, string> Approved { get; set; } = new(StringComparer.Ordinal);
         public Dictionary<string, string?> AppliedBindings { get; set; } = new(StringComparer.Ordinal);
         public Dictionary<string, string?> ApprovedBindings { get; set; } = new(StringComparer.Ordinal);
-        [System.Text.Json.Serialization.JsonPropertyName(ReferenceHashPinRules.HashPinnedBindingsJsonName)]
+        [JsonPropertyName(ReferenceHashPinRules.HashPinnedBindingsJsonName)]
         public Dictionary<string, ReferenceHashPin> HashPinnedBindings { get; set; } = new(StringComparer.Ordinal);
     }
 }

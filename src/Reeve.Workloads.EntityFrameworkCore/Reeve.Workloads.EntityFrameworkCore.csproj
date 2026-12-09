@@ -4,6 +4,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageId>Reeve.Workloads.EntityFrameworkCore</PackageId>
     <Description>The Entity Framework Core persistence for Reeve.Workloads: the workloads DbContext, its entity configuration and the repositories over it. A host that persists workloads elsewhere implements the ports instead.</Description>
   </PropertyGroup>

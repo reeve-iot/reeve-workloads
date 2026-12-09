@@ -64,7 +64,7 @@ internal sealed class DockerProviderSettingsCodec : IWorkloadProviderSettingsCod
             .ToArray();
 
         return ProviderSettingsPassThrough.Merge(
-            JsonSerializer.SerializeToElement(settings with { RegistryCredentials = resolved }), submitted, stored, OwnedKeys);
+            JsonSerializer.SerializeToElement(settings with { RegistryCredentials = resolved }, DockerProviderJsonContext.Default.DockerProviderSettings), submitted, stored, OwnedKeys);
     }
 
     public JsonElement Mask(JsonElement entry)
@@ -79,7 +79,7 @@ internal sealed class DockerProviderSettingsCodec : IWorkloadProviderSettingsCod
                     Token = string.IsNullOrEmpty(c.Token) ? string.Empty : WorkloadSecretMask.Sentinel,
                 }),
             ],
-        });
+        }, DockerProviderJsonContext.Default.DockerProviderSettings);
         return ProviderSettingsPassThrough.Carry(masked, entry, OwnedKeys);
     }
 

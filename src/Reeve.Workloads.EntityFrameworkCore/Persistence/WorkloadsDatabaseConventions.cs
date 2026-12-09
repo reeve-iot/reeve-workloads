@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,7 +12,9 @@ namespace Reeve.Workloads.EntityFrameworkCore.Persistence;
 [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
 public sealed class WorkloadsDatabaseConventionsAttribute : Attribute
 {
-    public WorkloadsDatabaseConventionsAttribute(string providerName, Type conventionsType)
+    public WorkloadsDatabaseConventionsAttribute(
+        string providerName,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type conventionsType)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(providerName);
         ArgumentNullException.ThrowIfNull(conventionsType);
@@ -23,6 +26,7 @@ public sealed class WorkloadsDatabaseConventionsAttribute : Attribute
     public string ProviderName { get; }
 
     /// <summary>A public <see cref="IWorkloadsDatabaseConventions"/> with a parameterless constructor.</summary>
+    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
     public Type ConventionsType { get; }
 }
 
@@ -91,7 +95,8 @@ internal static class WorkloadsDatabaseConventions
             .SelectMany(assembly => assembly.GetCustomAttributes<WorkloadsDatabaseConventionsAttribute>())
             .ToList();
 
-    private static IWorkloadsDatabaseConventions Create(Type conventionsType)
+    private static IWorkloadsDatabaseConventions Create(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type conventionsType)
     {
         if (!typeof(IWorkloadsDatabaseConventions).IsAssignableFrom(conventionsType)
             || conventionsType.GetConstructor(Type.EmptyTypes) is null)

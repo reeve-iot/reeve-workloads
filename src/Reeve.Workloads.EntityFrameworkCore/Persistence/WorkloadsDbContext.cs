@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -15,6 +16,8 @@ public class WorkloadsDbContext : DbContext
     private readonly WorkloadsStoreOptions _storeOptions;
     private readonly string _schema;
 
+    [RequiresUnreferencedCode(WorkloadsStoreAot.Unsupported)]
+    [RequiresDynamicCode(WorkloadsStoreAot.Unsupported)]
     public WorkloadsDbContext(DbContextOptions<WorkloadsDbContext> options, WorkloadsStoreOptions storeOptions)
         : base(options)
     {

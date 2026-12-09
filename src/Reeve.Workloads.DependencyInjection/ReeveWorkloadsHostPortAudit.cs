@@ -2,6 +2,7 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -21,10 +22,13 @@ public sealed record MissingHostPort(Type Port, IReadOnlyList<Type> RequiredBy, 
 /// calls in method bodies, because the engine's singletons reach scoped ports the second way and reading only the
 /// first way under-reported exactly those. What is still invisible: a non-generic <c>GetService(Type)</c>, and a
 /// type resolved through a variable rather than a literal generic argument. Everything it reports is real.
-/// <para>Every method here is annotated <see cref="RequiresUnreferencedCodeAttribute"/> because the audit
-/// reads constructors and IL that no call site references, and a trimmer keeps only what it can see referenced.
-/// Trimmed, this does not throw — it reports FEWER missing ports, which is the same answer as a correctly
-/// wired host. An unannotated audit would quietly become a no-op in a published trimmed app.</para></remarks>
+/// <para>The methods that read types are annotated <see cref="RequiresUnreferencedCodeAttribute"/> and
+/// <see cref="RequiresDynamicCodeAttribute"/> because the audit reads constructors and IL that no call site
+/// references, and a trimmer keeps only what it can see referenced. Trimmed, it reports FEWER missing ports, which
+/// is the same answer as a correctly wired host. A NativeAOT build keeps no IL at all, so there they refuse with
+/// <see cref="PlatformNotSupportedException"/> instead of answering: run the audit in a test that builds the same
+/// composition. <see cref="FindHostPortsOnLibraryDefaults"/> reads only the registrations and works
+/// everywhere.</para></remarks>
 public static class ReeveWorkloadsHostPortAudit
 {
     private const string TrimWarning =
@@ -33,11 +37,17 @@ public static class ReeveWorkloadsHostPortAudit
         + "rather than failing — call it from a non-trimmed build (a test, or startup in a self-contained "
         + "deployment with trimming off).";
 
+    private const string AotWarning =
+        "The host-port audit reads method bodies as IL, and a NativeAOT build has none: there it throws "
+        + "PlatformNotSupportedException. Run it in a test that builds the same composition.";
+
     /// <summary>Every engine interface an engine constructor asks for that nothing in the collection provides.</summary>
     [RequiresUnreferencedCode(TrimWarning)]
+    [RequiresDynamicCode(AotWarning)]
     public static IReadOnlyList<MissingHostPort> FindMissingHostPorts(this ReeveWorkloadsBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
+        RefuseWithoutIl();
 
         var provided = builder.Services
             .Select(descriptor => descriptor.ServiceType)
@@ -93,7 +103,6 @@ public static class ReeveWorkloadsHostPortAudit
     /// either side of <c>AddReeveWorkloads</c> drops off this list by that fact alone.
     /// Identity rather than the implementation type's assembly, because a FACTORY descriptor has none: reading
     /// the type dropped every factory-registered default off this list without saying so.</remarks>
-    [RequiresUnreferencedCode(TrimWarning)]
     public static IReadOnlyList<Type> FindHostPortsOnLibraryDefaults(this ReeveWorkloadsBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -126,9 +135,11 @@ public static class ReeveWorkloadsHostPortAudit
     /// simply because the provider package that wants it is not in this composition — which is a legitimate
     /// host, not a defect. The caller decides; the audit only makes it sayable.</remarks>
     [RequiresUnreferencedCode(TrimWarning)]
+    [RequiresDynamicCode(AotWarning)]
     public static IReadOnlyList<Type> FindSuppliedPortsTheEngineDoesNotAskFor(this ReeveWorkloadsBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
+        RefuseWithoutIl();
 
         var wanted = new HashSet<Type>();
         foreach (var implementation in EngineImplementations(builder))
@@ -154,6 +165,7 @@ public static class ReeveWorkloadsHostPortAudit
     /// <param name="includeOptional">Also fail for a port every asking site would accept as absent. Defaults to
     /// true: an optional port left unsupplied is precisely the silent degradation this audit exists to stop.</param>
     [RequiresUnreferencedCode(TrimWarning)]
+    [RequiresDynamicCode(AotWarning)]
     public static ReeveWorkloadsBuilder ValidateHostPorts(this ReeveWorkloadsBuilder builder, bool includeOptional = true)
     {
         var missing = builder.FindMissingHostPorts()
@@ -174,6 +186,17 @@ public static class ReeveWorkloadsHostPortAudit
             + $"each before building the provider:\n{string.Join('\n', lines)}");
     }
 
+    private static void RefuseWithoutIl()
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            throw new PlatformNotSupportedException(
+                "The Reeve workloads host-port audit reads constructors and method bodies by reflection, and this "
+                + "NativeAOT build keeps no method bodies to read, so its answer would be incomplete. Remove the call "
+                + "from the AOT host and run the audit in a test that builds the same composition.");
+        }
+    }
+
     private static IEnumerable<Type> EngineImplementations(ReeveWorkloadsBuilder builder)
         => builder.Services
             .Select(descriptor => descriptor.ImplementationType)
@@ -182,6 +205,7 @@ public static class ReeveWorkloadsHostPortAudit
             .Concat(builder.LibraryImplementations)
             .Distinct();
 
+    [RequiresUnreferencedCode(TrimWarning)]
     private static IEnumerable<(Type Port, bool IsOptional)> EnginePortParameters(
         Type implementation, IReadOnlyCollection<Assembly> libraryAssemblies)
     {
@@ -210,6 +234,7 @@ public static class ReeveWorkloadsHostPortAudit
         }
     }
 
+    [RequiresUnreferencedCode(TrimWarning)]
     private static IEnumerable<Type> CollectionPortParameters(
         Type implementation, IReadOnlyCollection<Assembly> libraryAssemblies)
     {
@@ -227,6 +252,7 @@ public static class ReeveWorkloadsHostPortAudit
                 .Select(pair => pair.Element);
     }
 
+    [RequiresUnreferencedCode(TrimWarning)]
     private static IEnumerable<(Type Port, bool IsOptional)> ScopeResolvedPorts(
         Type implementation, IReadOnlyCollection<Assembly> libraryAssemblies)
     {
@@ -258,6 +284,7 @@ public static class ReeveWorkloadsHostPortAudit
         }
     }
 
+    [RequiresUnreferencedCode(TrimWarning)]
     private static IEnumerable<Type> WithNestedTypes(Type type)
     {
         yield return type;
@@ -281,6 +308,7 @@ public static class ReeveWorkloadsHostPortAudit
         }
     }
 
+    [RequiresUnreferencedCode(TrimWarning)]
     private static IEnumerable<(Type Port, bool IsOptional)> ResolutionsIn(
         MethodBase method, IReadOnlyCollection<Assembly> libraryAssemblies)
     {
