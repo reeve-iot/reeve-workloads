@@ -11,9 +11,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.DataProtection.Abstractions" VersionOverride="10.0.15" />
-    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" VersionOverride="10.0.15" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" VersionOverride="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection.Abstractions" VersionOverride="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" VersionOverride="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" VersionOverride="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
