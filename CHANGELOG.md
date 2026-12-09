@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
-## 2.0.0 - 2026-12-09
+## 1.6.0 - 2026-12-09
 
 Every runtime package is trimmable and AOT-compatible. A NativeAOT host can run the engine and the Docker and Manual
 providers.
