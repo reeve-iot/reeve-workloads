@@ -7,6 +7,8 @@ namespace Reeve.Workloads.Core.Preview;
 /// and annotates each with Reeve's own words — the backend home of what the host's dialog highlights red. Matches by SEGMENT SHAPE so any container list at any index qualifies. BEST-EFFORT ONLY: <c>KubernetesPatchRevalidator</c> is the enforcement authority. It fail-closes on unknown VOLUME SOURCES, but every pod and container field it guards it guards by name, so a field neither it nor this scan names is both unhighlighted and unenforced — which is how nodeName and the AppArmor surface stayed reachable.</summary>
 public static class WorkloadPatchDangerousPointers
 {
+    private const string SecurityContextSegment = "securityContext";
+    private const string CapabilitiesSegment = "capabilities";
     private const string ExplainPrivileged = "runs as root on the node";
     private const string ExplainHostPath = "mounts a host directory";
     private const string ExplainHostPid = "shares the host process namespace";
@@ -121,13 +123,13 @@ public static class WorkloadPatchDangerousPointers
         if (IsPodLevel(segments, "hostNetwork")) return ExplainHostNetwork;
         if (IsPodLevel(segments, "serviceAccountName")) return ExplainServiceAccount;
 
-        if (EndsWith(segments, "securityContext", "privileged")) return ExplainPrivileged;
+        if (EndsWith(segments, SecurityContextSegment, "privileged")) return ExplainPrivileged;
 
-        if (EndsWith(segments, "securityContext", "allowPrivilegeEscalation")) return ExplainAllowPrivilegeEscalation;
+        if (EndsWith(segments, SecurityContextSegment, "allowPrivilegeEscalation")) return ExplainAllowPrivilegeEscalation;
 
-        if (EndsWith(segments, "securityContext", "capabilities", "add")) return ExplainCapabilitiesAdd;
+        if (EndsWith(segments, SecurityContextSegment, CapabilitiesSegment, "add")) return ExplainCapabilitiesAdd;
 
-        if (EndsWith(segments, "securityContext", "runAsUser")) return ExplainRunAsUserRoot;
+        if (EndsWith(segments, SecurityContextSegment, "runAsUser")) return ExplainRunAsUserRoot;
 
         if (segments.Contains("hostPath")) return ExplainHostPath;
 
@@ -162,19 +164,19 @@ public static class WorkloadPatchDangerousPointers
             return ExplainHostPort;
         }
 
-        if (EndsWith(segments, "securityContext", "runAsNonRoot") && value.ValueKind == JsonValueKind.False)
+        if (EndsWith(segments, SecurityContextSegment, "runAsNonRoot") && value.ValueKind == JsonValueKind.False)
         {
             return ExplainRunAsRootAllowed;
         }
 
-        if (EndsWith(segments, "securityContext", "seccompProfile", "type")
+        if (EndsWith(segments, SecurityContextSegment, "seccompProfile", "type")
             && value.ValueKind == JsonValueKind.String
             && !IsConfiningSeccompType(value.GetString()))
         {
             return ExplainSeccompUnconfined;
         }
 
-        if (EndsWith(segments, "securityContext", "capabilities", "drop")
+        if (EndsWith(segments, SecurityContextSegment, CapabilitiesSegment, "drop")
             && value.ValueKind == JsonValueKind.Array
             && !ArrayContainsAll(value))
         {
@@ -183,7 +185,7 @@ public static class WorkloadPatchDangerousPointers
 
         if (isReplace
             && IsIndex(segments[^1])
-            && EndsWithBefore(segments, 1, "securityContext", "capabilities", "drop")
+            && EndsWithBefore(segments, 1, SecurityContextSegment, CapabilitiesSegment, "drop")
             && !IsAllScalar(value))
         {
             return ExplainWeakenCapabilitiesDrop;
@@ -226,18 +228,18 @@ public static class WorkloadPatchDangerousPointers
             return null;
         }
 
-        if (EndsWith(segments, "securityContext")) return ExplainRemoveBaseline;
+        if (EndsWith(segments, SecurityContextSegment)) return ExplainRemoveBaseline;
 
-        if (EndsWith(segments, "securityContext", "capabilities")) return ExplainRemoveBaseline;
-        if (EndsWith(segments, "securityContext", "capabilities", "drop")) return ExplainRemoveBaseline;
-        if (IsIndex(segments[^1]) && EndsWithBefore(segments, 1, "securityContext", "capabilities", "drop"))
+        if (EndsWith(segments, SecurityContextSegment, CapabilitiesSegment)) return ExplainRemoveBaseline;
+        if (EndsWith(segments, SecurityContextSegment, CapabilitiesSegment, "drop")) return ExplainRemoveBaseline;
+        if (IsIndex(segments[^1]) && EndsWithBefore(segments, 1, SecurityContextSegment, CapabilitiesSegment, "drop"))
         {
             return ExplainRemoveBaseline;
         }
 
-        if (EndsWith(segments, "securityContext", "allowPrivilegeEscalation")) return ExplainRemoveBaseline;
-        if (EndsWith(segments, "securityContext", "runAsNonRoot")) return ExplainRemoveBaseline;
-        if (EndsWith(segments, "securityContext", "seccompProfile")) return ExplainRemoveBaseline;
+        if (EndsWith(segments, SecurityContextSegment, "allowPrivilegeEscalation")) return ExplainRemoveBaseline;
+        if (EndsWith(segments, SecurityContextSegment, "runAsNonRoot")) return ExplainRemoveBaseline;
+        if (EndsWith(segments, SecurityContextSegment, "seccompProfile")) return ExplainRemoveBaseline;
 
         return null;
     }
@@ -303,7 +305,7 @@ public static class WorkloadPatchDangerousPointers
                 return ExplainHostPath;
             case "hostPort" when value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var port) && port != 0:
                 return ExplainHostPort;
-            case "capabilities" when HasNonEmptyCapabilitiesAdd(value):
+            case CapabilitiesSegment when HasNonEmptyCapabilitiesAdd(value):
                 return ExplainCapabilitiesAdd;
             case "runAsNonRoot" when value.ValueKind == JsonValueKind.False:
                 return ExplainRunAsRootAllowed;

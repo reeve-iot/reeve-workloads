@@ -19,6 +19,7 @@ namespace Reeve.Workloads.Providers.Kubernetes;
 
 internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
 {
+    private const string MetadataKey = "metadata";
     [GeneratedRegex("conflicts? with \"(?<mgr>[^\"]+)\"", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex ConflictManagerPattern { get; }
 
@@ -201,7 +202,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
             if (needsRelabel)
             {
                 var labelPatch = new V1Patch(
-                    new JsonObject { ["metadata"] = new JsonObject { ["labels"] = StringMap(identityLabels) } }.ToJsonString(),
+                    new JsonObject { [MetadataKey] = new JsonObject { ["labels"] = StringMap(identityLabels) } }.ToJsonString(),
                     V1Patch.PatchType.MergePatch);
                 try
                 {
@@ -976,7 +977,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
         foreach (var item in list.EnumerateArray())
         {
             if (item.ValueKind != JsonValueKind.Object ||
-                !item.TryGetProperty("metadata", out var metadata) ||
+                !item.TryGetProperty(MetadataKey, out var metadata) ||
                 metadata.ValueKind != JsonValueKind.Object ||
                 !metadata.TryGetProperty("name", out var nameElement) ||
                 nameElement.ValueKind != JsonValueKind.String)
@@ -1068,7 +1069,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
             metadata["annotations"] = StringMap(annotations);
         }
 
-        var patch = new V1Patch(new JsonObject { ["metadata"] = metadata }.ToJsonString(), V1Patch.PatchType.MergePatch);
+        var patch = new V1Patch(new JsonObject { [MetadataKey] = metadata }.ToJsonString(), V1Patch.PatchType.MergePatch);
 
         await IgnoreNotFound(() => PatchByKindAsync(client, @namespace, kind, name, patch, ct)).ConfigureAwait(false);
     }
@@ -1276,7 +1277,7 @@ internal sealed partial class KubernetesObjectClient : IKubernetesObjectClient
                     continue;
                 }
 
-                if (property.NameEquals("metadata") && property.Value.ValueKind == JsonValueKind.Object)
+                if (property.NameEquals(MetadataKey) && property.Value.ValueKind == JsonValueKind.Object)
                 {
                     writer.WritePropertyName(property.Name);
                     WriteSanitizedMetadata(writer, property.Value);

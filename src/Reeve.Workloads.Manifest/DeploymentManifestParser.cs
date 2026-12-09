@@ -11,6 +11,12 @@ namespace Reeve.Workloads.Manifest;
 /// typed <see cref="DeploymentManifest"/>, collecting every violation instead of throwing at the first — a non-empty <c>errors</c> list means reject, even when a model is still returned.</summary>
 public static partial class DeploymentManifestParser
 {
+    private const string DescriptionKey = "description";
+    private const string DisplayNameKey = "displayName";
+    private const string ProtocolKey = "protocol";
+    private const string ParameterKey = "parameter";
+    private const string MountPathKey = "mountPath";
+    private const string CriticalityKey = "criticality";
     private const int SupportedSchemaVersion = 1;
 
     private const int DefaultHeartbeatSeconds = 30;
@@ -43,44 +49,44 @@ public static partial class DeploymentManifestParser
     private static readonly HashSet<string> DeploymentKeys = new(StringComparer.Ordinal) { "schemaVersion", "workloads" };
     private static readonly HashSet<string> WorkloadKeys = new(StringComparer.Ordinal)
     {
-        "id", "displayName", "description", "image", "kind", "resources", "network", "privileges", "volumes",
+        "id", DisplayNameKey, DescriptionKey, "image", "kind", "resources", "network", "privileges", "volumes",
         "configMapMount", "health", "extensions", "hostRequirements", "observability", "env", "parameters",
         "unsupportedPodPatch",
-        "protocol", "apiSchema",
+        ProtocolKey, "apiSchema",
     };
     private static readonly HashSet<string> ImageKeys = new(StringComparer.Ordinal) { "ref", "digest", "tag", "platforms", "component" };
     private static readonly HashSet<string> ResourcesKeys = new(StringComparer.Ordinal) { "requests", "limits" };
     private static readonly HashSet<string> QuantityKeys = new(StringComparer.Ordinal) { "cpu", "memory" };
     private static readonly HashSet<string> NetworkKeys = new(StringComparer.Ordinal) { "hostNetwork", "mdns", "ipv6Required", "ports", "attachments" };
-    private static readonly HashSet<string> PortKeys = new(StringComparer.Ordinal) { "name", "port", "protocol" };
-    private static readonly HashSet<string> NetworkAttachmentSlotKeys = new(StringComparer.Ordinal) { "parameter", "description" };
+    private static readonly HashSet<string> PortKeys = new(StringComparer.Ordinal) { "name", "port", ProtocolKey };
+    private static readonly HashSet<string> NetworkAttachmentSlotKeys = new(StringComparer.Ordinal) { ParameterKey, DescriptionKey };
     private static readonly HashSet<string> PrivilegesKeys = new(StringComparer.Ordinal)
     {
         "capabilities", "privileged", "runAsRoot", "fsGroup", "hostDbus", "tunDevice", "callsBackendRest", "devices", "hostPaths", "nodeLocalState",
     };
     private static readonly HashSet<string> DeviceKeys =
-        new(StringComparer.Ordinal) { "parameter", "maxCount", "deviceKind", "group" };
-    private static readonly HashSet<string> HostPathKeys = new(StringComparer.Ordinal) { "parameter", "mountPath", "description" };
-    private static readonly HashSet<string> NodeLocalStateKeys = new(StringComparer.Ordinal) { "subdir", "criticality", "description" };
-    private static readonly HashSet<string> VolumeKeys = new(StringComparer.Ordinal) { "id", "mountPath", "size", "criticality", "description", "accessMode" };
-    private static readonly HashSet<string> ConfigMapMountKeys = new(StringComparer.Ordinal) { "mountPath", "parameter" };
+        new(StringComparer.Ordinal) { ParameterKey, "maxCount", "deviceKind", "group" };
+    private static readonly HashSet<string> HostPathKeys = new(StringComparer.Ordinal) { ParameterKey, MountPathKey, DescriptionKey };
+    private static readonly HashSet<string> NodeLocalStateKeys = new(StringComparer.Ordinal) { "subdir", CriticalityKey, DescriptionKey };
+    private static readonly HashSet<string> VolumeKeys = new(StringComparer.Ordinal) { "id", MountPathKey, "size", CriticalityKey, DescriptionKey, "accessMode" };
+    private static readonly HashSet<string> ConfigMapMountKeys = new(StringComparer.Ordinal) { MountPathKey, ParameterKey };
     private static readonly HashSet<string> HealthKeys =
         new(StringComparer.Ordinal) { "mode", "heartbeatSeconds", "http", "adapterType" };
 
     private static readonly (string Field, string Parent, string Fate)[] EvictedFields =
     {
-        ("protocol", "", "it belongs in a host extension (extensions.<namespace>)"),
+        (ProtocolKey, "", "it belongs in a host extension (extensions.<namespace>)"),
         ("apiSchema", "", "it belongs in a host extension (extensions.<namespace>)"),
         ("adapterType", "health", "nothing reads it"),
     };
     private static readonly HashSet<string> HttpProbeKeys = new(StringComparer.Ordinal) { "port", "livenessPath", "readinessPath" };
-    private static readonly HashSet<string> HostRequirementKeys = new(StringComparer.Ordinal) { "kind", "name", "description" };
+    private static readonly HashSet<string> HostRequirementKeys = new(StringComparer.Ordinal) { "kind", "name", DescriptionKey };
     private static readonly HashSet<string> ObservabilityKeys = new(StringComparer.Ordinal) { "metrics" };
     private static readonly HashSet<string> MetricsKeys = new(StringComparer.Ordinal) { "port", "path" };
     private static readonly HashSet<string> EnvKeys = new(StringComparer.Ordinal) { "name", "from" };
     private static readonly HashSet<string> ParameterKeys = new(StringComparer.Ordinal)
     {
-        "name", "type", "displayName", "description", "required", "default", "enumValues", "hint", "section",
+        "name", "type", DisplayNameKey, DescriptionKey, "required", "default", "enumValues", "hint", "section",
         "widget", "enumLabels", "reveals",
     };
     private static readonly HashSet<string> JsonPatchOpKeys = new(StringComparer.Ordinal) { "op", "path", "from", "value" };
@@ -206,8 +212,8 @@ public static partial class DeploymentManifestParser
         RejectUnknownKeys(wl, path, WorkloadKeys, errs);
 
         var id = ReadRequiredString(wl, "id", $"{path}.id", errs);
-        var displayName = ReadRequiredString(wl, "displayName", $"{path}.displayName", errs);
-        var description = ReadOptionalStringChecked(wl, "description", $"{path}.description", errs);
+        var displayName = ReadRequiredString(wl, DisplayNameKey, $"{path}.displayName", errs);
+        var description = ReadOptionalStringChecked(wl, DescriptionKey, $"{path}.description", errs);
         var image = ParseImage(wl, path, errs);
         var kind = ReadRequiredEnum(wl, "kind", $"{path}.kind", errs, ParseKind, WorkloadKind.Service);
         var resources = ParseResources(wl, path, errs);
@@ -420,7 +426,7 @@ public static partial class DeploymentManifestParser
                         var name = ReadRequiredString(p, "name", $"{pPath}.name", errs) ?? string.Empty;
                         var parsedPort = ReadRequiredInt(p, "port", $"{pPath}.port", errs);
                         var port = parsedPort ?? 0;
-                        var protocol = ReadRequiredString(p, "protocol", $"{pPath}.protocol", errs) ?? string.Empty;
+                        var protocol = ReadRequiredString(p, ProtocolKey, $"{pPath}.protocol", errs) ?? string.Empty;
 
                         if (parsedPort is { } declaredPort && !IsValidPort(declaredPort))
                             errs.Add(new($"{pPath}.port", $"Port {declaredPort} is out of range (1–65535).", DeploymentValidationCodes.InvalidPort));
@@ -461,8 +467,8 @@ public static partial class DeploymentManifestParser
                     else
                     {
                         RejectUnknownKeys(a, aPath, NetworkAttachmentSlotKeys, errs);
-                        var parameter = ReadRequiredString(a, "parameter", $"{aPath}.parameter", errs) ?? string.Empty;
-                        var description = ReadOptionalStringChecked(a, "description", $"{aPath}.description", errs);
+                        var parameter = ReadRequiredString(a, ParameterKey, $"{aPath}.parameter", errs) ?? string.Empty;
+                        var description = ReadOptionalStringChecked(a, DescriptionKey, $"{aPath}.description", errs);
 
                         attachments.Add(new WorkloadNetworkAttachmentSlot { Parameter = parameter, Description = description });
                     }
@@ -543,7 +549,7 @@ public static partial class DeploymentManifestParser
                     {
                         RejectUnknownKeys(d, dPath, DeviceKeys, errs);
 
-                        var deviceParameter = ReadRequiredString(d, "parameter", $"{dPath}.parameter", errs) ?? string.Empty;
+                        var deviceParameter = ReadRequiredString(d, ParameterKey, $"{dPath}.parameter", errs) ?? string.Empty;
 
                         var maxCount = 1;
                         int? declaredMaxCount = null;
@@ -597,8 +603,8 @@ public static partial class DeploymentManifestParser
                     else
                     {
                         RejectUnknownKeys(hp, hpPath, HostPathKeys, errs);
-                        var parameter = ReadRequiredString(hp, "parameter", $"{hpPath}.parameter", errs) ?? string.Empty;
-                        var mountPath = ReadRequiredString(hp, "mountPath", $"{hpPath}.mountPath", errs) ?? string.Empty;
+                        var parameter = ReadRequiredString(hp, ParameterKey, $"{hpPath}.parameter", errs) ?? string.Empty;
+                        var mountPath = ReadRequiredString(hp, MountPathKey, $"{hpPath}.mountPath", errs) ?? string.Empty;
 
                         if (!string.IsNullOrEmpty(mountPath) && mountPath[0] != '/')
                             errs.Add(new($"{hpPath}.mountPath", $"hostPaths mountPath '{mountPath}' must be an absolute path.", DeploymentValidationCodes.InvalidHostPathMountPath));
@@ -609,7 +615,7 @@ public static partial class DeploymentManifestParser
                         {
                             Parameter = parameter,
                             MountPath = mountPath,
-                            Description = ReadOptionalStringChecked(hp, "description", $"{hpPath}.description", errs),
+                            Description = ReadOptionalStringChecked(hp, DescriptionKey, $"{hpPath}.description", errs),
                         });
                     }
                     i++;
@@ -635,8 +641,8 @@ public static partial class DeploymentManifestParser
             nodeLocalState = new NodeLocalState
             {
                 Subdir = subdir,
-                Criticality = ReadRequiredEnum(nls, "criticality", $"{nlsPath}.criticality", errs, ParseCriticality, VolumeCriticality.Cache),
-                Description = ReadOptionalStringChecked(nls, "description", $"{nlsPath}.description", errs),
+                Criticality = ReadRequiredEnum(nls, CriticalityKey, $"{nlsPath}.criticality", errs, ParseCriticality, VolumeCriticality.Cache),
+                Description = ReadOptionalStringChecked(nls, DescriptionKey, $"{nlsPath}.description", errs),
             };
         }
 
@@ -713,7 +719,7 @@ public static partial class DeploymentManifestParser
                 RejectUnknownKeys(v, vPath, VolumeKeys, errs);
 
                 var vid = ReadRequiredString(v, "id", $"{vPath}.id", errs) ?? string.Empty;
-                var mountPath = ReadRequiredString(v, "mountPath", $"{vPath}.mountPath", errs) ?? string.Empty;
+                var mountPath = ReadRequiredString(v, MountPathKey, $"{vPath}.mountPath", errs) ?? string.Empty;
                 var size = ReadRequiredString(v, "size", $"{vPath}.size", errs) ?? string.Empty;
                 var accessMode = ReadOptionalStringChecked(v, "accessMode", $"{vPath}.accessMode", errs) ?? "rwo";
 
@@ -733,8 +739,8 @@ public static partial class DeploymentManifestParser
                     Id = vid,
                     MountPath = mountPath,
                     Size = size,
-                    Criticality = ReadRequiredEnum(v, "criticality", $"{vPath}.criticality", errs, ParseCriticality, VolumeCriticality.Cache),
-                    Description = ReadOptionalStringChecked(v, "description", $"{vPath}.description", errs),
+                    Criticality = ReadRequiredEnum(v, CriticalityKey, $"{vPath}.criticality", errs, ParseCriticality, VolumeCriticality.Cache),
+                    Description = ReadOptionalStringChecked(v, DescriptionKey, $"{vPath}.description", errs),
                     AccessMode = accessMode,
                 });
             }
@@ -768,8 +774,8 @@ public static partial class DeploymentManifestParser
             {
                 RejectUnknownKeys(cm, cmPath, ConfigMapMountKeys, errs);
 
-                var mountPath = ReadRequiredString(cm, "mountPath", $"{cmPath}.mountPath", errs) ?? string.Empty;
-                var parameter = ReadRequiredString(cm, "parameter", $"{cmPath}.parameter", errs) ?? string.Empty;
+                var mountPath = ReadRequiredString(cm, MountPathKey, $"{cmPath}.mountPath", errs) ?? string.Empty;
+                var parameter = ReadRequiredString(cm, ParameterKey, $"{cmPath}.parameter", errs) ?? string.Empty;
 
                 if (!string.IsNullOrEmpty(mountPath) && mountPath[0] != '/')
                     errs.Add(new($"{cmPath}.mountPath", $"configMapMount mountPath '{mountPath}' must be an absolute path.", DeploymentValidationCodes.InvalidConfigMapMountPath));
@@ -983,7 +989,7 @@ public static partial class DeploymentManifestParser
                 {
                     Kind = kind,
                     Name = name,
-                    Description = ReadOptionalStringChecked(hr, "description", $"{hrPath}.description", errs),
+                    Description = ReadOptionalStringChecked(hr, DescriptionKey, $"{hrPath}.description", errs),
                 });
             }
             i++;
@@ -1122,8 +1128,8 @@ public static partial class DeploymentManifestParser
                 {
                     Name = name,
                     Type = type,
-                    DisplayName = ReadOptionalStringChecked(p, "displayName", $"{pPath}.displayName", errs),
-                    Description = ReadOptionalStringChecked(p, "description", $"{pPath}.description", errs),
+                    DisplayName = ReadOptionalStringChecked(p, DisplayNameKey, $"{pPath}.displayName", errs),
+                    Description = ReadOptionalStringChecked(p, DescriptionKey, $"{pPath}.description", errs),
                     Required = ReadOptionalBoolChecked(p, "required", $"{pPath}.required", errs),
                     Default = defaultValue,
                     EnumValues = enumValues,

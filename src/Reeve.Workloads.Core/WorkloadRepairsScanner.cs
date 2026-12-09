@@ -14,6 +14,8 @@ namespace Reeve.Workloads.Core;
 /// De-spammed: the registry is called only when severity+message+fixHint is materially new, so a stable condition never re-pushes each pass.</summary>
 public sealed class WorkloadRepairsScanner
 {
+    private const string WorkloadIdKey = "workloadId";
+    private const string InstanceIdKey = "instanceId";
     private const string CodePrefix = "workload.";
     private const string StuckSuffix = ".stuck";
     private const string CrashLoopSuffix = ".crashloop";
@@ -281,8 +283,8 @@ public sealed class WorkloadRepairsScanner
                 : "Check the workload's provider status and logs; a redeploy from the plugin's Deployment tab may clear it.",
             metadata: new Dictionary<string, object?>
             {
-                ["workloadId"] = instance.WorkloadId,
-                ["instanceId"] = instance.Id.ToString(),
+                [WorkloadIdKey] = instance.WorkloadId,
+                [InstanceIdKey] = instance.Id.ToString(),
                 ["state"] = instance.State.ToString(),
                 ["stuckMinutes"] = minutes,
             },
@@ -329,8 +331,8 @@ public sealed class WorkloadRepairsScanner
                 fixHint: "The workload keeps restarting — inspect its logs/config; pause it from the Deployment tab if it is thrashing.",
                 metadata: new Dictionary<string, object?>
                 {
-                    ["workloadId"] = instance.WorkloadId,
-                    ["instanceId"] = instance.Id.ToString(),
+                    [WorkloadIdKey] = instance.WorkloadId,
+                    [InstanceIdKey] = instance.Id.ToString(),
                     ["restartCount"] = current,
                     ["restartRise"] = rise,
                     ["restartBaseline"] = baseline.Count,
@@ -383,8 +385,8 @@ public sealed class WorkloadRepairsScanner
             fixHint: "Manual provider: re-render the deployment artifacts from the plugin's Deployment tab and redeploy the sidecar so its protocol version catches up to the installed module.",
             metadata: new Dictionary<string, object?>
             {
-                ["workloadId"] = instance.WorkloadId,
-                ["instanceId"] = instance.Id.ToString(),
+                [WorkloadIdKey] = instance.WorkloadId,
+                [InstanceIdKey] = instance.Id.ToString(),
                 ["provider"] = "manual",
                 ["skewMinutes"] = minutes,
             },
@@ -439,8 +441,8 @@ public sealed class WorkloadRepairsScanner
             fixHint,
             metadata: new Dictionary<string, object?>
             {
-                ["workloadId"] = instance.WorkloadId,
-                ["instanceId"] = instance.Id.ToString(),
+                [WorkloadIdKey] = instance.WorkloadId,
+                [InstanceIdKey] = instance.Id.ToString(),
                 ["parkedVersion"] = parked.ParkedVersion,
                 ["parkedAtUtc"] = parked.ParkedAtUtc.ToString("O"),
                 ["source"] = parked.Source,
@@ -524,8 +526,8 @@ public sealed class WorkloadRepairsScanner
                 + "failed rollback is not guaranteed to be either version — check which one comes back.",
             metadata: new Dictionary<string, object?>
             {
-                ["workloadId"] = instance.WorkloadId,
-                ["instanceId"] = instance.Id.ToString(),
+                [WorkloadIdKey] = instance.WorkloadId,
+                [InstanceIdKey] = instance.Id.ToString(),
                 ["fromVersion"] = fromVersion,
                 ["toVersion"] = latest.ToVersion,
                 ["fromDigests"] = latest.ReadFromDigests(),
