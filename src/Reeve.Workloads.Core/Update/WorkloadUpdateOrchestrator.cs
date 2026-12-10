@@ -278,7 +278,7 @@ internal sealed class WorkloadUpdateOrchestrator
         {
             if (_lifetime.ApplicationStopping.IsCancellationRequested)
             {
-                _logger.UnregisteredStageWalkLeftToNextLeader(intent.Id, tick.StageId);
+                _logger.UnregisteredStageWalkLeftToNextLeader(intent.Id, tick.StageId ?? string.Empty);
                 return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
                     $"the process is stopping; the walk is at stage '{tick.StageId}', which this build does not register, and is left for the next leader");
             }

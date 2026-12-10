@@ -26,22 +26,6 @@ internal static partial class WorkloadDocumentMapper
         return map;
     }
 
-    public static WorkloadParameterMapDocument ParameterMap(
-        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string?>> map) => new()
-    {
-        Workloads = map
-            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
-            .Select(pair => new WorkloadParametersDocument
-            {
-                WorkloadId = pair.Key,
-                Entries = pair.Value
-                    .OrderBy(entry => entry.Key, StringComparer.Ordinal)
-                    .Select(entry => new WorkloadStringPairDocument { Key = entry.Key, Value = entry.Value })
-                    .ToList(),
-            })
-            .ToList(),
-    };
-
     public static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string?>> FromDocument(
         WorkloadParameterMapDocument document)
     {
@@ -60,6 +44,41 @@ internal static partial class WorkloadDocumentMapper
         return map;
     }
 
+    public static IReadOnlyList<RetainedVolumeSnapshotItem> FromDocument(RetainedVolumesSnapshotDocument document)
+        => document.Volumes
+            .Select(volume => new RetainedVolumeSnapshotItem
+            {
+                VolumeId = volume.VolumeId,
+                ResourceName = volume.ResourceName,
+                VolumeNamingScheme = RetainedVolumeSchemeId.Parse(volume.VolumeNamingScheme),
+                Size = volume.Size,
+                Criticality = Parse<VolumeCriticality>(volume.Criticality),
+                Description = volume.Description,
+            })
+            .ToList();
+
+    public static WorkloadAttachmentPin FromDocument(WorkloadAttachmentPinDocument document) => new()
+    {
+        Mode = Parse<WorkloadNetworkMode>(document.Mode),
+        AttachmentNames = [.. document.AttachmentNames],
+    };
+
+    public static WorkloadParameterMapDocument ParameterMap(
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string?>> map) => new()
+    {
+        Workloads = map
+            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(pair => new WorkloadParametersDocument
+            {
+                WorkloadId = pair.Key,
+                Entries = pair.Value
+                    .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                    .Select(entry => new WorkloadStringPairDocument { Key = entry.Key, Value = entry.Value })
+                    .ToList(),
+            })
+            .ToList(),
+    };
+
     public static RetainedVolumesSnapshotDocument RetainedVolumes(
         IReadOnlyList<RetainedVolumeSnapshotItem> volumes) => new()
     {
@@ -77,29 +96,10 @@ internal static partial class WorkloadDocumentMapper
             .ToList(),
     };
 
-    public static IReadOnlyList<RetainedVolumeSnapshotItem> FromDocument(RetainedVolumesSnapshotDocument document)
-        => document.Volumes
-            .Select(volume => new RetainedVolumeSnapshotItem
-            {
-                VolumeId = volume.VolumeId,
-                ResourceName = volume.ResourceName,
-                VolumeNamingScheme = RetainedVolumeSchemeId.Parse(volume.VolumeNamingScheme),
-                Size = volume.Size,
-                Criticality = Parse<VolumeCriticality>(volume.Criticality),
-                Description = volume.Description,
-            })
-            .ToList();
-
     public static WorkloadAttachmentPinDocument AttachmentPin(WorkloadAttachmentPin pin) => new()
     {
         Mode = pin.Mode.ToString(),
         AttachmentNames = [.. pin.AttachmentNames],
-    };
-
-    public static WorkloadAttachmentPin FromDocument(WorkloadAttachmentPinDocument document) => new()
-    {
-        Mode = Parse<WorkloadNetworkMode>(document.Mode),
-        AttachmentNames = [.. document.AttachmentNames],
     };
 
     private static TEnum Parse<TEnum>(string name) where TEnum : struct, Enum

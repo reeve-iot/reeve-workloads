@@ -28,6 +28,170 @@ internal static partial class WorkloadDocumentMapper
         return specs;
     }
 
+    private static WorkloadDesiredSpec FromDocument(WorkloadSpecDocument document) => new()
+    {
+        GroupInstanceId = document.ModuleInstanceId,
+        GroupId = document.ModuleId,
+        WorkloadId = document.WorkloadId,
+        InstanceId = document.InstanceId,
+        Inst8 = document.Inst8,
+        Provider = WorkloadProviderId.Parse(document.Provider),
+        ResourceName = document.ResourceName,
+        SecretName = document.SecretName,
+        Labels = Map(document.Labels),
+        Image = document.Image,
+        Platforms = [.. document.Platforms],
+        Kind = Parse<WorkloadKind>(document.Kind),
+        NodeSelector = Map(document.NodeSelector),
+        Resources = document.Resources is { } resources
+            ? new ResolvedResources
+            {
+                RequestsCpu = resources.RequestsCpu,
+                RequestsMemory = resources.RequestsMemory,
+                LimitsCpu = resources.LimitsCpu,
+                LimitsMemory = resources.LimitsMemory,
+            }
+            : null,
+        Network = document.Network is { } network
+            ? new ResolvedNetwork
+            {
+                HostNetwork = network.HostNetwork,
+                Mode = Parse<WorkloadNetworkMode>(network.Mode),
+                Attachments = [.. network.Attachments],
+                Mdns = network.Mdns,
+                Ipv6Required = network.Ipv6Required,
+                Ports = network.Ports
+                    .Select(port => new ResolvedPort
+                    {
+                        Name = port.Name,
+                        Port = port.Port,
+                        Protocol = port.Protocol,
+                        HostPort = port.HostPort,
+                    })
+                    .ToList(),
+            }
+            : null,
+        Privileges = document.Privileges is { } privileges
+            ? new ResolvedPrivileges
+            {
+                Capabilities = [.. privileges.Capabilities],
+                Privileged = privileges.Privileged,
+                DevicePassthroughPrivileged = privileges.DevicePassthroughPrivileged == true,
+                RunAsRoot = privileges.RunAsRoot,
+                FsGroup = privileges.FsGroup,
+                TunDevice = privileges.TunDevice,
+                CallsBackendRest = privileges.CallsBackendRest,
+                DbusHostPath = privileges.DbusHostPath,
+                DevicePaths = [.. privileges.DevicePaths],
+                DeviceGroupIds = [.. privileges.DeviceGroupIds],
+                JoinsDeviceGroups = privileges.JoinsDeviceGroups,
+                HostPaths = privileges.HostPaths
+                    .Select(path => new ResolvedHostPath { HostPath = path.HostPath, MountPath = path.MountPath })
+                    .ToList(),
+                NodeLocalState = privileges.NodeLocalState is { } state
+                    ? new ResolvedNodeLocalState
+                    {
+                        HostPath = CanonicalNodeLocalStatePath(state.HostPath, document.ModuleId, document.WorkloadId),
+                        Criticality = Parse<VolumeCriticality>(state.Criticality),
+                    }
+                    : null,
+            }
+            : null,
+        Volumes = document.Volumes
+            .Select(volume => new ResolvedVolume
+            {
+                Id = volume.Id,
+                MountPath = volume.MountPath,
+                Size = volume.Size,
+                Criticality = Parse<VolumeCriticality>(volume.Criticality),
+                AccessMode = volume.AccessMode,
+                ResourceName = volume.ResourceName,
+                ExistingClaim = volume.ExistingClaim,
+                StorageClassName = volume.StorageClassName,
+            })
+            .ToList(),
+        ConfigMapMounts = document.ConfigMapMounts
+            .Select(mount => new ResolvedConfigMapMount { MountPath = mount.MountPath, ConfigMapName = mount.ConfigMapName })
+            .ToList(),
+        Health = new WorkloadHealth
+        {
+            Mode = new WorkloadHealthMode(document.Health.Mode),
+            HeartbeatSeconds = document.Health.HeartbeatSeconds,
+            Http = document.Health.Http is { } http
+                ? new WorkloadHttpProbe { Port = http.Port, LivenessPath = http.LivenessPath, ReadinessPath = http.ReadinessPath }
+                : null,
+        },
+        Observability = document.Observability is { } observability
+            ? new WorkloadObservability
+            {
+                Metrics = observability.Metrics is { } metrics
+                    ? new WorkloadMetrics { Port = metrics.Port, Path = metrics.Path }
+                    : null,
+            }
+            : null,
+        Env = document.Env
+            .Select(env => new ResolvedEnvVar
+            {
+                Name = env.Name,
+                Kind = Parse<ResolvedEnvKind>(env.Kind),
+                Value = env.Value,
+                SecretRef = env.SecretRef,
+                CredentialId = env.CredentialId,
+                ExcludedFromSpecHash = env.ExcludedFromSpecHash == true,
+            })
+            .ToList(),
+        ProvisionedCredentials = (document.ProvisionedCredentials ?? [])
+            .Select(credential => new ProvisionedCredential(credential.CredentialId, credential.Name))
+            .ToList(),
+        HostRequirements = document.HostRequirements
+            .Select(requirement => new HostRequirement
+            {
+                Kind = Parse<HostRequirementKind>(requirement.Kind),
+                Name = requirement.Name,
+                Description = requirement.Description,
+            })
+            .ToList(),
+        UnsupportedPodPatch = document.UnsupportedPodPatchJson is { } patch ? new UnsupportedPodPatchSpec { PatchJson = patch } : null,
+        RestartNonce = document.RestartNonce,
+        PendingScanRunId = document.PendingScanRunId,
+        ScanReadyNodeNames = document.ScanReadyNodeNames?.ToList(),
+        ScanIneligibleNodeNames = document.ScanIneligibleNodeNames?.ToList(),
+        UserNamespace = document.UserNamespace == true,
+        UserNamespaceSkippedForHostNetwork = document.UserNamespaceSkippedForHostNetwork == true,
+        UserNamespaceSkippedForDevicePassthrough = document.UserNamespaceSkippedForDevicePassthrough == true,
+        AppArmorProfile = document.AppArmorProfile,
+        SpecHash = document.SpecHash,
+    };
+
+    public static WorkloadUpdateEvidence FromDocument(WorkloadUpdateEvidenceDocument document) => new(
+        document.ToVersion,
+        document.CapturedAtUtc,
+        document.Workloads
+            .Select(workload => new WorkloadEvidenceCapture(
+                workload.WorkloadId, [.. workload.PreviousContainerLogTail], [.. workload.RecentEvents], workload.Note))
+            .ToList());
+
+    public static WorkloadGateClockState FromDocument(GateClockStateDocument document) => new()
+    {
+        ClockStartedAtUtc = document.ClockStartedAtUtc,
+        PausedSinceUtc = document.PausedSinceUtc,
+        AccumulatedPause = document.AccumulatedPause,
+        ReconnectGraceUntilUtc = document.ReconnectGraceUntilUtc,
+        GraceConsumed = document.GraceConsumed,
+    };
+
+    public static PipelineJournal FromDocument(PipelineJournalDocument document) => new(
+        document.Entries
+            .Select(entry => new StageEntry(
+                entry.StageId,
+                entry.EnteredAtUtc,
+                Parse<PipelineDirection>(entry.Direction),
+                Parse<StageEntryState>(entry.State),
+                entry.Detail))
+            .ToList(),
+        Parse<PipelineDirection>(document.Direction),
+        Parse<PipelineState>(document.State));
+
     private static WorkloadSpecDocument Spec(string key, WorkloadDesiredSpec spec) => new()
     {
         Key = key,
@@ -175,141 +339,6 @@ internal static partial class WorkloadDocumentMapper
         return at < 0 ? hostPath : hostPath[..(at + anchor.Length)];
     }
 
-    private static WorkloadDesiredSpec FromDocument(WorkloadSpecDocument document) => new()
-    {
-        GroupInstanceId = document.ModuleInstanceId,
-        GroupId = document.ModuleId,
-        WorkloadId = document.WorkloadId,
-        InstanceId = document.InstanceId,
-        Inst8 = document.Inst8,
-        Provider = WorkloadProviderId.Parse(document.Provider),
-        ResourceName = document.ResourceName,
-        SecretName = document.SecretName,
-        Labels = Map(document.Labels),
-        Image = document.Image,
-        Platforms = [.. document.Platforms],
-        Kind = Parse<WorkloadKind>(document.Kind),
-        NodeSelector = Map(document.NodeSelector),
-        Resources = document.Resources is { } resources
-            ? new ResolvedResources
-            {
-                RequestsCpu = resources.RequestsCpu,
-                RequestsMemory = resources.RequestsMemory,
-                LimitsCpu = resources.LimitsCpu,
-                LimitsMemory = resources.LimitsMemory,
-            }
-            : null,
-        Network = document.Network is { } network
-            ? new ResolvedNetwork
-            {
-                HostNetwork = network.HostNetwork,
-                Mode = Parse<WorkloadNetworkMode>(network.Mode),
-                Attachments = [.. network.Attachments],
-                Mdns = network.Mdns,
-                Ipv6Required = network.Ipv6Required,
-                Ports = network.Ports
-                    .Select(port => new ResolvedPort
-                    {
-                        Name = port.Name,
-                        Port = port.Port,
-                        Protocol = port.Protocol,
-                        HostPort = port.HostPort,
-                    })
-                    .ToList(),
-            }
-            : null,
-        Privileges = document.Privileges is { } privileges
-            ? new ResolvedPrivileges
-            {
-                Capabilities = [.. privileges.Capabilities],
-                Privileged = privileges.Privileged,
-                DevicePassthroughPrivileged = privileges.DevicePassthroughPrivileged == true,
-                RunAsRoot = privileges.RunAsRoot,
-                FsGroup = privileges.FsGroup,
-                TunDevice = privileges.TunDevice,
-                CallsBackendRest = privileges.CallsBackendRest,
-                DbusHostPath = privileges.DbusHostPath,
-                DevicePaths = [.. privileges.DevicePaths],
-                DeviceGroupIds = [.. privileges.DeviceGroupIds],
-                JoinsDeviceGroups = privileges.JoinsDeviceGroups,
-                HostPaths = privileges.HostPaths
-                    .Select(path => new ResolvedHostPath { HostPath = path.HostPath, MountPath = path.MountPath })
-                    .ToList(),
-                NodeLocalState = privileges.NodeLocalState is { } state
-                    ? new ResolvedNodeLocalState
-                    {
-                        HostPath = CanonicalNodeLocalStatePath(state.HostPath, document.ModuleId, document.WorkloadId),
-                        Criticality = Parse<VolumeCriticality>(state.Criticality),
-                    }
-                    : null,
-            }
-            : null,
-        Volumes = document.Volumes
-            .Select(volume => new ResolvedVolume
-            {
-                Id = volume.Id,
-                MountPath = volume.MountPath,
-                Size = volume.Size,
-                Criticality = Parse<VolumeCriticality>(volume.Criticality),
-                AccessMode = volume.AccessMode,
-                ResourceName = volume.ResourceName,
-                ExistingClaim = volume.ExistingClaim,
-                StorageClassName = volume.StorageClassName,
-            })
-            .ToList(),
-        ConfigMapMounts = document.ConfigMapMounts
-            .Select(mount => new ResolvedConfigMapMount { MountPath = mount.MountPath, ConfigMapName = mount.ConfigMapName })
-            .ToList(),
-        Health = new WorkloadHealth
-        {
-            Mode = new WorkloadHealthMode(document.Health.Mode),
-            HeartbeatSeconds = document.Health.HeartbeatSeconds,
-            Http = document.Health.Http is { } http
-                ? new WorkloadHttpProbe { Port = http.Port, LivenessPath = http.LivenessPath, ReadinessPath = http.ReadinessPath }
-                : null,
-        },
-        Observability = document.Observability is { } observability
-            ? new WorkloadObservability
-            {
-                Metrics = observability.Metrics is { } metrics
-                    ? new WorkloadMetrics { Port = metrics.Port, Path = metrics.Path }
-                    : null,
-            }
-            : null,
-        Env = document.Env
-            .Select(env => new ResolvedEnvVar
-            {
-                Name = env.Name,
-                Kind = Parse<ResolvedEnvKind>(env.Kind),
-                Value = env.Value,
-                SecretRef = env.SecretRef,
-                CredentialId = env.CredentialId,
-                ExcludedFromSpecHash = env.ExcludedFromSpecHash == true,
-            })
-            .ToList(),
-        ProvisionedCredentials = (document.ProvisionedCredentials ?? [])
-            .Select(credential => new ProvisionedCredential(credential.CredentialId, credential.Name))
-            .ToList(),
-        HostRequirements = document.HostRequirements
-            .Select(requirement => new HostRequirement
-            {
-                Kind = Parse<HostRequirementKind>(requirement.Kind),
-                Name = requirement.Name,
-                Description = requirement.Description,
-            })
-            .ToList(),
-        UnsupportedPodPatch = document.UnsupportedPodPatchJson is { } patch ? new UnsupportedPodPatchSpec { PatchJson = patch } : null,
-        RestartNonce = document.RestartNonce,
-        PendingScanRunId = document.PendingScanRunId,
-        ScanReadyNodeNames = document.ScanReadyNodeNames?.ToList(),
-        ScanIneligibleNodeNames = document.ScanIneligibleNodeNames?.ToList(),
-        UserNamespace = document.UserNamespace == true,
-        UserNamespaceSkippedForHostNetwork = document.UserNamespaceSkippedForHostNetwork == true,
-        UserNamespaceSkippedForDevicePassthrough = document.UserNamespaceSkippedForDevicePassthrough == true,
-        AppArmorProfile = document.AppArmorProfile,
-        SpecHash = document.SpecHash,
-    };
-
     public static WorkloadUpdateEvidenceDocument Evidence(WorkloadUpdateEvidence evidence) => new()
     {
         ToVersion = evidence.ToVersion,
@@ -325,14 +354,6 @@ internal static partial class WorkloadDocumentMapper
             .ToList(),
     };
 
-    public static WorkloadUpdateEvidence FromDocument(WorkloadUpdateEvidenceDocument document) => new(
-        document.ToVersion,
-        document.CapturedAtUtc,
-        document.Workloads
-            .Select(workload => new WorkloadEvidenceCapture(
-                workload.WorkloadId, [.. workload.PreviousContainerLogTail], [.. workload.RecentEvents], workload.Note))
-            .ToList());
-
     public static GateClockStateDocument GateClock(WorkloadGateClockState clock) => new()
     {
         ClockStartedAtUtc = clock.ClockStartedAtUtc,
@@ -340,15 +361,6 @@ internal static partial class WorkloadDocumentMapper
         AccumulatedPause = clock.AccumulatedPause,
         ReconnectGraceUntilUtc = clock.ReconnectGraceUntilUtc,
         GraceConsumed = clock.GraceConsumed,
-    };
-
-    public static WorkloadGateClockState FromDocument(GateClockStateDocument document) => new()
-    {
-        ClockStartedAtUtc = document.ClockStartedAtUtc,
-        PausedSinceUtc = document.PausedSinceUtc,
-        AccumulatedPause = document.AccumulatedPause,
-        ReconnectGraceUntilUtc = document.ReconnectGraceUntilUtc,
-        GraceConsumed = document.GraceConsumed,
     };
 
     public static PipelineJournalDocument Journal(PipelineJournal journal) => new()
@@ -366,18 +378,6 @@ internal static partial class WorkloadDocumentMapper
             })
             .ToList(),
     };
-
-    public static PipelineJournal FromDocument(PipelineJournalDocument document) => new(
-        document.Entries
-            .Select(entry => new StageEntry(
-                entry.StageId,
-                entry.EnteredAtUtc,
-                Parse<PipelineDirection>(entry.Direction),
-                Parse<StageEntryState>(entry.State),
-                entry.Detail))
-            .ToList(),
-        Parse<PipelineDirection>(document.Direction),
-        Parse<PipelineState>(document.State));
 
     private static List<WorkloadStringPairDocument> Pairs(IReadOnlyDictionary<string, string> map)
         => map

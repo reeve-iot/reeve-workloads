@@ -53,10 +53,13 @@ internal sealed class WorkloadReconcileQueue
     private readonly WorkloadReconcilerOptions options;
     private long waitCycles;
 
-    public WorkloadReconcileQueue(IWorkloadClock clock, WorkloadReconcilerOptions options)
+    private readonly TimeProvider timeProvider;
+
+    public WorkloadReconcileQueue(IWorkloadClock clock, WorkloadReconcilerOptions options, TimeProvider? timeProvider = null)
     {
         this.clock = clock;
         this.options = options;
+        this.timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     internal long WaitCycles => Interlocked.Read(ref waitCycles);
@@ -65,7 +68,7 @@ internal sealed class WorkloadReconcileQueue
 
     public int Count { get { lock (gate) { return entries.Count; } } }
 
-    private static DateTimeOffset ScheduleNow => DateTimeOffset.UtcNow;
+    private DateTimeOffset ScheduleNow => timeProvider.GetUtcNow();
 
     public bool IsQuiescent { get { lock (gate) { return Quiescent(ScheduleNow); } } }
 

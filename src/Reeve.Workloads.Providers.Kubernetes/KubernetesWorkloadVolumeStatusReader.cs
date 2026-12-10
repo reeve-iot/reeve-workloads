@@ -107,6 +107,7 @@ internal sealed class KubernetesWorkloadVolumeStatusReader : IWorkloadVolumeStat
         var desired = vol.Size;
         var appliedRequested = live?.RequestedSize;
         var liveState = live?.ResizeState ?? WorkloadVolumeResizeState.Unknown;
+        var liveMessage = live?.ResizeMessage;
 
         var unapplied = liveState != WorkloadVolumeResizeState.Unknown
             && appliedRequested is not null
@@ -121,9 +122,9 @@ internal sealed class KubernetesWorkloadVolumeStatusReader : IWorkloadVolumeStat
             StorageClassName = live?.StorageClassName ?? vol.StorageClassName,
             ResizeState = unapplied ? WorkloadVolumeResizeState.ResizeRequested : liveState,
             ResizeMessage = unapplied
-                ? (live?.ResizeMessage
+                ? (liveMessage
                    ?? "The requested size has not been applied to the volume yet — it is pending, or the StorageClass may not allow expansion (allowVolumeExpansion=false).")
-                : live?.ResizeMessage,
+                : liveMessage,
         };
     }
 

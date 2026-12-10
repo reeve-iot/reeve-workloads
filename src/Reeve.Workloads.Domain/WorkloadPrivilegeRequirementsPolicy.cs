@@ -505,21 +505,21 @@ public static class WorkloadPrivilegeRequirementsPolicy
     private static void DiffNodeLocalState(List<string> escalated, List<string> narrowed, List<string> infoNotes,
         NodeLocalStateRequirement? old, NodeLocalStateRequirement? @new)
     {
-        var oldPresent = old is not null;
-        var newPresent = @new is not null;
-
-        if (!oldPresent && newPresent)
+        if (old is null || @new is null)
         {
-            escalated.Add($"{nameof(WorkloadPrivilegeRequirements.NodeLocalState)}: absent → present ({ToWire(@new!.Criticality)})");
+            if (@new is not null)
+            {
+                escalated.Add($"{nameof(WorkloadPrivilegeRequirements.NodeLocalState)}: absent → present ({ToWire(@new.Criticality)})");
+            }
+            else if (old is not null)
+            {
+                narrowed.Add($"{nameof(WorkloadPrivilegeRequirements.NodeLocalState)}: present → absent");
+            }
+
             return;
         }
-        if (oldPresent && !newPresent)
-        {
-            narrowed.Add($"{nameof(WorkloadPrivilegeRequirements.NodeLocalState)}: present → absent");
-            return;
-        }
 
-        if (oldPresent && newPresent && old!.Criticality != @new!.Criticality)
+        if (old.Criticality != @new.Criticality)
         {
             infoNotes.Add(
                 $"nodeLocalState criticality {ToWire(old.Criticality)} → {ToWire(@new.Criticality)}");

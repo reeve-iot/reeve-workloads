@@ -24,7 +24,7 @@ public sealed class DockerDaemonArchitectureTests
     public void The_system_info_architecture_is_used_when_the_version_endpoint_reports_none(string? versionArch)
     {
         var arch = DockerDaemonGate.ResolveDaemonGoArch(
-            new VersionResponse { Arch = versionArch },
+            new VersionResponse { Arch = versionArch! },
             new SystemInfoResponse { Architecture = " X86_64 " });
 
         arch.Should().Be("amd64");

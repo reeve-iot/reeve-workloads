@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.6.3 - 2026-12-10
+
+### Changed
+
+- Clearing the SonarQube Cloud "Sonar way comprehensive" findings of the Python script and the remaining C# findings changes neither behaviour nor the public API.
+
 ## 1.6.2 - 2026-12-09
 
 ### Changed

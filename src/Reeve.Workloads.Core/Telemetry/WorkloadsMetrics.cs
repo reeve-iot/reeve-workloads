@@ -18,46 +18,43 @@ namespace Reeve.Workloads.Core.Telemetry;
 /// in the framework.</para></remarks>
 public static class WorkloadsMetrics
 {
-    private static readonly Meter Meter;
-    private static readonly Histogram<double> ReconcileDuration;
-    private static readonly Counter<long> ReconcileErrors;
-    private static readonly Histogram<double> PassDuration;
-    private static readonly Histogram<double> ProviderCallDuration;
-    private static readonly Counter<long> BarrierTimeouts;
+    private static readonly Meter Meter = CreateMeter();
 
     private static volatile Func<(int Depth, int Settling)>? queueSource;
 
-    static WorkloadsMetrics()
+    private static readonly Histogram<double> ReconcileDuration = Meter.CreateHistogram<double>(
+        "reeve.workloads.reconcile.duration", "s",
+        "How long one reconcile of one workload instance took, by trigger and outcome.");
+
+    private static readonly Counter<long> ReconcileErrors = Meter.CreateCounter<long>(
+        "reeve.workloads.reconcile.errors", "{error}",
+        "Reconciles that did not complete, by trigger and kind (a lost write race is not a fault).");
+
+    private static readonly Histogram<double> PassDuration = Meter.CreateHistogram<double>(
+        "reeve.workloads.pass.duration", "s",
+        "How long a fleet-wide pass took from enqueue to a quiet queue, by trigger.");
+
+    private static readonly Histogram<double> ProviderCallDuration = Meter.CreateHistogram<double>(
+        "reeve.workloads.provider.call.duration", "s",
+        "How long one call into a provider took, by provider, operation and outcome.");
+
+    private static readonly Counter<long> BarrierTimeouts = Meter.CreateCounter<long>(
+        "reeve.workloads.barrier.timeouts", "{timeout}",
+        "Instances that applied a spec and never reached Healthy within the stagger barrier.");
+
+    private static Meter CreateMeter()
     {
-        Meter = new Meter(WorkloadsTelemetry.Name, WorkloadsTelemetry.Version);
+        var meter = new Meter(WorkloadsTelemetry.Name, WorkloadsTelemetry.Version);
 
-        ReconcileDuration = Meter.CreateHistogram<double>(
-            "reeve.workloads.reconcile.duration", "s",
-            "How long one reconcile of one workload instance took, by trigger and outcome.");
-
-        ReconcileErrors = Meter.CreateCounter<long>(
-            "reeve.workloads.reconcile.errors", "{error}",
-            "Reconciles that did not complete, by trigger and kind (a lost write race is not a fault).");
-
-        PassDuration = Meter.CreateHistogram<double>(
-            "reeve.workloads.pass.duration", "s",
-            "How long a fleet-wide pass took from enqueue to a quiet queue, by trigger.");
-
-        ProviderCallDuration = Meter.CreateHistogram<double>(
-            "reeve.workloads.provider.call.duration", "s",
-            "How long one call into a provider took, by provider, operation and outcome.");
-
-        BarrierTimeouts = Meter.CreateCounter<long>(
-            "reeve.workloads.barrier.timeouts", "{timeout}",
-            "Instances that applied a spec and never reached Healthy within the stagger barrier.");
-
-        Meter.CreateObservableGauge(
+        meter.CreateObservableGauge(
             "reeve.workloads.queue.depth", () => Observe(state => state.Depth), "{instance}",
             "Workload instances with reconcile work scheduled, running or waiting on a backoff.");
 
-        Meter.CreateObservableGauge(
+        meter.CreateObservableGauge(
             "reeve.workloads.queue.settling", () => Observe(state => state.Settling), "{instance}",
             "Workload instances that applied a spec and are being polled until they report Healthy.");
+
+        return meter;
     }
 
     /// <summary>Points the two queue gauges at a reconcile queue. Called once by the reconciler that owns the

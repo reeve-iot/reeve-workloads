@@ -343,15 +343,18 @@ internal sealed class KubernetesPatchRevalidator
             actual = patchedValue;
         }
 
-        if (expected is null && actual is not null)
+        if (expected is null)
         {
-            violations.Add($"patch adds the pod annotation '{NetworksAnnotationKey}'='{actual}', which the typed spec did not declare — a network attachment forged after rendering bypasses the declared attachments, and the network-attachment-exists check.");
+            if (actual is not null)
+            {
+                violations.Add($"patch adds the pod annotation '{NetworksAnnotationKey}'='{actual}', which the typed spec did not declare — a network attachment forged after rendering bypasses the declared attachments, and the network-attachment-exists check.");
+            }
         }
-        else if (expected is not null && actual is null)
+        else if (actual is null)
         {
             violations.Add($"patch removes the pod annotation '{NetworksAnnotationKey}' (the typed spec declares '{expected}') — the network attachment is a managed unit; stripping it detaches a workload from the network it declares.");
         }
-        else if (expected is not null && actual is not null && !string.Equals(expected, actual, StringComparison.Ordinal))
+        else if (!string.Equals(expected, actual, StringComparison.Ordinal))
         {
             violations.Add($"patch alters the pod annotation '{NetworksAnnotationKey}' from '{expected}' to '{actual}' — that attaches the workload to a different NetworkAttachmentDefinition than the one declared, with no network-attachment-exists check.");
         }
