@@ -32,8 +32,6 @@ public sealed class GroupManifestReconcileInputsProvider : IWorkloadReconcileInp
     private readonly IWorkloadResourceNamerRegistry namers;
     private readonly IWorkloadHostBootstrapSource hostBootstrap;
     private readonly ProductImageOptions productImages;
-    private readonly WorkloadParameterSecretCodec parameterSecrets;
-    private readonly IWorkloadParameterReferenceResolver parameterReferenceResolver;
     private readonly IWorkloadInstanceRepository instances;
     private readonly ILogger<GroupManifestReconcileInputsProvider> logger;
 
@@ -64,8 +62,8 @@ public sealed class GroupManifestReconcileInputsProvider : IWorkloadReconcileInp
         ArgumentNullException.ThrowIfNull(productImages);
         this.productImages = productImages.Value;
         this.logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        this.parameterSecrets = parameterSecrets ?? throw new ArgumentNullException(nameof(parameterSecrets));
-        this.parameterReferenceResolver = parameterReferenceResolver ?? throw new ArgumentNullException(nameof(parameterReferenceResolver));
+        ArgumentNullException.ThrowIfNull(parameterSecrets);
+        ArgumentNullException.ThrowIfNull(parameterReferenceResolver);
     }
 
     /// <inheritdoc />

@@ -96,13 +96,14 @@ public sealed class WorkloadReconcileQueueTests
     [Fact]
     public void Reaching_Healthy_releases_the_slot_and_lets_the_fleet_move_on()
     {
-        var queue = NewQueue(out _);
+        var time = new ManualTimeProvider(T0);
+        var queue = NewQueue(out _, timeProvider: time);
         queue.Enqueue(A, WorkloadReconcileTrigger.Timer);
         queue.Enqueue(B, WorkloadReconcileTrigger.Timer);
         var first = queue.TryTake()!.Value;
         queue.Complete(first, Applied(healthy: false));
 
-        Thread.Sleep(15);
+        time.Advance(TimeSpan.FromMilliseconds(15));
         var redrive = queue.TryTake();
         redrive.Should().NotBeNull("only the settling key may run while the slot is held — and it must, or nothing advances it");
         redrive!.Value.InstanceId.Should().Be(first.InstanceId);
@@ -116,11 +117,12 @@ public sealed class WorkloadReconcileQueueTests
     [Fact]
     public void A_settling_key_nobody_asked_about_is_answered_with_a_poll()
     {
-        var queue = NewQueue(out _);
+        var time = new ManualTimeProvider(T0);
+        var queue = NewQueue(out _, timeProvider: time);
         queue.Enqueue(A, WorkloadReconcileTrigger.Timer);
         queue.Complete(queue.TryTake()!.Value, Applied(healthy: false));
 
-        Thread.Sleep(15);
+        time.Advance(TimeSpan.FromMilliseconds(15));
         var tick = queue.TryTake();
 
         tick.Should().NotBeNull();
@@ -131,13 +133,14 @@ public sealed class WorkloadReconcileQueueTests
     [Fact]
     public void A_nudge_is_never_answered_with_a_poll()
     {
-        var queue = NewQueue(out _);
+        var time = new ManualTimeProvider(T0);
+        var queue = NewQueue(out _, timeProvider: time);
         queue.Enqueue(A, WorkloadReconcileTrigger.Timer);
         queue.Complete(queue.TryTake()!.Value, Applied(healthy: false));
 
         queue.Enqueue(A, WorkloadReconcileTrigger.BusNudge);
 
-        Thread.Sleep(15);
+        time.Advance(TimeSpan.FromMilliseconds(15));
         var tick = queue.TryTake();
 
         tick.Should().NotBeNull();
@@ -148,31 +151,33 @@ public sealed class WorkloadReconcileQueueTests
     [Fact]
     public void The_nudge_is_spent_by_the_take_that_answered_it()
     {
-        var queue = NewQueue(out _);
+        var time = new ManualTimeProvider(T0);
+        var queue = NewQueue(out _, timeProvider: time);
         queue.Enqueue(A, WorkloadReconcileTrigger.Timer);
         queue.Complete(queue.TryTake()!.Value, Applied(healthy: false));
         queue.Enqueue(A, WorkloadReconcileTrigger.BusNudge);
 
-        Thread.Sleep(15);
+        time.Advance(TimeSpan.FromMilliseconds(15));
         var nudged = queue.TryTake()!.Value;
         nudged.BarrierPoll.Should().BeFalse();
         queue.Complete(nudged, Applied(healthy: false));
 
-        Thread.Sleep(15);
+        time.Advance(TimeSpan.FromMilliseconds(15));
         queue.TryTake()!.Value.BarrierPoll.Should().BeTrue("nothing has asked for this key since the nudge was answered");
     }
 
     [Fact]
     public void A_stuck_instance_gives_its_slot_back_when_the_barrier_deadline_passes()
     {
-        var queue = NewQueue(out var clock);
+        var time = new ManualTimeProvider(T0);
+        var queue = NewQueue(out var clock, timeProvider: time);
         queue.Enqueue(A, WorkloadReconcileTrigger.Timer);
         queue.Enqueue(B, WorkloadReconcileTrigger.Timer);
         var first = queue.TryTake()!.Value;
         queue.Complete(first, Applied(healthy: false));
 
         clock.Advance(TimeSpan.FromMinutes(5));
-        Thread.Sleep(15);
+        time.Advance(TimeSpan.FromMilliseconds(15));
         var redrive = queue.TryTake()!.Value;
 
         queue.Complete(redrive, Applied(healthy: false)).Should().Be(WorkloadSettleResult.TimedOut);
@@ -229,12 +234,13 @@ public sealed class WorkloadReconcileQueueTests
     [Fact]
     public void A_successful_run_forgets_the_faults_before_it()
     {
-        var queue = NewQueue(out _);
+        var time = new ManualTimeProvider(T0);
+        var queue = NewQueue(out _, timeProvider: time);
         queue.Enqueue(A, WorkloadReconcileTrigger.Timer);
         for (var attempt = 0; attempt < 6; attempt++)
         {
             queue.Fault(queue.TryTake()!.Value);
-            Thread.Sleep(5);
+            time.Advance(TimeSpan.FromMilliseconds(5));
             queue.Enqueue(A, WorkloadReconcileTrigger.Timer);
         }
 
@@ -262,7 +268,8 @@ public sealed class WorkloadReconcileQueueTests
     [Fact]
     public void RequeueAfter_from_the_engine_keeps_the_key_scheduled()
     {
-        var queue = NewQueue(out _);
+        var time = new ManualTimeProvider(T0);
+        var queue = NewQueue(out _, timeProvider: time);
         queue.Enqueue(A, WorkloadReconcileTrigger.Timer);
 
         queue.Complete(
@@ -271,21 +278,22 @@ public sealed class WorkloadReconcileQueueTests
 
         queue.Count.Should().Be(1);
         queue.TryTake().Should().BeNull("it is not due yet");
-        Thread.Sleep(15);
+        time.Advance(TimeSpan.FromMilliseconds(15));
         queue.TryTake().Should().NotBeNull("the engine asked to be called again, and it was");
     }
 
     [Fact]
     public void The_settling_poll_wins_when_the_engine_asks_for_something_later()
     {
-        var queue = NewQueue(out _);
+        var time = new ManualTimeProvider(T0);
+        var queue = NewQueue(out _, timeProvider: time);
         queue.Enqueue(A, WorkloadReconcileTrigger.Timer);
 
         queue.Complete(
             queue.TryTake()!.Value,
             new WorkloadReconcileCompletion { Applied = true, RequeueAfter = TimeSpan.FromHours(1) });
 
-        Thread.Sleep(15);
+        time.Advance(TimeSpan.FromMilliseconds(15));
         queue.TryTake().Should().NotBeNull(
             "nothing else advances a settling instance toward Healthy, so the barrier's poll cannot be deferred by an hour");
     }
@@ -352,33 +360,35 @@ public sealed class WorkloadReconcileQueueTests
     [Fact]
     public void An_already_settling_instance_cannot_have_its_re_drive_deferred_by_the_engine()
     {
-        var queue = NewQueue(out _);
+        var time = new ManualTimeProvider(T0);
+        var queue = NewQueue(out _, timeProvider: time);
         queue.Enqueue(A, WorkloadReconcileTrigger.Timer);
         queue.Complete(queue.TryTake()!.Value, Applied(healthy: false));
-        Thread.Sleep(15);
+        time.Advance(TimeSpan.FromMilliseconds(15));
 
         queue.Complete(
             queue.TryTake()!.Value,
             new WorkloadReconcileCompletion { Applied = true, RequeueAfter = TimeSpan.FromHours(1) });
 
-        Thread.Sleep(15);
+        time.Advance(TimeSpan.FromMilliseconds(15));
         queue.TryTake().Should().NotBeNull("the settling poll still wins on the second re-drive, not only the first");
     }
 
     [Fact]
     public void A_run_that_stays_scheduled_still_forgets_the_faults_before_it()
     {
-        var queue = NewQueue(out _);
+        var time = new ManualTimeProvider(T0);
+        var queue = NewQueue(out _, timeProvider: time);
         for (var attempt = 0; attempt < 6; attempt++)
         {
             queue.Enqueue(A, WorkloadReconcileTrigger.Timer);
             queue.Fault(queue.TryTake()!.Value);
-            Thread.Sleep(2);
+            time.Advance(TimeSpan.FromMilliseconds(2));
         }
 
         queue.Enqueue(A, WorkloadReconcileTrigger.Timer);
         queue.Complete(queue.TryTake()!.Value, Applied(healthy: false));
-        Thread.Sleep(15);
+        time.Advance(TimeSpan.FromMilliseconds(15));
         var afterRecovery = queue.Fault(queue.TryTake()!.Value);
 
         afterRecovery.Should().BeLessThan(TimeSpan.FromMilliseconds(20),
@@ -554,7 +564,8 @@ public sealed class WorkloadReconcileQueueTests
     private static WorkloadReconcileCompletion Applied(bool healthy)
         => new() { Applied = true, Healthy = healthy };
 
-    private static WorkloadReconcileQueue NewQueue(out MutableClock clock, int workers = 1, int pollMilliseconds = 10)
+    private static WorkloadReconcileQueue NewQueue(
+        out MutableClock clock, int workers = 1, int pollMilliseconds = 10, TimeProvider? timeProvider = null)
     {
         clock = new MutableClock(T0);
         return new WorkloadReconcileQueue(
@@ -567,6 +578,16 @@ public sealed class WorkloadReconcileQueueTests
                 HealthBarrierTimeoutSeconds = 60,
                 RetryBackoffBaseMilliseconds = 10,
                 RetryBackoffMaxSeconds = 2,
-            });
+            },
+            timeProvider);
+    }
+
+    private sealed class ManualTimeProvider(DateTimeOffset start) : TimeProvider
+    {
+        private DateTimeOffset now = start;
+
+        public override DateTimeOffset GetUtcNow() => now;
+
+        public void Advance(TimeSpan by) => now += by;
     }
 }

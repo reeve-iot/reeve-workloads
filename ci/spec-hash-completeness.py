@@ -128,12 +128,12 @@ def blank_bodies(text):
     return ''.join(out), unterminated
 
 
-RECORD_DECL = re.compile(r'\brecord\s+(?P<name>[A-Z][A-Za-z0-9_]*)\s*(?P<tail>[({;])')
+RECORD_DECL = re.compile(r'\brecord\s+(?P<name>[A-Z]\w*)\s*(?P<tail>[({;])')
 
 PROP_ACCESSOR = re.compile(
-    r'^[ \t]*public\s+(?:required\s+)?(?P<type>[^\s;=]\S*(?:[ \t]+\S+)*?)\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*\{\s*get\b', re.M)
+    r'^[ \t]*public\s+(?:required\s+)?(?P<type>[^\s;=]\S*(?:[ \t]+\S+)*?)\s+(?P<name>[A-Za-z_]\w*)\s*\{\s*get\b', re.M)
 PROP_EXPRESSION = re.compile(
-    r'^[ \t]*public\s+(?:required\s+)?(?P<type>[^\s;=]\S*(?:[ \t]+\S+)*?)\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*=>', re.M)
+    r'^[ \t]*public\s+(?:required\s+)?(?P<type>[^\s;=]\S*(?:[ \t]+\S+)*?)\s+(?P<name>[A-Za-z_]\w*)\s*=>', re.M)
 
 COLLECTION = re.compile(r'^(?:IReadOnlyList|IReadOnlyCollection|IReadOnlySet|IList|ICollection|IEnumerable|List|HashSet)<(?P<of>.+)>$')
 DICTIONARY = re.compile(r'^(?:IReadOnlyDictionary|IDictionary|Dictionary|SortedDictionary)<[^,]+,\s*(?P<of>\S.*)>$')
@@ -198,14 +198,14 @@ def parse_records(text):
     return records, unterminated
 
 
-IS_PATTERN = re.compile(r'(?P<lhs>\S+)\s+is\s+(?:not\s+)?\{\s*\}\s*(?P<name>[A-Za-z_][A-Za-z0-9_]*)')
-FOREACH_PATTERN = re.compile(r'foreach\s*\(\s*var\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s+in\s+(?P<lhs>\S+)')
-TRAILING_PATH = re.compile(r'(?:^|[^A-Za-z0-9_.?])(?P<path>[A-Za-z_][A-Za-z0-9_]*(?:\??\.[A-Za-z_][A-Za-z0-9_]*)*)$')
-LEADING_PATH = re.compile(r'^(?P<path>[A-Za-z_][A-Za-z0-9_]*(?:\??\.[A-Za-z_][A-Za-z0-9_]*)*)')
+IS_PATTERN = re.compile(r'(?P<lhs>\S+)\s+is\s+(?:not\s+)?\{\s*\}\s*(?P<name>[A-Za-z_]\w*)')
+FOREACH_PATTERN = re.compile(r'foreach\s*\(\s*var\s+(?P<name>[A-Za-z_]\w*)\s+in\s+(?P<lhs>\S+)')
+TRAILING_PATH = re.compile(r'(?:^|[^\w.?])(?P<path>[A-Za-z_]\w*(?:\??\.[A-Za-z_]\w*)*)$')
+LEADING_PATH = re.compile(r'^(?P<path>[A-Za-z_]\w*(?:\??\.[A-Za-z_]\w*)*)')
 
 # `spec-hash-excluded: Type.Property -- reason`. Read from the RAW text: the blanker would erase it.
 EXCLUSION = re.compile(
-    r'//\s*spec-hash-excluded:\s*(?P<type>[A-Z][A-Za-z0-9_]*)\.(?P<prop>[A-Za-z_][A-Za-z0-9_]*)\s*(?:--|—)\s*(?P<reason>\S(?:.*\S)?)[ \t]*$',
+    r'//\s*spec-hash-excluded:\s*(?P<type>[A-Z]\w*)\.(?P<prop>[A-Za-z_]\w*)\s*(?:--|—)\s*(?P<reason>\S(?:.*\S)?)[ \t]*$',
     re.M)
 
 MIN_REASON = 20
@@ -240,7 +240,7 @@ def parse_hasher(text, records):
     bindings, reads, unresolved = {}, set(), []
 
     for name in records:
-        for match in re.finditer(rf'\b{name}\??\s+(?P<var>[a-z_][A-Za-z0-9_]*)\s*[,)=;]', blanked):
+        for match in re.finditer(rf'\b{name}\??\s+(?P<var>[a-z_]\w*)\s*[,)=;]', blanked):
             bindings.setdefault(match.group('var'), name)
 
     if ROOT_TYPE not in records:
@@ -277,7 +277,7 @@ def parse_hasher(text, records):
                 unresolved.append((line, match.group('lhs').strip()))
 
     for name, type_name in bindings.items():
-        for match in re.finditer(rf'\b{name}((?:\s*\??\.\s*[A-Za-z_][A-Za-z0-9_]*)+)', blanked):
+        for match in re.finditer(rf'\b{name}((?:\s*\??\.\s*[A-Za-z_]\w*)+)', blanked):
             segments = [s for s in path_without_whitespace(match.group(1)).split('.') if s]
             for owner, prop in walk(records, type_name, segments):
                 reads.add((owner, prop))
@@ -340,11 +340,14 @@ def _fixture(records, hasher):
     return analyze(parse_records(records)[0], hasher)
 
 
+IMAGE_ONLY_SPEC = 'public sealed record WorkloadDesiredSpec\n{\n    public required string Image { get; init; }\n}\n'
+IMAGE_ONLY_CANONICALIZE = 'private static string Canonicalize(WorkloadDesiredSpec spec)\n{\n    w.WriteString("image", spec.Image);\n}\n'
+
 SELF_TEST_MISSING = {
     'a property nobody writes': (
         'public sealed record WorkloadDesiredSpec\n{\n    public required string Image { get; init; }\n'
         '    public string Forgotten { get; init; }\n}\n',
-        'private static string Canonicalize(WorkloadDesiredSpec spec)\n{\n    w.WriteString("image", spec.Image);\n}\n',
+        IMAGE_ONLY_CANONICALIZE,
         {('WorkloadDesiredSpec', 'Forgotten')}),
 
     'a property only a DOC COMMENT mentions': (
@@ -391,7 +394,7 @@ SELF_TEST_MISSING = {
     'an EXPRESSION-BODIED property nobody writes': (
         'public sealed record WorkloadDesiredSpec\n{\n    public required string Image { get; init; }\n'
         '    public string Derived => Image + "!";\n}\n',
-        'private static string Canonicalize(WorkloadDesiredSpec spec)\n{\n    w.WriteString("image", spec.Image);\n}\n',
+        IMAGE_ONLY_CANONICALIZE,
         {('WorkloadDesiredSpec', 'Derived')}),
 
     'a binding declared AFTER the one it depends on is read': (
@@ -449,24 +452,24 @@ SELF_TEST_CLEAN = {
 
     'an EXPRESSION-BODIED property that is written': (
         'public sealed record WorkloadDesiredSpec\n{\n    public string Image => "x";\n}\n',
-        'private static string Canonicalize(WorkloadDesiredSpec spec)\n{\n    w.WriteString("image", spec.Image);\n}\n'),
+        IMAGE_ONLY_CANONICALIZE),
 }
 
 SELF_TEST_STALE = {
     'no such property': (
-        'public sealed record WorkloadDesiredSpec\n{\n    public required string Image { get; init; }\n}\n',
+        IMAGE_ONLY_SPEC,
         'private static string Canonicalize(WorkloadDesiredSpec spec)\n{\n'
         '    // spec-hash-excluded: WorkloadDesiredSpec.Gone -- removed two majors ago, entry never was.\n'
         '    w.WriteString("image", spec.Image);\n}\n'),
 
     'excluded AND written -- a contradiction, not redundancy': (
-        'public sealed record WorkloadDesiredSpec\n{\n    public required string Image { get; init; }\n}\n',
+        IMAGE_ONLY_SPEC,
         'private static string Canonicalize(WorkloadDesiredSpec spec)\n{\n'
         '    // spec-hash-excluded: WorkloadDesiredSpec.Image -- says one thing while the code does another.\n'
         '    w.WriteString("image", spec.Image);\n}\n'),
 
     'a type no hashed path reaches': (
-        'public sealed record WorkloadDesiredSpec\n{\n    public required string Image { get; init; }\n}\n'
+        IMAGE_ONLY_SPEC +
         'public sealed record Orphan\n{\n    public required string A { get; init; }\n}\n',
         'private static string Canonicalize(WorkloadDesiredSpec spec)\n{\n'
         '    // spec-hash-excluded: Orphan.A -- an entry for a record the hash cannot see from anywhere.\n'
@@ -483,7 +486,7 @@ SELF_TEST_UNREADABLE = {
 
 SELF_TEST_UNRESOLVED = {
     'a binding whose expression is not a spec path': (
-        'public sealed record WorkloadDesiredSpec\n{\n    public required string Image { get; init; }\n}\n',
+        IMAGE_ONLY_SPEC,
         'private static string Canonicalize(WorkloadDesiredSpec spec)\n{\n'
         '    w.WriteString("image", spec.Image);\n'
         '    if (SomewhereElse.Compute() is { } other)\n    {\n        w.WriteString("o", "1");\n    }\n}\n'),
