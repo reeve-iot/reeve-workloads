@@ -32,7 +32,8 @@ test `.csproj`: a second `PackageReference` to the same id fails with NU1504.
 ### SonarQube Cloud
 
 The `CI` workflow also uploads a SonarQube Cloud analysis when the `SONAR_TOKEN` secret is present. The project uses the
-built-in **Sonar way comprehensive** quality profile, and everything else about the analysis lives in
+built-in **Sonar way comprehensive** quality profile for every language (the only other language is the Python in `ci/`,
+which has no tests and so no coverage), and everything else about the analysis lives in
 `.github/sonarqube/SonarQube.Analysis.xml`, which the scanner reads through `/s:`: the excluded migrations, coverage
 settings and the rules the repository turns off. SonarQube Cloud raises only rules scoped to test code in the test
 projects.
@@ -53,6 +54,14 @@ projects.
 | S6667 exception not passed to the log call | An expected condition, such as a timeout the code waits for or a lost race, is logged as a sentence; its stack trace says nothing. |
 | S3776 cognitive complexity | Engine and reconcile loops keep one decision in one method on purpose. Splitting it to meet a fixed threshold, which only the quality profile can change, scatters that decision across helpers. |
 | S107 too many parameters | Constructors take their injected dependencies, and internal helpers take the state they work on explicitly. A parameter object made only to lower the count adds a type without making the code clearer. |
+
+The rules turned off in the other languages:
+
+| Rule | Where | Why it is off |
+|---|---|---|
+| S3358 nested conditional | Python | Style only, as in C#. |
+| S3776 cognitive complexity | Python | As in C#: a script keeps one decision in one function rather than splitting it to meet a fixed threshold. |
+| S107 too many parameters | Python | As in C#. |
 
 A rule is turned off here, with its reason in this table, never in the SonarQube Cloud quality profile. A single
 finding that is wrong, or one the code keeps on purpose, is marked as a false positive or won't fix in SonarQube Cloud.
