@@ -676,6 +676,36 @@ public sealed class DeploymentManifestParserTests
         parsed!.Workloads[0].Health.HeartbeatSeconds.Should().Be(30);
     }
 
+    [Theory]
+    [InlineData("null", 30, null)]
+    [InlineData("12", 12, null)]
+    [InlineData("\"often\"", 0, DeploymentValidationCodes.WrongType)]
+    [InlineData("1.5", 0, DeploymentValidationCodes.WrongType)]
+    [InlineData("0", 0, DeploymentValidationCodes.InvalidHeartbeat)]
+    [InlineData("-5", -5, DeploymentValidationCodes.InvalidHeartbeat)]
+    public void AdapterSession_heartbeat_keeps_the_value_it_read(string heartbeat, int expectedSeconds, string? expectedCode)
+    {
+        var json = $$"""
+        {
+          "schemaVersion": 1,
+          "workloads": [
+            {
+              "id": "w", "displayName": "W",
+              "image": { "ref": "r", "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000" },
+              "kind": "service",
+              "health": { "mode": "adapter-session", "heartbeatSeconds": {{heartbeat}} }
+            }
+          ]
+        }
+        """;
+
+        var parsed = DeploymentManifestParser.Parse(ParseElement(json), NoValidators, out var errors);
+
+        parsed!.Workloads[0].Health.HeartbeatSeconds.Should().Be(expectedSeconds);
+        errors.Select(e => e.Code).Should().Equal(expectedCode is null ? [] : [expectedCode]);
+        errors.Should().OnlyContain(e => e.Path == "deployment.workloads[0].health.heartbeatSeconds");
+    }
+
     [Fact]
     public void Unsupported_pod_patch_body_is_preserved_verbatim()
     {
