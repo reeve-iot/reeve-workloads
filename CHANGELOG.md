@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.6.4 - 2026-12-10
+
+### Changed
+
+- `DeploymentManifestParser` checks each manifest section in an internal class of its own. Every manifest is accepted or
+  refused as before, with the same errors in the same order, and the public API is unchanged.
+
 ## 1.6.3 - 2026-12-10
 
 ### Changed
