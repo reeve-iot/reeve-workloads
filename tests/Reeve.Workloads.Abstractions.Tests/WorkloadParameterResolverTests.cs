@@ -494,6 +494,21 @@ public sealed class WorkloadParameterResolverTests
     }
 
     [Fact]
+    public void A_refused_indexed_value_names_the_value_even_when_its_base_name_was_a_password()
+    {
+        var wl = Workload(
+            parameters: new[] { new WorkloadParameter { Name = "acc", Type = WorkloadParameterType.DevicePath } },
+            privileges: new WorkloadPrivileges { Devices = new[] { new WorkloadDevice { Parameter = "acc", MaxCount = 3 } } });
+
+        var act = () => WorkloadParameterResolver.Resolve(
+            wl, Values(("acc[1]", "/etc/shadow")), StandInProviders.Kubernetes, new HashSet<string>(StringComparer.Ordinal) { "acc" });
+
+        var thrown = act.Should().Throw<WorkloadParameterResolutionException>().Which;
+        thrown.ParameterName.Should().Be("acc[1]");
+        thrown.Message.Should().Contain("/etc/shadow");
+    }
+
+    [Fact]
     public void MaxCount_of_one_keeps_the_unindexed_key()
     {
         var wl = Workload(
