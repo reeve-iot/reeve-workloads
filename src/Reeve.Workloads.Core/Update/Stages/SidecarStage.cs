@@ -1,5 +1,6 @@
 using Reeve.Pipeline;
 using Reeve.Workloads.Abstractions;
+using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Abstractions.Update;
@@ -57,87 +58,113 @@ internal sealed class SidecarStage(
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var step = WorkloadUpdateSteps.Find(intent, item.WorkloadId);
-            if (step is { State: WorkloadUpdateStepState.GateWaiting } && !string.IsNullOrEmpty(step.AppliedSpecHash))
+            if (await ApplyItemAsync(intent, plan, item, now, cancellationToken).ConfigureAwait(false) is { } stop)
             {
-                continue;
+                return stop;
             }
-
-            var provider = _providerRegistry.TryResolve(item.Reference.Provider);
-            if (provider is null)
-            {
-                return StageOutcome.Working(
-                    $"no provider registered for {item.Reference.Provider} to apply workload '{item.WorkloadId}'");
-            }
-
-            var instance = await _instanceRepository.GetByIdAsync(item.Reference.InstanceId, cancellationToken).ConfigureAwait(false);
-            if (instance is { IsHeldByHost: true })
-            {
-                return StageOutcome.Working($"workload '{item.WorkloadId}' is held by the host; it is applied once the host resumes it");
-            }
-
-            if (instance is not null && plan.CandidateManifest.Workloads.FirstOrDefault(w => w.Id == item.WorkloadId) is { } targetWorkload)
-            {
-                var resolved = plan.CandidateResolvedParameters.GetValueOrDefault(item.WorkloadId)
-                    ?? new Dictionary<string, string?>(StringComparer.Ordinal);
-                var refs = plan.CandidateUnpinnedReferences.GetValueOrDefault(item.WorkloadId)
-                    ?? new Dictionary<string, string?>(StringComparer.Ordinal);
-                var check = _rolloutGuard.Check(instance, refs, resolved,
-                    CandidateNames(intent, targetWorkload));
-                if (check.ChangedParameter is { } changed)
-                {
-                    var message = $"Password parameter '{changed}' reference value changed; roll out to apply.";
-                    instance.TransitionTo(WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired, message, now);
-                    await _instanceRepository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
-                    return StageOutcome.Working(message);
-                }
-            }
-
-            WorkloadApplyResult applyResult;
-            try
-            {
-                applyResult = await provider
-                    .ApplyAsync(item.TargetSpec, progress: null, cancellationToken, forceConflicts: true)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                return StageOutcome.Failed($"Apply of workload '{item.WorkloadId}' threw: {ex.Message}");
-            }
-
-            if (!applyResult.Succeeded)
-            {
-                if (IsTransient(applyResult.Reason))
-                {
-                    return StageOutcome.Working(
-                        $"apply of workload '{item.WorkloadId}' was {applyResult.Reason}: {applyResult.Message}");
-                }
-
-                return StageOutcome.Failed(
-                    $"Apply of workload '{item.WorkloadId}' failed ({applyResult.Reason}): {applyResult.Message}");
-            }
-
-            var appliedStep = WorkloadUpdateSteps.Ensure(intent, item.WorkloadId, now);
-            if (instance is not null && plan.CandidateManifest.Workloads.FirstOrDefault(w => w.Id == item.WorkloadId) is { } appliedWorkload)
-            {
-                var resolved = plan.CandidateResolvedParameters.GetValueOrDefault(item.WorkloadId)
-                    ?? new Dictionary<string, string?>(StringComparer.Ordinal);
-                var refs = plan.CandidateUnpinnedReferences.GetValueOrDefault(item.WorkloadId)
-                    ?? new Dictionary<string, string?>(StringComparer.Ordinal);
-                _rolloutGuard.RecordApplied(instance, refs, resolved,
-                    CandidateNames(intent, appliedWorkload), now);
-                await _instanceRepository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
-            }
-            appliedStep.SetAppliedSpecHash(applyResult.AppliedSpecHash ?? item.TargetSpec.SpecHash, now);
-            appliedStep.Advance(
-                WorkloadUpdatePhase.ApplyingSidecar, WorkloadUpdateStepState.GateWaiting, "sidecar applied — awaiting gate", now);
         }
 
         return StageOutcome.Done;
+    }
+
+    private async Task<StageOutcome?> ApplyItemAsync(
+        WorkloadUpdateIntent intent, WorkloadUpdatePlan plan, WorkloadUpdatePlanItem item, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var step = WorkloadUpdateSteps.Find(intent, item.WorkloadId);
+        if (step is { State: WorkloadUpdateStepState.GateWaiting } && !string.IsNullOrEmpty(step.AppliedSpecHash))
+        {
+            return null;
+        }
+
+        var provider = _providerRegistry.TryResolve(item.Reference.Provider);
+        if (provider is null)
+        {
+            return StageOutcome.Working(
+                $"no provider registered for {item.Reference.Provider} to apply workload '{item.WorkloadId}'");
+        }
+
+        var instance = await _instanceRepository.GetByIdAsync(item.Reference.InstanceId, cancellationToken).ConfigureAwait(false);
+        if (instance is { IsHeldByHost: true })
+        {
+            return StageOutcome.Working($"workload '{item.WorkloadId}' is held by the host; it is applied once the host resumes it");
+        }
+
+        var candidate = plan.CandidateManifest.Workloads.FirstOrDefault(w => w.Id == item.WorkloadId);
+        if (instance is not null && candidate is not null
+            && await BlockOnChangedReferenceAsync(
+                instance, plan.CandidateUnpinnedReferences, plan.CandidateResolvedParameters, item.WorkloadId,
+                CandidateNames(intent, candidate), now, cancellationToken).ConfigureAwait(false) is { } blocked)
+        {
+            return blocked;
+        }
+
+        WorkloadApplyResult applyResult;
+        try
+        {
+            applyResult = await provider
+                .ApplyAsync(item.TargetSpec, progress: null, cancellationToken, forceConflicts: true)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return StageOutcome.Failed($"Apply of workload '{item.WorkloadId}' threw: {ex.Message}");
+        }
+
+        if (!applyResult.Succeeded)
+        {
+            return IsTransient(applyResult.Reason)
+                ? StageOutcome.Working(
+                    $"apply of workload '{item.WorkloadId}' was {applyResult.Reason}: {applyResult.Message}")
+                : StageOutcome.Failed(
+                    $"Apply of workload '{item.WorkloadId}' failed ({applyResult.Reason}): {applyResult.Message}");
+        }
+
+        var appliedStep = WorkloadUpdateSteps.Ensure(intent, item.WorkloadId, now);
+        if (instance is not null && candidate is not null)
+        {
+            _rolloutGuard.RecordApplied(
+                instance,
+                ReferencesOf(plan.CandidateUnpinnedReferences, item.WorkloadId),
+                ReferencesOf(plan.CandidateResolvedParameters, item.WorkloadId),
+                CandidateNames(intent, candidate), now);
+            await _instanceRepository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
+        }
+
+        appliedStep.SetAppliedSpecHash(applyResult.AppliedSpecHash ?? item.TargetSpec.SpecHash, now);
+        appliedStep.Advance(
+            WorkloadUpdatePhase.ApplyingSidecar, WorkloadUpdateStepState.GateWaiting, "sidecar applied — awaiting gate", now);
+        return null;
+    }
+
+    private static IReadOnlyDictionary<string, string?> ReferencesOf(
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string?>> byWorkload, string workloadId)
+        => byWorkload.GetValueOrDefault(workloadId) ?? new Dictionary<string, string?>(StringComparer.Ordinal);
+
+    private async Task<StageOutcome?> BlockOnChangedReferenceAsync(
+        WorkloadInstance instance,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string?>> unpinnedByWorkload,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string?>> resolvedByWorkload,
+        string workloadId,
+        IReadOnlySet<string> passwordNames,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var check = _rolloutGuard.Check(
+            instance, ReferencesOf(unpinnedByWorkload, workloadId), ReferencesOf(resolvedByWorkload, workloadId), passwordNames);
+        if (check.ChangedParameter is not { } changed)
+        {
+            return null;
+        }
+
+        var message = $"Password parameter '{changed}' reference value changed; roll out to apply.";
+        instance.TransitionTo(WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired, message, now);
+        await _instanceRepository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
+        return StageOutcome.Working(message);
     }
 
     public async ValueTask<StageOutcome> DownAsync(WorkloadUpdateStageContext context, CancellationToken cancellationToken)
@@ -157,78 +184,9 @@ internal sealed class SidecarStage(
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var provider = _providerRegistry.TryResolve(item.Reference.Provider);
-            if (provider is null)
+            if (await UndoItemAsync(intent, plan, item, cancellationToken).ConfigureAwait(false) is { } stop)
             {
-                return StageOutcome.Working(
-                    $"no provider registered for {item.Reference.Provider} to restore workload '{item.WorkloadId}'");
-            }
-
-            try
-            {
-                if (item.PreviousSpec is { } previous)
-                {
-                    var instance = await _instanceRepository.GetByIdAsync(item.Reference.InstanceId, cancellationToken).ConfigureAwait(false);
-                    if (instance is { IsHeldByHost: true })
-                    {
-                        return StageOutcome.Working($"workload '{item.WorkloadId}' is held by the host; it is restored once the host resumes it");
-                    }
-
-                    var previousWorkload = plan.PreviousManifest.Workloads.FirstOrDefault(w => w.Id == item.WorkloadId);
-                    var previousResolved = plan.PreviousResolvedParameters.GetValueOrDefault(item.WorkloadId)
-                        ?? new Dictionary<string, string?>(StringComparer.Ordinal);
-                    var previousRefs = plan.PreviousUnpinnedReferences.GetValueOrDefault(item.WorkloadId)
-                        ?? new Dictionary<string, string?>(StringComparer.Ordinal);
-                    if (instance is not null && previousWorkload is not null)
-                    {
-                        var check = _rolloutGuard.Check(instance, previousRefs, previousResolved,
-                            PreviousNames(intent, previousWorkload));
-                        if (check.ChangedParameter is { } changed)
-                        {
-                            var message = $"Password parameter '{changed}' reference value changed; roll out to apply.";
-                            instance.TransitionTo(WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired, message, _clock.UtcNow);
-                            await _instanceRepository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
-                            return StageOutcome.Working(message);
-                        }
-                    }
-                    var restore = await provider
-                        .ApplyAsync(previous, progress: null, cancellationToken, forceConflicts: true)
-                        .ConfigureAwait(false);
-
-                    if (!restore.Succeeded)
-                    {
-                        if (IsTransient(restore.Reason))
-                        {
-                            return StageOutcome.Working(
-                                $"restore of workload '{item.WorkloadId}' was {restore.Reason}: {restore.Message}");
-                        }
-
-                        return StageOutcome.Failed(
-                            $"Restore of workload '{item.WorkloadId}' failed ({restore.Reason}): {restore.Message}");
-                    }
-                    if (instance is not null && previousWorkload is not null)
-                    {
-                        _rolloutGuard.RecordApplied(instance, previousRefs, previousResolved,
-                            PreviousNames(intent, previousWorkload), _clock.UtcNow);
-                        await _instanceRepository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
-                    }
-                }
-                else
-                {
-                    await provider.TeardownAsync(item.Reference, retainVolumes: true, cancellationToken).ConfigureAwait(false);
-                    await _credentialPort.RevokeAllAsync(item.Reference.InstanceId, actorUserId: null, cancellationToken)
-                        .ConfigureAwait(false);
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                return StageOutcome.Working(item.PreviousSpec is null
-                    ? $"teardown or credential revocation of added workload '{item.WorkloadId}' threw: {ex.Message}"
-                    : $"restore of workload '{item.WorkloadId}' threw: {ex.Message}");
+                return stop;
             }
         }
 
@@ -236,6 +194,92 @@ internal sealed class SidecarStage(
         return waiting.Count == 0
             ? StageOutcome.Done
             : StageOutcome.Working($"waiting for the previous version to be healthy again: {string.Join(", ", waiting)}");
+    }
+
+    private async Task<StageOutcome?> UndoItemAsync(
+        WorkloadUpdateIntent intent, WorkloadUpdatePlan plan, WorkloadUpdatePlanItem item, CancellationToken cancellationToken)
+    {
+        var provider = _providerRegistry.TryResolve(item.Reference.Provider);
+        if (provider is null)
+        {
+            return StageOutcome.Working(
+                $"no provider registered for {item.Reference.Provider} to restore workload '{item.WorkloadId}'");
+        }
+
+        try
+        {
+            return item.PreviousSpec is { } previous
+                ? await RestorePreviousAsync(intent, plan, item, provider, previous, cancellationToken).ConfigureAwait(false)
+                : await RemoveAddedAsync(item, provider, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return StageOutcome.Working(item.PreviousSpec is null
+                ? $"teardown or credential revocation of added workload '{item.WorkloadId}' threw: {ex.Message}"
+                : $"restore of workload '{item.WorkloadId}' threw: {ex.Message}");
+        }
+    }
+
+    private async Task<StageOutcome?> RestorePreviousAsync(
+        WorkloadUpdateIntent intent,
+        WorkloadUpdatePlan plan,
+        WorkloadUpdatePlanItem item,
+        IWorkloadProvider provider,
+        WorkloadDesiredSpec previous,
+        CancellationToken cancellationToken)
+    {
+        var instance = await _instanceRepository.GetByIdAsync(item.Reference.InstanceId, cancellationToken).ConfigureAwait(false);
+        if (instance is { IsHeldByHost: true })
+        {
+            return StageOutcome.Working($"workload '{item.WorkloadId}' is held by the host; it is restored once the host resumes it");
+        }
+
+        var previousWorkload = plan.PreviousManifest.Workloads.FirstOrDefault(w => w.Id == item.WorkloadId);
+        if (instance is not null && previousWorkload is not null
+            && await BlockOnChangedReferenceAsync(
+                instance, plan.PreviousUnpinnedReferences, plan.PreviousResolvedParameters, item.WorkloadId,
+                PreviousNames(intent, previousWorkload), _clock.UtcNow, cancellationToken).ConfigureAwait(false) is { } blocked)
+        {
+            return blocked;
+        }
+
+        var restore = await provider
+            .ApplyAsync(previous, progress: null, cancellationToken, forceConflicts: true)
+            .ConfigureAwait(false);
+
+        if (!restore.Succeeded)
+        {
+            return IsTransient(restore.Reason)
+                ? StageOutcome.Working(
+                    $"restore of workload '{item.WorkloadId}' was {restore.Reason}: {restore.Message}")
+                : StageOutcome.Failed(
+                    $"Restore of workload '{item.WorkloadId}' failed ({restore.Reason}): {restore.Message}");
+        }
+
+        if (instance is not null && previousWorkload is not null)
+        {
+            _rolloutGuard.RecordApplied(
+                instance,
+                ReferencesOf(plan.PreviousUnpinnedReferences, item.WorkloadId),
+                ReferencesOf(plan.PreviousResolvedParameters, item.WorkloadId),
+                PreviousNames(intent, previousWorkload), _clock.UtcNow);
+            await _instanceRepository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
+        }
+
+        return null;
+    }
+
+    private async Task<StageOutcome?> RemoveAddedAsync(
+        WorkloadUpdatePlanItem item, IWorkloadProvider provider, CancellationToken cancellationToken)
+    {
+        await provider.TeardownAsync(item.Reference, retainVolumes: true, cancellationToken).ConfigureAwait(false);
+        await _credentialPort.RevokeAllAsync(item.Reference.InstanceId, actorUserId: null, cancellationToken)
+            .ConfigureAwait(false);
+        return null;
     }
 
     private static bool IsTransient(WorkloadApplyReason reason) => reason == WorkloadApplyReason.ProviderUnreachable;

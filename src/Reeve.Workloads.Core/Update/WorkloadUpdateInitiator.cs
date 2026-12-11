@@ -248,6 +248,97 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (CohortRequestRefusal(request) is { } invalid)
+        {
+            return invalid;
+        }
+
+        var loaded = await LoadCohortRowsAsync(request, cancellationToken).ConfigureAwait(false);
+        if (loaded.Refusal is not null)
+        {
+            return loaded.Refusal;
+        }
+
+        var rowsByMember = loaded.RowsByMember;
+        var groupId = loaded.GroupId;
+        var group = _groupRepository is null
+            ? null
+            : await _groupRepository.GetAsync(groupId!, cancellationToken).ConfigureAwait(false);
+        if (group is null)
+        {
+            return CohortResult(WorkloadUpdateInitiationOutcome.Refused,
+                $"Group '{groupId}' was not found.");
+        }
+
+        var groupInstanceIds = (await _instanceRepository.ListAllAsync(cancellationToken).ConfigureAwait(false))
+            .Where(row => string.Equals(row.GroupId, groupId, StringComparison.OrdinalIgnoreCase))
+            .Select(row => row.GroupInstanceId)
+            .ToHashSet();
+        var requestedIds = request.Members.Select(member => member.GroupInstanceId).ToHashSet();
+        if (!groupInstanceIds.SetEquals(requestedIds))
+        {
+            return IncompleteCoverage(groupId, groupInstanceIds, requestedIds);
+        }
+
+        var open = (await _intentRepository.GetOpenIntentsAsync(cancellationToken).ConfigureAwait(false))
+            .Where(intent => groupInstanceIds.Contains(intent.GroupInstanceId))
+            .ToList();
+        if (open.Count > 0)
+        {
+            return CohortAlreadyInProgress(request, open);
+        }
+
+        var from = group.InstalledVersion;
+        if (from is null)
+        {
+            return CohortResult(WorkloadUpdateInitiationOutcome.Refused,
+                $"Group '{groupId}' has no installed version; its cohort cannot be safely rolled back.");
+        }
+
+        if (string.Equals(from, request.CandidateVersion, StringComparison.Ordinal))
+        {
+            return CohortResult(WorkloadUpdateInitiationOutcome.Refused,
+                $"Group '{groupId}' is already at version {request.CandidateVersion}.");
+        }
+
+        var preparedCohort = await PrepareCohortAsync(request, rowsByMember, from, cancellationToken).ConfigureAwait(false);
+        if (preparedCohort.Refusal is not null)
+        {
+            return preparedCohort.Refusal;
+        }
+
+        var prepared = preparedCohort.Members;
+        var now = _clock.UtcNow;
+        await PinCohortAttachmentsAsync(prepared, now, cancellationToken).ConfigureAwait(false);
+
+        var cohortId = Guid.NewGuid();
+        var intentsToAdd = BuildCohortIntents(prepared, from, cohortId, now);
+        if (await AddCohortAsync(intentsToAdd, groupInstanceIds, cancellationToken).ConfigureAwait(false) is { } raced)
+        {
+            return raced;
+        }
+
+        foreach (var intent in intentsToAdd)
+        {
+            await _nudge.NudgeAsync(intent.GroupInstanceId, WorkloadUpdateNudgeReasons.Initiated, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        _logger.UpdateCohortStaged(
+            cohortId, groupId, from, request.CandidateVersion, intentsToAdd.Count, request.ActorUserId);
+        return new WorkloadUpdateCohortInitiationResult
+        {
+            Outcome = WorkloadUpdateInitiationOutcome.Started,
+            CohortId = cohortId,
+            Members = [.. intentsToAdd.Select(intent => new WorkloadUpdateCohortMemberIntent(
+                intent.GroupInstanceId, intent.Id, intent.CohortOrdinal!.Value))],
+            PointOfNoReturn = new WorkloadUpdatePointOfNoReturn(WorkloadUpdateStages.CommitVersion,
+                "the cohort's version commit already landed; one instance cannot be moved back alone"),
+        };
+    }
+
+    private WorkloadUpdateCohortInitiationResult? CohortRequestRefusal(WorkloadUpdateCohortInitiationRequest request)
+    {
         if (!_intentRepository.SupportsCohorts)
         {
             return CohortResult(WorkloadUpdateInitiationOutcome.Refused,
@@ -277,100 +368,94 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
                 "An update cohort cannot contain the same group instance more than once.");
         }
 
+        return null;
+    }
+
+    private async Task<CohortRows> LoadCohortRowsAsync(
+        WorkloadUpdateCohortInitiationRequest request, CancellationToken cancellationToken)
+    {
         var rowsByMember = new Dictionary<Guid, IReadOnlyList<WorkloadInstance>>();
         string? groupId = null;
         foreach (var member in request.Members)
         {
             var rows = await _instanceRepository.ListByPluginInstanceAsync(member.GroupInstanceId, cancellationToken)
                 .ConfigureAwait(false);
-            if (rows.Count == 0)
+            if (MemberRowsRefusal(member, rows, groupId) is { } refusal)
             {
-                return CohortResult(WorkloadUpdateInitiationOutcome.Refused,
-                    $"Instance {member.GroupInstanceId} has no workload rows.", member.GroupInstanceId);
+                return new(rowsByMember, groupId, refusal);
             }
 
-            var memberGroupIds = rows.Select(row => row.GroupId).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (memberGroupIds.Count != 1 || (groupId is not null
-                && !string.Equals(groupId, memberGroupIds[0], StringComparison.OrdinalIgnoreCase)))
-            {
-                return CohortResult(WorkloadUpdateInitiationOutcome.Refused,
-                    "Every cohort member must belong to the same group.", member.GroupInstanceId);
-            }
-
-            if (HeldMemberRefusal(rows) is { } held)
-            {
-                return CohortResult(WorkloadUpdateInitiationOutcome.Refused, held, member.GroupInstanceId);
-            }
-
-            groupId ??= memberGroupIds[0];
+            groupId ??= rows[0].GroupId;
             rowsByMember.Add(member.GroupInstanceId, rows);
         }
 
-        var group = _groupRepository is null
-            ? null
-            : await _groupRepository.GetAsync(groupId!, cancellationToken).ConfigureAwait(false);
-        if (group is null)
+        return new(rowsByMember, groupId, null);
+    }
+
+    private static WorkloadUpdateCohortInitiationResult? MemberRowsRefusal(
+        WorkloadUpdateCohortMember member, IReadOnlyList<WorkloadInstance> rows, string? groupId)
+    {
+        if (rows.Count == 0)
         {
             return CohortResult(WorkloadUpdateInitiationOutcome.Refused,
-                $"Group '{groupId}' was not found.");
+                $"Instance {member.GroupInstanceId} has no workload rows.", member.GroupInstanceId);
         }
 
-        var groupInstanceIds = (await _instanceRepository.ListAllAsync(cancellationToken).ConfigureAwait(false))
-            .Where(row => string.Equals(row.GroupId, groupId, StringComparison.OrdinalIgnoreCase))
-            .Select(row => row.GroupInstanceId)
-            .ToHashSet();
-        var requestedIds = request.Members.Select(member => member.GroupInstanceId).ToHashSet();
-        if (!groupInstanceIds.SetEquals(requestedIds))
-        {
-            var missing = groupInstanceIds.Except(requestedIds).Select(id => id.ToString()).Order(StringComparer.Ordinal);
-            var extra = requestedIds.Except(groupInstanceIds).Select(id => id.ToString()).Order(StringComparer.Ordinal);
-            return CohortResult(WorkloadUpdateInitiationOutcome.Refused,
-                $"Cohort coverage for group '{groupId}' is incomplete; missing [{string.Join(", ", missing)}], extra [{string.Join(", ", extra)}].");
-        }
-
-        var open = (await _intentRepository.GetOpenIntentsAsync(cancellationToken).ConfigureAwait(false))
-            .Where(intent => groupInstanceIds.Contains(intent.GroupInstanceId))
-            .ToList();
-        if (open.Count > 0)
-        {
-            var intents = open.OrderBy(intent => intent.CohortOrdinal ?? int.MaxValue)
-                .ThenBy(intent => intent.GroupInstanceId).ToList();
-            var sameCohort = intents.All(intent => intent.CohortId is not null)
-                && intents.Select(intent => intent.CohortId).Distinct().Count() == 1
-                && intents.Select(intent => intent.ToVersion).Distinct(StringComparer.Ordinal).Count() == 1
-                && string.Equals(intents[0].ToVersion, request.CandidateVersion, StringComparison.Ordinal)
-                && intents.Count == request.Members.Count
-                && intents.Select(intent => intent.GroupInstanceId).SequenceEqual(request.Members.Select(member => member.GroupInstanceId));
-            var differ = request.Members.Any(member =>
-            {
-                var intent = intents.FirstOrDefault(item => item.GroupInstanceId == member.GroupInstanceId);
-                return intent is not null && !SameParameters(member.OperatorParameters, intent.ReadOperatorParameters());
-            });
-            return new WorkloadUpdateCohortInitiationResult
-            {
-                Outcome = WorkloadUpdateInitiationOutcome.AlreadyInProgress,
-                CohortId = sameCohort ? intents[0].CohortId : null,
-                Members = [.. intents.Select((intent, index) => new WorkloadUpdateCohortMemberIntent(
-                    intent.GroupInstanceId, intent.Id, intent.CohortOrdinal ?? index))],
-                SubmittedParametersDiffer = differ,
-            };
-        }
-
-        var from = group.InstalledVersion;
-        if (from is null)
+        var memberGroupIds = rows.Select(row => row.GroupId).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (memberGroupIds.Count != 1 || (groupId is not null
+            && !string.Equals(groupId, memberGroupIds[0], StringComparison.OrdinalIgnoreCase)))
         {
             return CohortResult(WorkloadUpdateInitiationOutcome.Refused,
-                $"Group '{groupId}' has no installed version; its cohort cannot be safely rolled back.");
+                "Every cohort member must belong to the same group.", member.GroupInstanceId);
         }
 
-        if (string.Equals(from, request.CandidateVersion, StringComparison.Ordinal))
+        return HeldMemberRefusal(rows) is { } held
+            ? CohortResult(WorkloadUpdateInitiationOutcome.Refused, held, member.GroupInstanceId)
+            : null;
+    }
+
+    private static WorkloadUpdateCohortInitiationResult IncompleteCoverage(
+        string? groupId, HashSet<Guid> groupInstanceIds, HashSet<Guid> requestedIds)
+    {
+        var missing = groupInstanceIds.Except(requestedIds).Select(id => id.ToString()).Order(StringComparer.Ordinal);
+        var extra = requestedIds.Except(groupInstanceIds).Select(id => id.ToString()).Order(StringComparer.Ordinal);
+        return CohortResult(WorkloadUpdateInitiationOutcome.Refused,
+            $"Cohort coverage for group '{groupId}' is incomplete; missing [{string.Join(", ", missing)}], extra [{string.Join(", ", extra)}].");
+    }
+
+    private static WorkloadUpdateCohortInitiationResult CohortAlreadyInProgress(
+        WorkloadUpdateCohortInitiationRequest request, IReadOnlyList<WorkloadUpdateIntent> open)
+    {
+        var intents = open.OrderBy(intent => intent.CohortOrdinal ?? int.MaxValue)
+            .ThenBy(intent => intent.GroupInstanceId).ToList();
+        var sameCohort = intents.All(intent => intent.CohortId is not null)
+            && intents.Select(intent => intent.CohortId).Distinct().Count() == 1
+            && intents.Select(intent => intent.ToVersion).Distinct(StringComparer.Ordinal).Count() == 1
+            && string.Equals(intents[0].ToVersion, request.CandidateVersion, StringComparison.Ordinal)
+            && intents.Count == request.Members.Count
+            && intents.Select(intent => intent.GroupInstanceId).SequenceEqual(request.Members.Select(member => member.GroupInstanceId));
+        var differ = request.Members.Any(member =>
         {
-            return CohortResult(WorkloadUpdateInitiationOutcome.Refused,
-                $"Group '{groupId}' is already at version {request.CandidateVersion}.");
-        }
+            var intent = intents.FirstOrDefault(item => item.GroupInstanceId == member.GroupInstanceId);
+            return intent is not null && !SameParameters(member.OperatorParameters, intent.ReadOperatorParameters());
+        });
+        return new WorkloadUpdateCohortInitiationResult
+        {
+            Outcome = WorkloadUpdateInitiationOutcome.AlreadyInProgress,
+            CohortId = sameCohort ? intents[0].CohortId : null,
+            Members = [.. intents.Select((intent, index) => new WorkloadUpdateCohortMemberIntent(
+                intent.GroupInstanceId, intent.Id, intent.CohortOrdinal ?? index))],
+            SubmittedParametersDiffer = differ,
+        };
+    }
 
-        var prepared = new List<(WorkloadUpdateCohortMember Member, Guid IntentId, WorkloadUpdatePlan Plan,
-            IReadOnlyList<WorkloadInstance> Rows)>();
+    private async Task<CohortPreparation> PrepareCohortAsync(
+        WorkloadUpdateCohortInitiationRequest request,
+        IReadOnlyDictionary<Guid, IReadOnlyList<WorkloadInstance>> rowsByMember,
+        string from,
+        CancellationToken cancellationToken)
+    {
+        var prepared = new List<PreparedMember>();
         foreach (var member in request.Members)
         {
             var intentId = Guid.NewGuid();
@@ -380,13 +465,18 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
                 new WorkloadUpdatePlanOrigin(from), cancellationToken).ConfigureAwait(false);
             if (preparation.Message is not null)
             {
-                return CohortResult(preparation.Outcome, preparation.Message, member.GroupInstanceId);
+                return new(prepared, CohortResult(preparation.Outcome, preparation.Message, member.GroupInstanceId));
             }
 
-            prepared.Add((member, intentId, preparation.Plan!, preparation.Rows!));
+            prepared.Add(new PreparedMember(member, intentId, preparation.Plan!, preparation.Rows!));
         }
 
-        var now = _clock.UtcNow;
+        return new(prepared, null);
+    }
+
+    private async Task PinCohortAttachmentsAsync(
+        IReadOnlyList<PreparedMember> prepared, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         var allPins = new List<(WorkloadInstance Row, WorkloadAttachmentPin Pin)>();
         foreach (var item in prepared)
         {
@@ -403,8 +493,11 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
         {
             await PinAttachmentAsync(allPins, index, now, cancellationToken).ConfigureAwait(false);
         }
+    }
 
-        var cohortId = Guid.NewGuid();
+    private static List<WorkloadUpdateIntent> BuildCohortIntents(
+        IReadOnlyList<PreparedMember> prepared, string from, Guid cohortId, DateTimeOffset now)
+    {
         var intentsToAdd = new List<WorkloadUpdateIntent>();
         for (var ordinal = 0; ordinal < prepared.Count; ordinal++)
         {
@@ -434,9 +527,16 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
             intentsToAdd.Add(intent);
         }
 
+        return intentsToAdd;
+    }
+
+    private async Task<WorkloadUpdateCohortInitiationResult?> AddCohortAsync(
+        IReadOnlyList<WorkloadUpdateIntent> intentsToAdd, HashSet<Guid> groupInstanceIds, CancellationToken cancellationToken)
+    {
         try
         {
             await _intentRepository.AddCohortAsync(intentsToAdd, cancellationToken).ConfigureAwait(false);
+            return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -456,25 +556,22 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
                 CohortId = raced.Select(intent => intent.CohortId).Distinct().Count() == 1 ? raced[0].CohortId : null,
             };
         }
-
-        foreach (var intent in intentsToAdd)
-        {
-            await _nudge.NudgeAsync(intent.GroupInstanceId, WorkloadUpdateNudgeReasons.Initiated, cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        _logger.UpdateCohortStaged(
-            cohortId, groupId, from, request.CandidateVersion, intentsToAdd.Count, request.ActorUserId);
-        return new WorkloadUpdateCohortInitiationResult
-        {
-            Outcome = WorkloadUpdateInitiationOutcome.Started,
-            CohortId = cohortId,
-            Members = [.. intentsToAdd.Select(intent => new WorkloadUpdateCohortMemberIntent(
-                intent.GroupInstanceId, intent.Id, intent.CohortOrdinal!.Value))],
-            PointOfNoReturn = new WorkloadUpdatePointOfNoReturn(WorkloadUpdateStages.CommitVersion,
-                "the cohort's version commit already landed; one instance cannot be moved back alone"),
-        };
     }
+
+    private sealed record CohortRows(
+        IReadOnlyDictionary<Guid, IReadOnlyList<WorkloadInstance>> RowsByMember,
+        string? GroupId,
+        WorkloadUpdateCohortInitiationResult? Refusal);
+
+    private sealed record PreparedMember(
+        WorkloadUpdateCohortMember Member,
+        Guid IntentId,
+        WorkloadUpdatePlan Plan,
+        IReadOnlyList<WorkloadInstance> Rows);
+
+    private sealed record CohortPreparation(
+        IReadOnlyList<PreparedMember> Members,
+        WorkloadUpdateCohortInitiationResult? Refusal);
 
     private static WorkloadUpdateCohortInitiationResult CohortResult(
         WorkloadUpdateInitiationOutcome outcome, string message, Guid? groupInstanceId = null)
