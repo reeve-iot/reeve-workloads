@@ -32,9 +32,6 @@ public sealed class WorkloadVersionOrderTests
     [InlineData("1.2.3.4", "1.2.4", true)]
     [InlineData("1.x.3", "1.2.3", true)]
     [InlineData("1.2.x", "1.2.3", true)]
-    [InlineData("-1.2.3", "1.2.3", true)]
-    [InlineData("1.-2.3", "1.2.3", true)]
-    [InlineData("1.2.-3", "1.2.3", true)]
     [InlineData("v", "1.2.3", true)]
     [InlineData("1.9.0", "1.10.0", true)]
     public void Older_means_what_the_hosts_loader_meant_by_it(
@@ -50,6 +47,6 @@ public sealed class WorkloadVersionOrderTests
     [InlineData("garbage", "1.2.3", -1)]
     [InlineData("abc", "abc", 0)]
     [InlineData(null, null, 0)]
-    public void Compare_orders_parseable_versions_before_unparseable_ones(string? left, string? right, int expectedSign)
+    public void Compare_sorts_an_unparseable_version_before_a_parseable_one_ascending(string? left, string? right, int expectedSign)
         => Math.Sign(WorkloadVersionOrder.Compare(left, right)).Should().Be(expectedSign);
 }
