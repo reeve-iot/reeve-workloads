@@ -201,6 +201,39 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
     }
 
     [Fact]
+    public async Task VerifyEvidence_names_each_unmet_expectation_in_order_labels_then_image_then_pvc()
+    {
+        var client = new FakeObjectClient
+        {
+            Adoptable =
+            {
+                Pvc(InstanceA, ForeignInstallation, "data-other"),
+            },
+        };
+        var service = Build(client);
+        var candidate = (await service.DetectAsync(CancellationToken.None)).Single();
+
+        var evidence = new AdoptionEvidence
+        {
+            ExpectedLabels = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [WorkloadResourceLabels.InstanceLabelKey] = InstanceA,
+                [WorkloadResourceLabels.InstallationLabelKey] = "install-missing",
+            },
+            ExpectedImage = Image,
+            ExpectedPvcNames = ["data-wanted"],
+        };
+
+        var result = await service.VerifyEvidenceAsync(candidate, evidence, CancellationToken.None);
+
+        result.Verified.Should().BeFalse();
+        result.Failures.Should().HaveCount(3);
+        result.Failures[0].Should().Contain("label").And.Contain("install-missing");
+        result.Failures[1].Should().Contain("has no Deployment/DaemonSet");
+        result.Failures[2].Should().Contain("PVC 'data-wanted'");
+    }
+
+    [Fact]
     public async Task VerifyEvidence_refuses_a_decoy_whose_name_matches_but_labels_and_image_differ()
     {
         var client = new FakeObjectClient

@@ -255,58 +255,78 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         sb.Append("securityContext:\n");
         sb.Append("  privileged: ").Append(priv.EffectivePrivileged ? "true" : "false").Append('\n');
         sb.Append("  runAsNonRoot: ").Append(priv.RunAsRoot ? "false" : "true").Append('\n');
-        if (priv.Capabilities.Count > 0)
-        {
-            sb.Append("  capabilities:\n");
-            sb.Append("    add:\n");
-            foreach (var cap in priv.Capabilities.OrderBy(c => c, StringComparer.Ordinal))
-            {
-                sb.Append("      - ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(cap)).Append('\n');
-            }
-        }
+        AppendCapabilities(sb, priv);
 
         if (appArmorProfile is not null)
         {
             AppendAppArmorProfile(sb, appArmorProfile);
         }
 
+        AppendHostDevices(sb, priv);
+        AppendPodSecurityContext(sb, priv);
+
+        if (!string.IsNullOrEmpty(priv.DbusHostPath))
+        {
+            sb.Append("hostDbusPath: ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(priv.DbusHostPath)).Append('\n');
+        }
+    }
+
+    private static void AppendCapabilities(StringBuilder sb, ResolvedPrivileges priv)
+    {
+        if (priv.Capabilities.Count == 0)
+        {
+            return;
+        }
+
+        sb.Append("  capabilities:\n");
+        sb.Append("    add:\n");
+        foreach (var cap in priv.Capabilities.OrderBy(c => c, StringComparer.Ordinal))
+        {
+            sb.Append("      - ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(cap)).Append('\n');
+        }
+    }
+
+    private static void AppendHostDevices(StringBuilder sb, ResolvedPrivileges priv)
+    {
         var devices = new List<string>(priv.DevicePaths.Where(p => !string.IsNullOrEmpty(p)));
         if (priv.TunDevice)
         {
             devices.Add("/dev/net/tun");
         }
 
-        if (devices.Count > 0)
+        if (devices.Count == 0)
         {
-            sb.Append("hostDevices:\n");
-            foreach (var dev in devices.OrderBy(d => d, StringComparer.Ordinal))
-            {
-                sb.Append("  - ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(dev)).Append('\n');
-            }
+            return;
         }
 
-        if (priv.DeviceGroupIds.Count > 0 || priv.FsGroup is not null)
+        sb.Append("hostDevices:\n");
+        foreach (var dev in devices.OrderBy(d => d, StringComparer.Ordinal))
         {
-            sb.Append("podSecurityContext:\n");
-            if (priv.FsGroup is { } fsGroup)
-            {
-                sb.Append("  fsGroup: ").Append(fsGroup.ToString(CultureInfo.InvariantCulture)).Append('\n');
-                sb.Append("  fsGroupChangePolicy: OnRootMismatch\n");
-            }
+            sb.Append("  - ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(dev)).Append('\n');
+        }
+    }
 
-            if (priv.DeviceGroupIds.Count > 0)
-            {
-                sb.Append("  supplementalGroups:\n");
-                foreach (var gid in priv.DeviceGroupIds.OrderBy(g => g))
-                {
-                    sb.Append("    - ").Append(gid.ToString(CultureInfo.InvariantCulture)).Append('\n');
-                }
-            }
+    private static void AppendPodSecurityContext(StringBuilder sb, ResolvedPrivileges priv)
+    {
+        if (priv.DeviceGroupIds.Count == 0 && priv.FsGroup is null)
+        {
+            return;
         }
 
-        if (!string.IsNullOrEmpty(priv.DbusHostPath))
+        sb.Append("podSecurityContext:\n");
+        if (priv.FsGroup is { } fsGroup)
         {
-            sb.Append("hostDbusPath: ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(priv.DbusHostPath)).Append('\n');
+            sb.Append("  fsGroup: ").Append(fsGroup.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            sb.Append("  fsGroupChangePolicy: OnRootMismatch\n");
+        }
+
+        if (priv.DeviceGroupIds.Count > 0)
+        {
+            sb.Append("  supplementalGroups:\n");
+            foreach (var gid in priv.DeviceGroupIds.OrderBy(g => g))
+            {
+                sb.Append("    - ").Append(gid.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            }
         }
     }
 

@@ -87,23 +87,9 @@ internal sealed class KubernetesWorkloadRelocateService : IWorkloadRelocateServi
             return RelocateResult.NotFound();
         }
 
-        if (!instance.CanMutate)
+        if (RefuseUnmutable(instance) is { } unmutable)
         {
-            return RelocateResult.NotMutable();
-        }
-
-        if (instance.IsOwnershipReleased(providerRegistry) && !instance.IsHeldByHost)
-        {
-            logger.LogWarning(
-                "workloads.relocate: instance={InstanceId} refused — Reeve released ownership of the instance ({State}); a disowned/mid-switch runtime is operator-owned and must not be relocated.",
-                instance.Id, instance.State);
-            return RelocateResult.NotMutable();
-        }
-
-        if (instance.IsHeldByHost)
-        {
-            logger.RelocateRefusedHeldByHost(instance.Id);
-            return RelocateResult.NotMutable();
+            return unmutable;
         }
 
         var providerAnswer = await inputsProvider.GetInputsAsync(instance, ct).ConfigureAwait(false);
@@ -126,28 +112,9 @@ internal sealed class KubernetesWorkloadRelocateService : IWorkloadRelocateServi
             return Refused(instance, planRefusal);
         }
 
-        if (plan is null)
+        if (RefusePlan(instance, plan, newNodeSelector) is { } planRefused)
         {
-            return RelocateResult.NotFound();
-        }
-
-        if (!plan.SelectorRepresentable)
-        {
-            logger.LogWarning(
-                "workloads.relocate: instance={InstanceId} declares nodeSelector params that cannot express the requested placement {Selector} — relocation aborted, nothing mutated.",
-                instance.Id,
-                string.Join(",", newNodeSelector.Select(kv => $"{kv.Key}={kv.Value}")));
-            return RelocateResult.SelectorNotRepresentable(plan);
-        }
-
-        if (plan.HasStrandedAdoptedClaim)
-        {
-            logger.LogWarning(
-                "workloads.relocate: instance={InstanceId} restores retained volume(s) [{Volumes}] bound to a node the requested placement {Selector} would move off — relocation refused (uninstall+reinstall to move it). Nothing mutated.",
-                instance.Id,
-                string.Join(",", plan.AdoptedVolumesBlockingRelocate.Select(v => v.VolumeId)),
-                string.Join(",", newNodeSelector.Select(kv => $"{kv.Key}={kv.Value}")));
-            return RelocateResult.AdoptedClaimNotRelocatable(plan);
+            return planRefused;
         }
 
         var answer = await inputsProvider.GetInputsAsync(instance, ct).ConfigureAwait(false);
@@ -161,6 +128,73 @@ internal sealed class KubernetesWorkloadRelocateService : IWorkloadRelocateServi
             return RelocateResult.NotFound();
         }
 
+        await CommitPlacementAsync(instance, inputs, newNodeSelector, ct).ConfigureAwait(false);
+        await NudgeAsync(instance, ct).ConfigureAwait(false);
+        LogRelocated(instance, plan!, newNodeSelector);
+
+        return RelocateResult.Relocated(plan!);
+    }
+
+    private RelocateResult? RefuseUnmutable(WorkloadInstance instance)
+    {
+        if (!instance.CanMutate)
+        {
+            return RelocateResult.NotMutable();
+        }
+
+        if (instance.IsOwnershipReleased(providerRegistry) && !instance.IsHeldByHost)
+        {
+            logger.LogWarning(
+                "workloads.relocate: instance={InstanceId} refused — Reeve released ownership of the instance ({State}); a disowned/mid-switch runtime is operator-owned and must not be relocated.",
+                instance.Id, instance.State);
+            return RelocateResult.NotMutable();
+        }
+
+        if (instance.IsHeldByHost)
+        {
+            logger.RelocateRefusedHeldByHost(instance.Id);
+            return RelocateResult.NotMutable();
+        }
+
+        return null;
+    }
+
+    private RelocateResult? RefusePlan(
+        WorkloadInstance instance, RelocatePlan? plan, IReadOnlyDictionary<string, string> newNodeSelector)
+    {
+        if (plan is null)
+        {
+            return RelocateResult.NotFound();
+        }
+
+        if (!plan.SelectorRepresentable)
+        {
+            logger.LogWarning(
+                "workloads.relocate: instance={InstanceId} declares nodeSelector params that cannot express the requested placement {Selector} — relocation aborted, nothing mutated.",
+                instance.Id,
+                FormatSelector(newNodeSelector));
+            return RelocateResult.SelectorNotRepresentable(plan);
+        }
+
+        if (plan.HasStrandedAdoptedClaim)
+        {
+            logger.LogWarning(
+                "workloads.relocate: instance={InstanceId} restores retained volume(s) [{Volumes}] bound to a node the requested placement {Selector} would move off — relocation refused (uninstall+reinstall to move it). Nothing mutated.",
+                instance.Id,
+                string.Join(",", plan.AdoptedVolumesBlockingRelocate.Select(v => v.VolumeId)),
+                FormatSelector(newNodeSelector));
+            return RelocateResult.AdoptedClaimNotRelocatable(plan);
+        }
+
+        return null;
+    }
+
+    private async Task CommitPlacementAsync(
+        WorkloadInstance instance,
+        WorkloadReconcileInputs inputs,
+        IReadOnlyDictionary<string, string> newNodeSelector,
+        CancellationToken ct)
+    {
         var now = clock.UtcNow;
 
         var parameters = instance.GetResolvedParameters();
@@ -174,7 +208,10 @@ internal sealed class KubernetesWorkloadRelocateService : IWorkloadRelocateServi
         instance.BeginOperatorRedeploy("Relocating to a new node by operator request.", now);
 
         await repository.UpdateAsync(instance, ct).ConfigureAwait(false);
+    }
 
+    private async Task NudgeAsync(WorkloadInstance instance, CancellationToken ct)
+    {
         using var nudgeCts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         try
         {
@@ -185,13 +222,17 @@ internal sealed class KubernetesWorkloadRelocateService : IWorkloadRelocateServi
             logger.LogWarning(ex,
                 "workloads.relocate: instance={InstanceId} reconcile nudge failed after placement commit.", instance.Id);
         }
+    }
 
+    private void LogRelocated(
+        WorkloadInstance instance, RelocatePlan plan, IReadOnlyDictionary<string, string> newNodeSelector)
+    {
         if (plan.NodeBoundVolumes.Count > 0)
         {
             logger.LogWarning(
                 "workloads.relocate: instance={InstanceId} moved to selector={Selector} away from node-bound volume(s) [{Volumes}]; they were left in place and the pod will not schedule until the operator moves that data.",
                 instance.Id,
-                string.Join(",", newNodeSelector.Select(kv => $"{kv.Key}={kv.Value}")),
+                FormatSelector(newNodeSelector),
                 string.Join(",", plan.NodeBoundVolumes.Select(v => $"{v.PvcName}@{v.BoundNode}")));
         }
         else if (plan.UnverifiedVolumes.Count > 0)
@@ -199,19 +240,17 @@ internal sealed class KubernetesWorkloadRelocateService : IWorkloadRelocateServi
             logger.LogWarning(
                 "workloads.relocate: instance={InstanceId} moved to selector={Selector}; the node binding of volume(s) [{Volumes}] could not be read, so the pod may not schedule if their data is pinned to another node.",
                 instance.Id,
-                string.Join(",", newNodeSelector.Select(kv => $"{kv.Key}={kv.Value}")),
+                FormatSelector(newNodeSelector),
                 string.Join(",", plan.UnverifiedVolumes.Select(v => v.PvcName)));
         }
-        else
+        else if (logger.IsEnabled(LogLevel.Information))
         {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.Relocated(instance.Id, string.Join(",", newNodeSelector.Select(kv => $"{kv.Key}={kv.Value}")));
-            }
+            logger.Relocated(instance.Id, FormatSelector(newNodeSelector));
         }
-
-        return RelocateResult.Relocated(plan);
     }
+
+    private static string FormatSelector(IReadOnlyDictionary<string, string> newNodeSelector)
+        => string.Join(",", newNodeSelector.Select(kv => $"{kv.Key}={kv.Value}"));
 
     private RelocateResult Refused(WorkloadInstance instance, string refusal)
     {
@@ -257,51 +296,66 @@ internal sealed class KubernetesWorkloadRelocateService : IWorkloadRelocateServi
             inputs.WorkloadManifest.Parameters ?? [], newNodeSelector);
 
         var spec = ComputeDesiredSpec(instance, inputs);
-        var facts = new List<RelocateVolumeFact>(spec.Volumes.Count);
         var ns = namespaceResolver.Resolve(inputs.Settings);
         var client = spec.Volumes.Count == 0 || ns is null ? null : await TryCreateClientAsync(instance, ct).ConfigureAwait(false);
         var descriptions = inputs.WorkloadManifest.Volumes
             .GroupBy(v => v.Id, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First().Description, StringComparer.Ordinal);
-        if (client is null)
+        var facts = client is null
+            ? UnverifiedFacts(spec, descriptions)
+            : await InspectedFactsAsync(client, ns!, spec, descriptions, ct).ConfigureAwait(false);
+
+        return KubernetesRelocatePlanner.Plan(instance.Id, newNodeSelector, facts)
+            with { SelectorRepresentable = selectorRepresentable };
+    }
+
+    private static List<RelocateVolumeFact> UnverifiedFacts(
+        WorkloadDesiredSpec spec, IReadOnlyDictionary<string, string?> descriptions)
+    {
+        var facts = new List<RelocateVolumeFact>(spec.Volumes.Count);
+        facts.AddRange(spec.Volumes.Select(vol => new RelocateVolumeFact
         {
-            facts.AddRange(spec.Volumes.Select(vol => new RelocateVolumeFact
+            VolumeId = vol.Id,
+            Criticality = vol.Criticality,
+            Description = descriptions.TryGetValue(vol.Id, out var d) ? d : null,
+            PvcName = vol.ResourceName,
+            IsAdoptedClaim = vol.ExistingClaim,
+            BindingUnknown = true,
+        }));
+        return facts;
+    }
+
+    private async Task<List<RelocateVolumeFact>> InspectedFactsAsync(
+        IKubernetes client,
+        string ns,
+        WorkloadDesiredSpec spec,
+        IReadOnlyDictionary<string, string?> descriptions,
+        CancellationToken ct)
+    {
+        var facts = new List<RelocateVolumeFact>(spec.Volumes.Count);
+        var inspection = await clusterInspector.InspectAsync(client, ns, ct).ConfigureAwait(false);
+        var nodeLabels = inspection.Nodes
+            .GroupBy(n => n.Labels.TryGetValue(KubernetesPvcInspector.HostnameLabel, out var host) ? host : n.Name, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Labels, StringComparer.Ordinal);
+
+        foreach (var vol in spec.Volumes)
+        {
+            var binding = await pvcInspector.ReadPvcBindingAsync(client, ns, vol.ResourceName, ct).ConfigureAwait(false);
+            var boundNode = binding?.BoundNode;
+            facts.Add(new RelocateVolumeFact
             {
                 VolumeId = vol.Id,
                 Criticality = vol.Criticality,
                 Description = descriptions.TryGetValue(vol.Id, out var d) ? d : null,
                 PvcName = vol.ResourceName,
+                BoundNode = boundNode,
+                BoundNodeLabels = boundNode is not null && nodeLabels.TryGetValue(boundNode, out var labels) ? labels : null,
                 IsAdoptedClaim = vol.ExistingClaim,
-                BindingUnknown = true,
-            }));
-        }
-        else
-        {
-            var inspection = await clusterInspector.InspectAsync(client, ns!, ct).ConfigureAwait(false);
-            var nodeLabels = inspection.Nodes
-                .GroupBy(n => n.Labels.TryGetValue(KubernetesPvcInspector.HostnameLabel, out var host) ? host : n.Name, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.First().Labels, StringComparer.Ordinal);
-
-            foreach (var vol in spec.Volumes)
-            {
-                var binding = await pvcInspector.ReadPvcBindingAsync(client, ns!, vol.ResourceName, ct).ConfigureAwait(false);
-                var boundNode = binding?.BoundNode;
-                facts.Add(new RelocateVolumeFact
-                {
-                    VolumeId = vol.Id,
-                    Criticality = vol.Criticality,
-                    Description = descriptions.TryGetValue(vol.Id, out var d) ? d : null,
-                    PvcName = vol.ResourceName,
-                    BoundNode = boundNode,
-                    BoundNodeLabels = boundNode is not null && nodeLabels.TryGetValue(boundNode, out var labels) ? labels : null,
-                    IsAdoptedClaim = vol.ExistingClaim,
-                    BindingUnknown = binding?.BindingUnreadable == true,
-                });
-            }
+                BindingUnknown = binding?.BindingUnreadable == true,
+            });
         }
 
-        return KubernetesRelocatePlanner.Plan(instance.Id, newNodeSelector, facts)
-            with { SelectorRepresentable = selectorRepresentable };
+        return facts;
     }
 
     private async Task<IKubernetes?> TryCreateClientAsync(WorkloadInstance instance, CancellationToken ct)

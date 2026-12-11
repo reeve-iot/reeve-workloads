@@ -523,6 +523,24 @@ public sealed class KubernetesWorkloadRelocateServiceTests
     }
 
     [Fact]
+    public async Task A_nudge_that_fails_after_the_placement_write_is_logged_and_the_relocate_still_succeeds()
+    {
+        var instance = Seed();
+        clusterBus.PublishAsync(
+                WorkloadClusterChannels.ReconcileRequest,
+                Arg.Any<WorkloadReconcileRequestMessage>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new InvalidOperationException("bus down")));
+        var logger = new RecordingLogger();
+
+        var result = await CreateService(logger).ExecuteRelocateAsync(InstanceId, ToNodeB(), CancellationToken.None);
+
+        result.Outcome.Should().Be(RelocateOutcome.Relocated);
+        instance.AppliedSpecHash.Should().BeNull();
+        logger.Records.Should().Contain(r => r.Level == LogLevel.Warning && r.Message.Contains("reconcile nudge failed"));
+    }
+
+    [Fact]
     public async Task A_lost_update_race_propagates_and_nudges_nothing()
     {
         Seed();

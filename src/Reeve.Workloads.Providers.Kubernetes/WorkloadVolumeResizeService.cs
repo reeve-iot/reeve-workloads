@@ -57,23 +57,9 @@ internal sealed class WorkloadVolumeResizeService : IWorkloadVolumeResizeService
             return WorkloadVolumeResizeResult.NotFound();
         }
 
-        if (instance.IsOwnershipReleased(providerRegistry) && !instance.IsHeldByHost)
+        if (RejectUnmutable(instance) is { } unmutable)
         {
-            return WorkloadVolumeResizeResult.Rejected(
-                $"Reeve released ownership of the workload instance ({instance.State}); its volumes cannot be resized. Re-adopt " +
-                "the instance first.");
-        }
-
-        if (!instance.CanMutate)
-        {
-            return WorkloadVolumeResizeResult.Rejected(
-                $"The workload instance is {instance.State}; its volumes cannot be resized.");
-        }
-
-        if (instance.IsHeldByHost)
-        {
-            return WorkloadVolumeResizeResult.Rejected(
-                "The host holds the workload instance suspended; its volumes cannot be resized until the host resumes it.");
+            return unmutable;
         }
 
         var answer = await inputsProvider.GetInputsAsync(instance, cancellationToken).ConfigureAwait(false);
@@ -108,22 +94,15 @@ internal sealed class WorkloadVolumeResizeService : IWorkloadVolumeResizeService
             return WorkloadVolumeResizeResult.Conflict(intentId);
         }
 
-        if (!TryParseStorageBytes(newSize, out var requestedBytes, out var normalizedNewSize))
+        var (requestedBytes, normalizedNewSize, sizeRejection) = ValidateRequestedSize(newSize);
+        if (sizeRejection is not null)
         {
-            return WorkloadVolumeResizeResult.Rejected(
-                $"'{newSize}' is not a valid storage size. Use a Kubernetes quantity such as '10Gi' or '512Mi'.");
-        }
-        if (requestedBytes > MaxRequestedBytes)
-        {
-            return WorkloadVolumeResizeResult.Rejected(
-                $"The requested size '{normalizedNewSize}' exceeds the maximum single-volume size (64Ti).");
+            return sizeRejection;
         }
 
         var stored = instance.GetResolvedParameters();
         var overrideKey = $"{WorkloadDesiredSpecFactory.VolumeSizeOverrideParameterPrefix}{declared.Id}";
-        var currentSize = stored.TryGetValue(overrideKey, out var currentOverride) && !string.IsNullOrWhiteSpace(currentOverride)
-            ? currentOverride.Trim()
-            : declared.Size;
+        var currentSize = CurrentSize(stored, overrideKey, declared);
 
         var currentBytes = TryParseStorageBytes(currentSize, out var cb, out _) ? cb : 0L;
 
@@ -137,6 +116,68 @@ internal sealed class WorkloadVolumeResizeService : IWorkloadVolumeResizeService
             return WorkloadVolumeResizeResult.NoChange(currentSize);
         }
 
+        await RecordResizeAsync(instance, stored, overrideKey, declared.Id, normalizedNewSize, cancellationToken).ConfigureAwait(false);
+
+        logger.VolumeResizeRecorded(instance.Id, declared.Id, actorUserId, currentSize, normalizedNewSize);
+
+        return WorkloadVolumeResizeResult.Success(normalizedNewSize);
+    }
+
+    private WorkloadVolumeResizeResult? RejectUnmutable(WorkloadInstance instance)
+    {
+        if (instance.IsOwnershipReleased(providerRegistry) && !instance.IsHeldByHost)
+        {
+            return WorkloadVolumeResizeResult.Rejected(
+                $"Reeve released ownership of the workload instance ({instance.State}); its volumes cannot be resized. Re-adopt " +
+                "the instance first.");
+        }
+
+        if (!instance.CanMutate)
+        {
+            return WorkloadVolumeResizeResult.Rejected(
+                $"The workload instance is {instance.State}; its volumes cannot be resized.");
+        }
+
+        if (instance.IsHeldByHost)
+        {
+            return WorkloadVolumeResizeResult.Rejected(
+                "The host holds the workload instance suspended; its volumes cannot be resized until the host resumes it.");
+        }
+
+        return null;
+    }
+
+    private static (long Bytes, string Normalized, WorkloadVolumeResizeResult? Rejection) ValidateRequestedSize(string newSize)
+    {
+        if (!TryParseStorageBytes(newSize, out var requestedBytes, out var normalizedNewSize))
+        {
+            return (0, string.Empty, WorkloadVolumeResizeResult.Rejected(
+                $"'{newSize}' is not a valid storage size. Use a Kubernetes quantity such as '10Gi' or '512Mi'."));
+        }
+
+        if (requestedBytes > MaxRequestedBytes)
+        {
+            return (0, string.Empty, WorkloadVolumeResizeResult.Rejected(
+                $"The requested size '{normalizedNewSize}' exceeds the maximum single-volume size (64Ti)."));
+        }
+
+        return (requestedBytes, normalizedNewSize, null);
+    }
+
+    private static string CurrentSize(
+        IReadOnlyDictionary<string, string?> stored, string overrideKey, WorkloadVolume declared)
+        => stored.TryGetValue(overrideKey, out var currentOverride) && !string.IsNullOrWhiteSpace(currentOverride)
+            ? currentOverride.Trim()
+            : declared.Size;
+
+    private async Task RecordResizeAsync(
+        WorkloadInstance instance,
+        IReadOnlyDictionary<string, string?> stored,
+        string overrideKey,
+        string volumeId,
+        string normalizedNewSize,
+        CancellationToken cancellationToken)
+    {
         var now = clock.UtcNow;
         var merged = new Dictionary<string, string?>(stored, StringComparer.Ordinal)
         {
@@ -145,14 +186,10 @@ internal sealed class WorkloadVolumeResizeService : IWorkloadVolumeResizeService
         instance.SetResolvedParameters(merged, now);
         instance.SetAppliedSpecHash(null, now);
 
-        instance.BeginOperatorRedeploy($"Applying operator volume resize ({declared.Id} → {normalizedNewSize}).", now);
+        instance.BeginOperatorRedeploy($"Applying operator volume resize ({volumeId} → {normalizedNewSize}).", now);
 
         await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
         await NudgeReconcileAsync(instance.Id, cancellationToken).ConfigureAwait(false);
-
-        logger.VolumeResizeRecorded(instance.Id, declared.Id, actorUserId, currentSize, normalizedNewSize);
-
-        return WorkloadVolumeResizeResult.Success(normalizedNewSize);
     }
 
     private static WorkloadVolume? FindVolume(WorkloadManifest manifest, string volumeId)
