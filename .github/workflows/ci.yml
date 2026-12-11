@@ -59,7 +59,8 @@ jobs:
           base: ${{ steps.base.outputs.sha }}
           filters: |
             dotnet:
-              - '.github/workflows/ci.yml'
+              - '.github/workflows/**'
+              - 'renovate.json'
               - '.editorconfig'
               - '.config/**'
               - '.github/sonarqube/**'
