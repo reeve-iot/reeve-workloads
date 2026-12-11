@@ -181,69 +181,32 @@ internal sealed class WorkloadKubernetesWatchSource : IWorkloadWatchSource
 
     private async Task<SessionResult> RunSessionAsync(IWorkloadWatchSink sink, CancellationToken stopToken)
     {
-        string? @namespace;
-        try
+        var (@namespace, namespaceFailure) = await TryResolveNamespaceAsync(stopToken).ConfigureAwait(false);
+        if (namespaceFailure is { } namespaceResult)
         {
-            @namespace = await resolveNamespaceAsync(stopToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
-        {
-            return new SessionResult(SessionOutcome.Stopped, Connected: false);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Could not resolve the workloads namespace for the Kubernetes watch; degrading to poll.");
-            return new SessionResult(SessionOutcome.Fault, Connected: false);
+            return namespaceResult;
         }
 
-        if (string.IsNullOrWhiteSpace(@namespace))
+        var (client, clientFailure) = await TryCreateClientAsync(stopToken).ConfigureAwait(false);
+        if (clientFailure is { } clientResult)
         {
-            logger.LogWarning("Workloads namespace not configured; the Kubernetes watch degrades to poll until it is set.");
-            return new SessionResult(SessionOutcome.Fault, Connected: false);
-        }
-
-        IKubernetes client;
-        try
-        {
-            client = await clientFactory.CreateClientAsync(stopToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
-        {
-            return new SessionResult(SessionOutcome.Stopped, Connected: false);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Could not build the Kubernetes API client for the workload watch; degrading to poll.");
-            return new SessionResult(SessionOutcome.Fault, Connected: false);
+            return clientResult;
         }
 
         using var sessionCts = CancellationTokenSource.CreateLinkedTokenSource(stopToken);
 
-        var watchdog = MonitorConnectionAsync(client, @namespace, sessionCts, stopToken);
+        var watchdog = MonitorConnectionAsync(client!, @namespace!, sessionCts, stopToken);
 
         var connected = false;
 
         try
         {
             await foreach (var ev in objectClient
-                .WatchWorkloadsAsync(client, @namespace, ManagedWorkloadSelector, sessionCts.Token)
+                .WatchWorkloadsAsync(client!, @namespace!, ManagedWorkloadSelector, sessionCts.Token)
                 .ConfigureAwait(false))
             {
-                switch (ev.Type)
-                {
-                    case WorkloadWatchEventType.Synced:
-                        connected = true;
-                        sink.ReportHealth(Provider, WorkloadWatchHealth.Connected);
-                        break;
-
-                    case WorkloadWatchEventType.InstanceChanged:
-                        if (ev.InstanceId is Guid instanceId)
-                        {
-                            sink.InstanceDirty(instanceId);
-                        }
-
-                        break;
-                }
+                connected |= ev.Type == WorkloadWatchEventType.Synced;
+                Apply(ev, sink);
             }
 
             return new SessionResult(SessionOutcome.Fault, connected);
@@ -281,6 +244,67 @@ internal sealed class WorkloadKubernetesWatchSource : IWorkloadWatchSource
             catch (OperationCanceledException)
             {
             }
+        }
+    }
+
+    private async Task<(string? Namespace, SessionResult? Failure)> TryResolveNamespaceAsync(CancellationToken stopToken)
+    {
+        string? @namespace;
+        try
+        {
+            @namespace = await resolveNamespaceAsync(stopToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
+        {
+            return (null, new SessionResult(SessionOutcome.Stopped, Connected: false));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not resolve the workloads namespace for the Kubernetes watch; degrading to poll.");
+            return (null, new SessionResult(SessionOutcome.Fault, Connected: false));
+        }
+
+        if (string.IsNullOrWhiteSpace(@namespace))
+        {
+            logger.LogWarning("Workloads namespace not configured; the Kubernetes watch degrades to poll until it is set.");
+            return (null, new SessionResult(SessionOutcome.Fault, Connected: false));
+        }
+
+        return (@namespace, null);
+    }
+
+    private async Task<(IKubernetes? Client, SessionResult? Failure)> TryCreateClientAsync(CancellationToken stopToken)
+    {
+        try
+        {
+            return (await clientFactory.CreateClientAsync(stopToken).ConfigureAwait(false), null);
+        }
+        catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
+        {
+            return (null, new SessionResult(SessionOutcome.Stopped, Connected: false));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not build the Kubernetes API client for the workload watch; degrading to poll.");
+            return (null, new SessionResult(SessionOutcome.Fault, Connected: false));
+        }
+    }
+
+    private void Apply(WorkloadWatchEvent ev, IWorkloadWatchSink sink)
+    {
+        switch (ev.Type)
+        {
+            case WorkloadWatchEventType.Synced:
+                sink.ReportHealth(Provider, WorkloadWatchHealth.Connected);
+                break;
+
+            case WorkloadWatchEventType.InstanceChanged:
+                if (ev.InstanceId is Guid instanceId)
+                {
+                    sink.InstanceDirty(instanceId);
+                }
+
+                break;
         }
     }
 

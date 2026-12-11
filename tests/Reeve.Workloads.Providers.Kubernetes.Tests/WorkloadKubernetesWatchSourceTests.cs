@@ -259,8 +259,61 @@ public sealed class WorkloadKubernetesWatchSourceTests
         await source.StopAsync(CancellationToken.None);
     }
 
+    [Fact]
+    public async Task A_namespace_that_cannot_be_resolved_degrades_to_poll_and_retries_without_watching()
+    {
+        using var h = new Harness();
+        h.NamespaceFault = new InvalidOperationException("settings unreadable");
+
+        var source = h.Build();
+        await source.StartAsync(h.Sink, CancellationToken.None);
+
+        await h.WaitUntilAsync(() => h.BackoffDelays.Count >= 3, Timeout5);
+        await source.StopAsync(CancellationToken.None);
+
+        h.Sink.HealthReports.Should().Contain(WorkloadWatchHealth.Degraded);
+        h.WatchCallCount.Should().Be(0);
+        h.BackoffDelays[1].Should().Be(WorkloadKubernetesWatchSource.InitialReconnectBackoff * 2);
+    }
+
+    [Fact]
+    public async Task A_blank_namespace_degrades_to_poll_without_watching()
+    {
+        using var h = new Harness();
+        h.CurrentNamespace = " ";
+
+        var source = h.Build();
+        await source.StartAsync(h.Sink, CancellationToken.None);
+
+        await h.WaitUntilAsync(() => h.BackoffDelays.Count >= 2, Timeout5);
+        await source.StopAsync(CancellationToken.None);
+
+        h.Sink.HealthReports.Should().Contain(WorkloadWatchHealth.Degraded);
+        h.WatchCallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_client_that_cannot_be_built_degrades_to_poll_and_retries_without_watching()
+    {
+        using var h = new Harness();
+        h.ClientFault = new InvalidOperationException("kubeconfig unreadable");
+
+        var source = h.Build();
+        await source.StartAsync(h.Sink, CancellationToken.None);
+
+        await h.WaitUntilAsync(() => h.BackoffDelays.Count >= 3, Timeout5);
+        await source.StopAsync(CancellationToken.None);
+
+        h.Sink.HealthReports.Should().Contain(WorkloadWatchHealth.Degraded);
+        h.WatchCallCount.Should().Be(0);
+        h.BackoffDelays[1].Should().Be(WorkloadKubernetesWatchSource.InitialReconnectBackoff * 2);
+    }
+
     private sealed class Harness : IDisposable
     {
+        public volatile Exception? NamespaceFault;
+        public volatile Exception? ClientFault;
+
         public IKubernetes ClientA { get; } = Substitute.For<IKubernetes>();
         public IKubernetes ClientB { get; } = Substitute.For<IKubernetes>();
         public volatile IKubernetes? CurrentClient;
@@ -287,7 +340,9 @@ public sealed class WorkloadKubernetesWatchSourceTests
             CurrentClient = ClientA;
 
             _factory.CreateClientAsync(Arg.Any<CancellationToken>())
-                .Returns(_ => Task.FromResult(CurrentClient!));
+                .Returns(_ => ClientFault is { } fault
+                    ? Task.FromException<IKubernetes>(fault)
+                    : Task.FromResult(CurrentClient!));
 
             _objectClient
                 .WatchWorkloadsAsync(Arg.Any<IKubernetes>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -358,7 +413,9 @@ public sealed class WorkloadKubernetesWatchSourceTests
             return new WorkloadKubernetesWatchSource(
                 _factory,
                 _objectClient,
-                _ => Task.FromResult(CurrentNamespace),
+                _ => NamespaceFault is { } fault
+                    ? Task.FromException<string?>(fault)
+                    : Task.FromResult(CurrentNamespace),
                 options,
                 NullLogger<WorkloadKubernetesWatchSource>.Instance,
                 backoffDelay,

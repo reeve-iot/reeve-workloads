@@ -208,36 +208,41 @@ internal sealed class KubernetesWorkloadPreflightChecker
             violations.Add("hostNetwork");
         }
 
-        var p = spec.Privileges;
-        if (p is not null)
+        if (spec.Privileges is { } p)
         {
-            if (p.EffectivePrivileged)
-            {
-                violations.Add("privileged container");
-            }
-
-            if (p.DbusHostPath is not null || p.TunDevice || p.DevicePaths.Count > 0 || p.NodeLocalState is not null)
-            {
-                violations.Add("hostPath/host-device mounts");
-            }
-
-            var restrictedExempts = spec.UserNamespace && serverVersion is { } v && v >= RestrictedExemptsUserNamespaces;
-            if (p.RunAsRoot && level == PsaLevel.Restricted && !restrictedExempts)
-            {
-                violations.Add("runAsRoot (restricted requires runAsNonRoot)");
-            }
-
-            var disallowedCaps = DisallowedCapabilities(p.Capabilities, level);
-            if (disallowedCaps.Count > 0)
-            {
-                var allowedHint = level == PsaLevel.Restricted
-                    ? $"only {PsaRestrictedAllowedCapability} is addable under restricted"
-                    : "outside the baseline capability allowlist";
-                violations.Add($"added Linux capabilities [{string.Join(", ", disallowedCaps)}] ({allowedHint})");
-            }
+            AddPrivilegeViolations(violations, spec, p, level, serverVersion);
         }
 
         return violations;
+    }
+
+    private static void AddPrivilegeViolations(
+        List<string> violations, WorkloadDesiredSpec spec, ResolvedPrivileges p, PsaLevel level, Version? serverVersion)
+    {
+        if (p.EffectivePrivileged)
+        {
+            violations.Add("privileged container");
+        }
+
+        if (p.DbusHostPath is not null || p.TunDevice || p.DevicePaths.Count > 0 || p.NodeLocalState is not null)
+        {
+            violations.Add("hostPath/host-device mounts");
+        }
+
+        var restrictedExempts = spec.UserNamespace && serverVersion is { } v && v >= RestrictedExemptsUserNamespaces;
+        if (p.RunAsRoot && level == PsaLevel.Restricted && !restrictedExempts)
+        {
+            violations.Add("runAsRoot (restricted requires runAsNonRoot)");
+        }
+
+        var disallowedCaps = DisallowedCapabilities(p.Capabilities, level);
+        if (disallowedCaps.Count > 0)
+        {
+            var allowedHint = level == PsaLevel.Restricted
+                ? $"only {PsaRestrictedAllowedCapability} is addable under restricted"
+                : "outside the baseline capability allowlist";
+            violations.Add($"added Linux capabilities [{string.Join(", ", disallowedCaps)}] ({allowedHint})");
+        }
     }
 
     private static PreflightCheck CheckAppArmorProfile(string profile, KubernetesClusterInspection cluster)

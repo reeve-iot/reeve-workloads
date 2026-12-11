@@ -322,6 +322,15 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
                 "adoption requires ownership evidence: the instance label plus the expected image ref and/or PVC name(s).");
         }
 
+        AddLabelFailures(failures, candidate, expected);
+        AddImageFailures(failures, candidate, expected);
+        AddPvcFailures(failures, candidate, expected);
+
+        return failures.Count == 0 ? AdoptionEvidenceResult.Ok() : AdoptionEvidenceResult.Fail(failures);
+    }
+
+    private static void AddLabelFailures(List<string> failures, AdoptionCandidate candidate, AdoptionEvidence expected)
+    {
         foreach (var (key, value) in expected.ExpectedLabels)
         {
             foreach (var resource in candidate.Resources)
@@ -332,24 +341,32 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
                 }
             }
         }
+    }
 
-        if (!string.IsNullOrEmpty(expected.ExpectedImage))
+    private static void AddImageFailures(List<string> failures, AdoptionCandidate candidate, AdoptionEvidence expected)
+    {
+        if (string.IsNullOrEmpty(expected.ExpectedImage))
         {
-            var workloadObjects = candidate.Resources
-                .Where(r => r.Kind is AdoptableResourceKind.Deployment or AdoptableResourceKind.DaemonSet)
-                .ToList();
-
-            if (workloadObjects.Count == 0)
-            {
-                failures.Add($"expected image '{expected.ExpectedImage}' but the candidate has no Deployment/DaemonSet to run it.");
-            }
-            else if (!workloadObjects.Any(r => string.Equals(r.Image, expected.ExpectedImage, StringComparison.Ordinal)))
-            {
-                var observed = string.Join(", ", workloadObjects.Select(r => r.Image ?? "<none>"));
-                failures.Add($"expected image '{expected.ExpectedImage}' but observed '{observed}'.");
-            }
+            return;
         }
 
+        var workloadObjects = candidate.Resources
+            .Where(r => r.Kind is AdoptableResourceKind.Deployment or AdoptableResourceKind.DaemonSet)
+            .ToList();
+
+        if (workloadObjects.Count == 0)
+        {
+            failures.Add($"expected image '{expected.ExpectedImage}' but the candidate has no Deployment/DaemonSet to run it.");
+        }
+        else if (!workloadObjects.Any(r => string.Equals(r.Image, expected.ExpectedImage, StringComparison.Ordinal)))
+        {
+            var observed = string.Join(", ", workloadObjects.Select(r => r.Image ?? "<none>"));
+            failures.Add($"expected image '{expected.ExpectedImage}' but observed '{observed}'.");
+        }
+    }
+
+    private static void AddPvcFailures(List<string> failures, AdoptionCandidate candidate, AdoptionEvidence expected)
+    {
         foreach (var pvcName in expected.ExpectedPvcNames)
         {
             if (!candidate.Resources.Any(r => r.IsPersistentVolumeClaim && string.Equals(r.Name, pvcName, StringComparison.Ordinal)))
@@ -357,8 +374,6 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
                 failures.Add($"expected PVC '{pvcName}' bound to the candidate but it was not found.");
             }
         }
-
-        return failures.Count == 0 ? AdoptionEvidenceResult.Ok() : AdoptionEvidenceResult.Fail(failures);
     }
 
     private static (IReadOnlyDictionary<string, string> LabelsToSet, IReadOnlyList<string> LabelsToRemove, IReadOnlyList<string> AnnotationsToRemove)
