@@ -114,19 +114,20 @@ public sealed class DeployableParameterBuilderTests
     }
 
     [Fact]
-    public async Task A_password_violation_on_an_indexed_device_key_in_a_stored_spec_context_is_still_refused()
+    public async Task A_violation_on_an_indexed_device_key_is_recorded_not_refused_even_when_its_base_name_was_a_password()
     {
-        var workload = DeploymentManifestBuilder.Workload(
+        var retyped = DeploymentManifestBuilder.Workload(
             privileges: new WorkloadPrivileges { Devices = [new WorkloadDevice { Parameter = "serial", MaxCount = 2 }] },
-            parameters: [DeploymentManifestBuilder.Param("serial", required: false, type: WorkloadParameterType.Password)]);
-        var codec = new WorkloadParameterSecretCodec(new EphemeralDataProtectionProvider());
-        var stored = codec.Protect(workload, new Dictionary<string, string?> { ["serial[1]"] = "/etc/passwd" });
+            parameters: [DeploymentManifestBuilder.Param("serial", required: false, type: WorkloadParameterType.DevicePath)]);
 
-        var act = async () => await new DeployableParameterBuilder(codec, references).BuildAsync(
-            workload, stored, KubernetesProvider.Descriptor, DeployableParameterApplyContext.IntentReplay,
+        var result = await builder.BuildAsync(
+            retyped,
+            new Dictionary<string, string?> { ["serial[1]"] = "/etc/passwd" },
+            KubernetesProvider.Descriptor,
+            DeployableParameterApplyContext.IntentReplay,
             passwordParameterNames: ["serial"]);
 
-        await act.Should().ThrowAsync<WorkloadParameterResolutionException>();
+        result.StoredSpecPolicyFallbackParameter.Should().Be("serial[1]");
     }
 
     [Fact]

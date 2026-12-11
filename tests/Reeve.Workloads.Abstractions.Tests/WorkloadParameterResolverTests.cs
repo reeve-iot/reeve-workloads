@@ -467,23 +467,18 @@ public sealed class WorkloadParameterResolverTests
         resolved["acc[2]"].Should().BeNull();
     }
 
-    [Theory]
-    [InlineData(1, "acc")]
-    [InlineData(3, "acc[1]")]
-    public void A_refused_password_value_is_named_by_its_parameter_and_never_shown(int maxCount, string key)
+    [Fact]
+    public void A_refused_password_value_is_named_by_its_parameter_and_never_shown()
     {
         var wl = Workload(
             parameters: new[] { new WorkloadParameter { Name = "acc", Type = WorkloadParameterType.Password } },
-            privileges: new WorkloadPrivileges
-            {
-                Devices = new[] { new WorkloadDevice { Parameter = "acc", MaxCount = maxCount } },
-            });
+            privileges: new WorkloadPrivileges { Devices = new[] { new WorkloadDevice { Parameter = "acc" } } });
 
-        var act = () => WorkloadParameterResolver.Resolve(wl, Values((key, "hunter2")), StandInProviders.Kubernetes);
+        var act = () => WorkloadParameterResolver.Resolve(wl, Values(("acc", "hunter2")), StandInProviders.Kubernetes);
 
         var thrown = act.Should().Throw<WorkloadParameterResolutionException>().Which;
-        thrown.ParameterName.Should().Be(key);
-        thrown.Message.Should().Contain(key).And.NotContain("hunter2");
+        thrown.ParameterName.Should().Be("acc");
+        thrown.Message.Should().Contain("acc").And.NotContain("hunter2");
     }
 
     [Fact]
@@ -496,6 +491,21 @@ public sealed class WorkloadParameterResolverTests
         var act = () => WorkloadParameterResolver.Resolve(wl, Values(("acc", "/etc/shadow")), StandInProviders.Kubernetes);
 
         act.Should().Throw<WorkloadParameterResolutionException>().Which.Message.Should().Contain("/etc/shadow");
+    }
+
+    [Fact]
+    public void A_refused_indexed_value_names_the_value_even_when_its_base_name_was_a_password()
+    {
+        var wl = Workload(
+            parameters: new[] { new WorkloadParameter { Name = "acc", Type = WorkloadParameterType.DevicePath } },
+            privileges: new WorkloadPrivileges { Devices = new[] { new WorkloadDevice { Parameter = "acc", MaxCount = 3 } } });
+
+        var act = () => WorkloadParameterResolver.Resolve(
+            wl, Values(("acc[1]", "/etc/shadow")), StandInProviders.Kubernetes, new HashSet<string>(StringComparer.Ordinal) { "acc" });
+
+        var thrown = act.Should().Throw<WorkloadParameterResolutionException>().Which;
+        thrown.ParameterName.Should().Be("acc[1]");
+        thrown.Message.Should().Contain("/etc/shadow");
     }
 
     [Fact]

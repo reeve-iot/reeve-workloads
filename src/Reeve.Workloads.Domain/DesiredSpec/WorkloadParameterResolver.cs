@@ -84,18 +84,12 @@ public static partial class WorkloadParameterResolver
             EnforceHostPorts(workload, resolved);
             EnforceConfigMapNames(workload, resolved);
         }
-        catch (WorkloadParameterResolutionException ex) when (IsPasswordKey(passwordNames, ex.ParameterName))
+        catch (WorkloadParameterResolutionException ex) when (passwordNames.Contains(ex.ParameterName))
         {
             throw new WorkloadParameterResolutionException(
                 ex.ParameterName,
                 "the value of this password parameter violates the policy of the slot it feeds; the value is not shown.");
         }
-    }
-
-    internal static bool IsPasswordKey(IReadOnlySet<string> passwordNames, string key)
-    {
-        var indexStart = key.IndexOf('[', StringComparison.Ordinal);
-        return passwordNames.Contains(key) || (indexStart > 0 && passwordNames.Contains(key[..indexStart]));
     }
 
     private static HashSet<string> ResolveDeclared(
