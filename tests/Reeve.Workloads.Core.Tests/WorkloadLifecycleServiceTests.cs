@@ -718,6 +718,104 @@ public sealed class WorkloadLifecycleServiceTests
 
 
     [Fact]
+    public async Task SetParameters_rejects_a_restore_whose_atomic_claim_fails()
+    {
+        const string retainedPvc = "reeve-wl-zwave-zwave-js-state-deadbeef";
+        var pluginInstanceId = Guid.NewGuid();
+        var h = new Harness();
+        h.Context.Seed(pluginInstanceId, GroupId, DeploymentWith(WorkloadWithCriticalVolume(WorkloadId)));
+        var retainedRowId = Guid.NewGuid();
+        h.Retained.SeedActive(retainedRowId, GroupId, WorkloadId, "state", retainedPvc);
+        var svc = h.Build();
+        await h.MaterializeAsync(svc, pluginInstanceId);
+        var row = (await h.Repository.ListByPluginInstanceAsync(pluginInstanceId)).Single();
+        h.Retained.ThrowOnClaim = true;
+
+        var act = () => svc.SetParametersAsync(row.Id, new Dictionary<string, string?> { ["existingClaim.state"] = retainedPvc });
+
+        (await act.Should().ThrowAsync<WorkloadParameterValidationException>()).Which.Message
+            .Should().Contain("Could not reserve the requested restore source");
+        h.Retained.ReleasedForInstance.Should().BeEmpty("nothing had been claimed, so there is nothing to release");
+        (await h.Repository.GetByIdAsync(row.Id))!.GetResolvedParameters()
+            .Should().NotContainKey("existingClaim.state");
+    }
+
+    [Fact]
+    public async Task SetParameters_rejects_a_restore_whose_volume_another_install_claimed_first()
+    {
+        const string retainedPvc = "reeve-wl-zwave-zwave-js-state-deadbeef";
+        var pluginInstanceId = Guid.NewGuid();
+        var h = new Harness();
+        h.Context.Seed(pluginInstanceId, GroupId, DeploymentWith(WorkloadWithCriticalVolume(WorkloadId)));
+        h.Retained.SeedActive(Guid.NewGuid(), GroupId, WorkloadId, "state", retainedPvc);
+        var svc = h.Build();
+        await h.MaterializeAsync(svc, pluginInstanceId);
+        var row = (await h.Repository.ListByPluginInstanceAsync(pluginInstanceId)).Single();
+        h.Retained.LoseClaimsAfter = 0;
+
+        var act = () => svc.SetParametersAsync(row.Id, new Dictionary<string, string?> { ["existingClaim.state"] = retainedPvc });
+
+        (await act.Should().ThrowAsync<WorkloadParameterValidationException>()).Which.Message
+            .Should().Contain("is already claimed by another install");
+        h.Retained.ReleasedForInstance.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SetParameters_releases_the_claims_it_took_when_a_later_claim_of_the_same_restore_is_lost()
+    {
+        const string statePvc = "reeve-wl-zwave-zwave-js-state-deadbeef";
+        const string logsPvc = "reeve-wl-zwave-zwave-js-logs-deadbeef";
+        var stateRowId = Guid.NewGuid();
+        var pluginInstanceId = Guid.NewGuid();
+        var h = new Harness();
+        h.Context.Seed(pluginInstanceId, GroupId, DeploymentWith(WorkloadWithTwoVolumes(WorkloadId)));
+        h.Retained.SeedActive(stateRowId, GroupId, WorkloadId, "state", statePvc);
+        h.Retained.SeedActive(Guid.NewGuid(), GroupId, WorkloadId, "logs", logsPvc);
+        var svc = h.Build();
+        await h.MaterializeAsync(svc, pluginInstanceId);
+        var row = (await h.Repository.ListByPluginInstanceAsync(pluginInstanceId)).Single();
+        h.Retained.LoseClaimsAfter = 1;
+
+        var act = () => svc.SetParametersAsync(row.Id, new Dictionary<string, string?>
+        {
+            ["existingClaim.state"] = statePvc,
+            ["existingClaim.logs"] = logsPvc,
+        });
+
+        await act.Should().ThrowAsync<WorkloadParameterValidationException>();
+        h.Retained.ReleasedForInstance.Should().Equal(row.Id);
+        h.Retained.Row(stateRowId)!.ClaimedByWorkloadInstanceId.Should().BeNull(
+            "the claim taken before the failure is given back so the volume can be offered again");
+    }
+
+    [Fact]
+    public async Task SetParameters_still_rejects_the_restore_when_giving_the_claims_back_fails()
+    {
+        const string statePvc = "reeve-wl-zwave-zwave-js-state-deadbeef";
+        const string logsPvc = "reeve-wl-zwave-zwave-js-logs-deadbeef";
+        var pluginInstanceId = Guid.NewGuid();
+        var h = new Harness();
+        h.Context.Seed(pluginInstanceId, GroupId, DeploymentWith(WorkloadWithTwoVolumes(WorkloadId)));
+        h.Retained.SeedActive(Guid.NewGuid(), GroupId, WorkloadId, "state", statePvc);
+        h.Retained.SeedActive(Guid.NewGuid(), GroupId, WorkloadId, "logs", logsPvc);
+        var svc = h.Build();
+        await h.MaterializeAsync(svc, pluginInstanceId);
+        var row = (await h.Repository.ListByPluginInstanceAsync(pluginInstanceId)).Single();
+        h.Retained.LoseClaimsAfter = 1;
+        h.Retained.ThrowOnRelease = true;
+
+        var act = () => svc.SetParametersAsync(row.Id, new Dictionary<string, string?>
+        {
+            ["existingClaim.state"] = statePvc,
+            ["existingClaim.logs"] = logsPvc,
+        });
+
+        (await act.Should().ThrowAsync<WorkloadParameterValidationException>()).Which.Message
+            .Should().Contain("is already claimed by another install");
+        h.Retained.ReleaseAttempts.Should().Be(1, "the claim taken before the failure was handed back, and the handing back failed");
+    }
+
+    [Fact]
     public async Task Materialize_with_a_restore_binding_preset_holds_the_row_so_the_drift_pass_cannot_deploy_fresh()
     {
         const string retainedPvc = "reeve-wl-zwave-zwave-js-state-deadbeef";
@@ -1569,6 +1667,19 @@ public sealed class WorkloadLifecycleServiceTests
 
         done.Should().BeFalse("a compiled-in provider whose runtime is unresolvable leaves the row Terminating");
         (await h.Repository.GetByIdAsync(instance.Id)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task CompleteTeardown_with_a_provider_that_is_not_compiled_in_and_not_resolvable_deletes_the_row()
+    {
+        var h = new Harness { RegisteredProvider = null, BoundProvider = WorkloadProviderId.Parse("acme-nomad") };
+        var instance = h.SeedDeployedTerminating(WorkloadRetention.RetainAll, withCriticalVolume: false);
+        var svc = h.Build();
+
+        var done = await svc.CompleteTeardownAsync(instance);
+
+        done.Should().BeTrue("a provider this build never shipped cannot come back, so the row is not kept waiting for it");
+        (await h.Repository.GetByIdAsync(instance.Id)).Should().BeNull();
     }
 
     [Fact]
@@ -3512,8 +3623,26 @@ public sealed class WorkloadLifecycleServiceTests
 
         public List<Guid> ReleasedForInstance { get; } = new();
 
+        public bool ThrowOnClaim { get; set; }
+
+        public int? LoseClaimsAfter { get; set; }
+
+        public bool ThrowOnRelease { get; set; }
+
+        public int ReleaseAttempts { get; private set; }
+
         public Task<bool> TryClaimForRestoreAsync(Guid retainedVolumeId, Guid claimingWorkloadInstanceId, CancellationToken cancellationToken = default)
         {
+            if (ThrowOnClaim)
+            {
+                throw new InvalidOperationException("retained-volume claim failed (test)");
+            }
+
+            if (LoseClaimsAfter is { } allowed && ClaimedRowIds.Count >= allowed)
+            {
+                return Task.FromResult(false);
+            }
+
             var row = activeByPluginType.FirstOrDefault(r => r.Id == retainedVolumeId);
             var won = row?.TryClaimForRestore(claimingWorkloadInstanceId) ?? false;
             if (won)
@@ -3526,6 +3655,12 @@ public sealed class WorkloadLifecycleServiceTests
 
         public Task<int> ReleaseClaimsForInstanceAsync(Guid claimingWorkloadInstanceId, CancellationToken cancellationToken = default)
         {
+            ReleaseAttempts++;
+            if (ThrowOnRelease)
+            {
+                throw new InvalidOperationException("claim release failed (test)");
+            }
+
             ReleasedForInstance.Add(claimingWorkloadInstanceId);
             return Task.FromResult(activeByPluginType.Count(r => r.ReleaseClaimFor(claimingWorkloadInstanceId)));
         }

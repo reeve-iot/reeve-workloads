@@ -26,6 +26,9 @@ All notable changes to this project are documented in this file. The format foll
   builder, the unpinned-reference rollout guard, the device group-id writer, the health-gate evaluator, the patch danger
   scan and the version order parse) now do their work in smaller internal steps. Their results, errors and the order of
   their effects are unchanged, and the public API is unchanged.
+- The reconcile engine, the workload lifecycle service and the workload operations service split their longest methods
+  (the apply gates, the status classification, restore claims, teardown and the scan trigger) into smaller private
+  methods. The order of side effects, the outcomes, the log lines and the public API are unchanged.
 
 ## 1.6.5 - 2026-12-11
 

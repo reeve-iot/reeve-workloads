@@ -208,6 +208,45 @@ internal sealed class WorkloadOperationsService : IWorkloadOperationsService
             return WorkloadOperationResult.NotFound();
         }
 
+        if (await RefuseScanOnInstanceStateAsync(instance, cancellationToken).ConfigureAwait(false) is { } stateRefusal)
+        {
+            return stateRefusal;
+        }
+
+        var resolved = await ResolveScanTargetAsync(instance, cancellationToken).ConfigureAwait(false);
+        if (resolved.Refusal is { } targetRefusal)
+        {
+            return targetRefusal;
+        }
+
+        var target = resolved.Value;
+        var spec = BuildScanSpec(instance, target.Inputs, cancellationToken);
+        if (spec.Refusal is { } specRefusal)
+        {
+            return specRefusal;
+        }
+
+        var preflight = await target.Provider.PreflightAsync(spec.Value, cancellationToken).ConfigureAwait(false);
+        if (preflight.HasBlockingError)
+        {
+            return RefuseOnBlockingPreflight(instance, preflight);
+        }
+
+        return await BeginScanRunAsync(instance, preflight, cancellationToken).ConfigureAwait(false);
+    }
+
+    private readonly record struct ScanStage<T>(T Value, WorkloadOperationResult? Refusal)
+    {
+        public static ScanStage<T> Continue(T value) => new(value, null);
+
+        public static ScanStage<T> Refuse(WorkloadOperationResult refusal) => new(default!, refusal);
+    }
+
+    private readonly record struct ScanTarget(WorkloadReconcileInputs Inputs, IWorkloadProvider Provider);
+
+    private async Task<WorkloadOperationResult?> RefuseScanOnInstanceStateAsync(
+        WorkloadInstance instance, CancellationToken cancellationToken)
+    {
         var activeIntentId = await intentProvider
             .GetActiveIntentIdAsync(instance.GroupInstanceId, cancellationToken)
             .ConfigureAwait(false);
@@ -231,95 +270,94 @@ internal sealed class WorkloadOperationsService : IWorkloadOperationsService
             return WorkloadOperationResult.NotMutable(instance.State);
         }
 
+        return null;
+    }
+
+    private async Task<ScanStage<ScanTarget>> ResolveScanTargetAsync(
+        WorkloadInstance instance, CancellationToken cancellationToken)
+    {
         var answer = await inputsProvider.GetInputsAsync(instance, cancellationToken).ConfigureAwait(false);
         if (answer.Refusal is { } refusal)
         {
             logger.ScanRefusedByHost(instance.Id, refusal);
-            return WorkloadOperationResult.HostRefused(refusal);
+            return ScanStage<ScanTarget>.Refuse(WorkloadOperationResult.HostRefused(refusal));
         }
 
-        if (answer.Inputs is not { } inputs)
+        if (answer.Inputs is not { } inputs || inputs.WorkloadManifest.Kind != WorkloadKind.ScanPerNode)
         {
-            return WorkloadOperationResult.NotMutable(instance.State);
-        }
-
-        if (inputs.WorkloadManifest.Kind != WorkloadKind.ScanPerNode)
-        {
-            return WorkloadOperationResult.NotMutable(instance.State);
+            return ScanStage<ScanTarget>.Refuse(WorkloadOperationResult.NotMutable(instance.State));
         }
 
         var providerKind = instance.Provider ?? inputs.EffectiveProvider.Id;
         var provider = providerRegistry.TryResolve(providerKind);
         if (provider is null)
         {
-            return WorkloadOperationResult.NotMutable(instance.State);
+            return ScanStage<ScanTarget>.Refuse(WorkloadOperationResult.NotMutable(instance.State));
         }
 
         var declared = providerRegistry.Describe(providerKind);
         if (!declared.Materializes)
         {
             logger.ScanRefusedProviderMaterializesNothing(instance.Id, declared.Label);
-            return WorkloadOperationResult.ProviderCannotScan(declared.Label);
+            return ScanStage<ScanTarget>.Refuse(WorkloadOperationResult.ProviderCannotScan(declared.Label));
         }
 
         if (instance.HasPendingScanRun
             || await IsScanInFlightAsync(instance, provider, cancellationToken).ConfigureAwait(false))
         {
             logger.ScanRefusedAlreadyInProgress(instance.Id);
-            return WorkloadOperationResult.ScanAlreadyInProgress();
+            return ScanStage<ScanTarget>.Refuse(WorkloadOperationResult.ScanAlreadyInProgress());
         }
 
-        WorkloadDesiredSpec desired;
+        return ScanStage<ScanTarget>.Continue(new ScanTarget(inputs, provider));
+    }
+
+    private ScanStage<WorkloadDesiredSpec> BuildScanSpec(
+        WorkloadInstance instance, WorkloadReconcileInputs inputs, CancellationToken cancellationToken)
+    {
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            desired = BuildDesiredSpec(instance, inputs);
+            return ScanStage<WorkloadDesiredSpec>.Continue(BuildDesiredSpec(instance, inputs));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex,
                 "workloads.scan: instance={InstanceId} refused — the desired spec cannot be computed from an out-of-policy stored parameter or an unresolvable scan image; returning NotMutable, marker left unset (mirrors the engine's ClassifyComputeFailure config-problem hold).",
                 instance.Id);
-            return WorkloadOperationResult.NotMutable(instance.State);
+            return ScanStage<WorkloadDesiredSpec>.Refuse(WorkloadOperationResult.NotMutable(instance.State));
         }
+    }
 
-        var preflight = await provider.PreflightAsync(desired, cancellationToken).ConfigureAwait(false);
-        if (preflight.HasBlockingError)
+    private WorkloadOperationResult RefuseOnBlockingPreflight(WorkloadInstance instance, WorkloadPreflightResult preflight)
+    {
+        var blockingErrors = preflight.Checks
+            .Where(c => !c.Passed && c.Severity == PreflightSeverity.Error)
+            .ToList();
+
+        if (blockingErrors.Any(c => c.Id == ScanNodesReadableCheckId))
         {
-            var blockingErrors = preflight.Checks
-                .Where(c => !c.Passed && c.Severity == PreflightSeverity.Error)
-                .ToList();
-
-            if (blockingErrors.Any(c => c.Id == ScanNodesReadableCheckId))
-            {
-                logger.LogWarning(
-                    "workloads.scan: instance={InstanceId} preflight reported a blocking nodes-readability error (403) — failing the scan trigger loud as NodesUnreadable, marker left unset.",
-                    instance.Id);
-                return WorkloadOperationResult.NodesUnreadable();
-            }
-
-            var blocking = blockingErrors[0];
             logger.LogWarning(
-                "workloads.scan: instance={InstanceId} preflight reported a blocking error '{CheckId}' (not the nodes-403) — failing the scan trigger loud as PreflightFailed, marker left unset: {CheckMessage}",
-                instance.Id, blocking.Id, blocking.Message);
-            return WorkloadOperationResult.PreflightFailed(blocking.Message, blocking.FixSnippet);
+                "workloads.scan: instance={InstanceId} preflight reported a blocking nodes-readability error (403) — failing the scan trigger loud as NodesUnreadable, marker left unset.",
+                instance.Id);
+            return WorkloadOperationResult.NodesUnreadable();
         }
 
+        var blocking = blockingErrors[0];
+        logger.LogWarning(
+            "workloads.scan: instance={InstanceId} preflight reported a blocking error '{CheckId}' (not the nodes-403) — failing the scan trigger loud as PreflightFailed, marker left unset: {CheckMessage}",
+            instance.Id, blocking.Id, blocking.Message);
+        return WorkloadOperationResult.PreflightFailed(blocking.Message, blocking.FixSnippet);
+    }
+
+    private async Task<WorkloadOperationResult> BeginScanRunAsync(
+        WorkloadInstance instance, WorkloadPreflightResult preflight, CancellationToken cancellationToken)
+    {
         var eligible = preflight.ReadyNodeNames ?? Array.Empty<string>();
         var ineligible = preflight.IneligibleNodeNames ?? Array.Empty<string>();
         if (eligible.Count == 0)
         {
-            if (ineligible.Count > 0)
-            {
-                logger.LogWarning(
-                    "workloads.scan: instance={InstanceId} found 0 eligible Ready nodes at trigger time — the cluster is NOT empty: all {IneligibleCount} Ready node(s) were skipped as INELIGIBLE by the node-eligibility selector ({IneligibleNodes}). This is a node-eligibility CONFIGURATION problem — label those nodes for the attachment's parent interface, or widen the selector. NoTargets, pending-run marker left UNSET.",
-                    instance.Id, ineligible.Count, string.Join(", ", ineligible));
-            }
-            else
-            {
-                logger.ScanFoundNoEligibleNodes(instance.Id);
-            }
-
+            LogNoEligibleNodes(instance, ineligible);
             return WorkloadOperationResult.NoTargets();
         }
 
@@ -337,6 +375,19 @@ internal sealed class WorkloadOperationsService : IWorkloadOperationsService
         }
 
         return WorkloadOperationResult.Success(instance.State);
+    }
+
+    private void LogNoEligibleNodes(WorkloadInstance instance, IReadOnlyList<string> ineligible)
+    {
+        if (ineligible.Count > 0)
+        {
+            logger.LogWarning(
+                "workloads.scan: instance={InstanceId} found 0 eligible Ready nodes at trigger time — the cluster is NOT empty: all {IneligibleCount} Ready node(s) were skipped as INELIGIBLE by the node-eligibility selector ({IneligibleNodes}). This is a node-eligibility CONFIGURATION problem — label those nodes for the attachment's parent interface, or widen the selector. NoTargets, pending-run marker left UNSET.",
+                instance.Id, ineligible.Count, string.Join(", ", ineligible));
+            return;
+        }
+
+        logger.ScanFoundNoEligibleNodes(instance.Id);
     }
 
     private static async Task<bool> IsScanInFlightAsync(

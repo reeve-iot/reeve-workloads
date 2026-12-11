@@ -137,15 +137,10 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         var candidate = WorkloadGroup.Record(install.GroupId, install.SourceKey, install.Version, clock.UtcNow);
 
         var existingGroup = await modules.GetAsync(candidate.GroupId, cancellationToken).ConfigureAwait(false);
-        var reinstall = false;
-        if (existingGroup is not null && !IsSameInstall(existingGroup, candidate))
+        var reinstall = existingGroup is not null && !IsSameInstall(existingGroup, candidate);
+        if (reinstall && await AnyWorkloadOfGroupAsync(candidate.GroupId, cancellationToken).ConfigureAwait(false))
         {
-            if (await AnyWorkloadOfGroupAsync(candidate.GroupId, cancellationToken).ConfigureAwait(false))
-            {
-                return RefuseAnotherGroupRow(existingGroup, candidate);
-            }
-
-            reinstall = true;
+            return RefuseAnotherGroupRow(existingGroup!, candidate);
         }
 
         var read = await requirements.ForInstallAsync(
@@ -157,6 +152,38 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
                 Parameters = install.Parameters,
             },
             cancellationToken).ConfigureAwait(false);
+        if (RefuseOnRequirements(install, candidate, read) is { } requirementsRefusal)
+        {
+            return requirementsRefusal;
+        }
+
+        if (await RecordGroupRowAsync(existingGroup, candidate, reinstall, cancellationToken).ConfigureAwait(false)
+            is { } groupRowRefusal)
+        {
+            return groupRowRefusal;
+        }
+
+        var context = await contextSource.GetForGroupAsync(candidate.GroupId, cancellationToken).ConfigureAwait(false);
+        if (context is null)
+        {
+            return WorkloadMaterializeResult.Refused(
+                WorkloadMaterializeOutcome.NotDeclared,
+                $"Module '{candidate.GroupId}' declares no deployment at its installed version.");
+        }
+
+        await CreateMissingInstancesAsync(install, context, cancellationToken).ConfigureAwait(false);
+
+        if (!install.SuppressReconcileNudge)
+        {
+            await NudgeReconcileAllAsync("workload-materialize", cancellationToken).ConfigureAwait(false);
+        }
+
+        return WorkloadMaterializeResult.Materialized;
+    }
+
+    private WorkloadMaterializeResult? RefuseOnRequirements(
+        WorkloadGroupInstall install, WorkloadGroup candidate, WorkloadRequirementsResult read)
+    {
         switch (read.Status)
         {
             case WorkloadRequirementsStatus.NotFound:
@@ -181,31 +208,34 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
                 $"A pin names workload(s) '{string.Join("', '", undeclaredPins)}' that '{candidate.GroupId}' does not declare; nothing was written.");
         }
 
+        return null;
+    }
+
+    private async Task<WorkloadMaterializeResult?> RecordGroupRowAsync(
+        WorkloadGroup? existingGroup, WorkloadGroup candidate, bool reinstall, CancellationToken cancellationToken)
+    {
         if (reinstall)
         {
             logger.ModuleReinstalled(candidate.GroupId, candidate.SourceKey, candidate.InstalledVersion ?? NoneLabel, existingGroup!.SourceKey, existingGroup.InstalledVersion ?? NoneLabel);
             existingGroup.Reinstall(candidate.SourceKey, candidate.InstalledVersion, clock.UtcNow);
             await modules.UpdateAsync(existingGroup, cancellationToken).ConfigureAwait(false);
-        }
-        else if (existingGroup is null && !await modules.TryAddAsync(candidate, cancellationToken).ConfigureAwait(false))
-        {
-            var winner = await modules.GetAsync(candidate.GroupId, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException(
-                    $"Module '{candidate.GroupId}' was refused an insert and has no row to compare with.");
-            if (!IsSameInstall(winner, candidate))
-            {
-                return RefuseAnotherGroupRow(winner, candidate);
-            }
+            return null;
         }
 
-        var context = await contextSource.GetForGroupAsync(candidate.GroupId, cancellationToken).ConfigureAwait(false);
-        if (context is null)
+        if (existingGroup is not null || await modules.TryAddAsync(candidate, cancellationToken).ConfigureAwait(false))
         {
-            return WorkloadMaterializeResult.Refused(
-                WorkloadMaterializeOutcome.NotDeclared,
-                $"Module '{candidate.GroupId}' declares no deployment at its installed version.");
+            return null;
         }
 
+        var winner = await modules.GetAsync(candidate.GroupId, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException(
+                $"Module '{candidate.GroupId}' was refused an insert and has no row to compare with.");
+        return IsSameInstall(winner, candidate) ? null : RefuseAnotherGroupRow(winner, candidate);
+    }
+
+    private async Task CreateMissingInstancesAsync(
+        WorkloadGroupInstall install, WorkloadDeploymentContext context, CancellationToken cancellationToken)
+    {
         var now = clock.UtcNow;
         foreach (var workload in context.Deployment.Workloads)
         {
@@ -233,13 +263,6 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
 
             await repository.AddAsync(created, cancellationToken).ConfigureAwait(false);
         }
-
-        if (!install.SuppressReconcileNudge)
-        {
-            await NudgeReconcileAllAsync("workload-materialize", cancellationToken).ConfigureAwait(false);
-        }
-
-        return WorkloadMaterializeResult.Materialized;
     }
 
     private static bool IsSameInstall(WorkloadGroup recorded, WorkloadGroup candidate)
@@ -578,6 +601,18 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
             return false;
         }
 
+        RejectMalformedClaims(claims);
+
+        var active = await ListActiveRetainedVolumesAsync(instance, cancellationToken).ConfigureAwait(false);
+        var effectiveProvider = await ResolveEffectiveProviderAsync(instance, cancellationToken).ConfigureAwait(false);
+        var matchedRows = MatchClaimsToRetainedVolumes(instance, claims, active, effectiveProvider);
+
+        await ClaimForRestoreAsync(instance, matchedRows, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    private static void RejectMalformedClaims(IReadOnlyList<(string Key, string Value)> claims)
+    {
         foreach (var claim in claims)
         {
             if (!IsValidDns1123Subdomain(claim.Value))
@@ -601,11 +636,14 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
                 "existingClaim key in the same request — a single retained volume cannot be restored into multiple " +
                 "workload volumes (fail-closed).");
         }
+    }
 
-        IReadOnlyList<RetainedVolume> active;
+    private async Task<IReadOnlyList<RetainedVolume>> ListActiveRetainedVolumesAsync(
+        WorkloadInstance instance, CancellationToken cancellationToken)
+    {
         try
         {
-            active = await retainedVolumeService
+            return await retainedVolumeService
                 .ListActiveByPluginTypeForInstanceAsync(instance.GroupId, instance.Id, cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -618,8 +656,14 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
                 "Could not verify the requested restore source (retained-volume lookup failed) — the restore was " +
                 "rejected rather than deploying a fresh volume. Retry, or install without restoring.");
         }
+    }
 
-        var effectiveProvider = await ResolveEffectiveProviderAsync(instance, cancellationToken).ConfigureAwait(false);
+    private static List<RetainedVolume> MatchClaimsToRetainedVolumes(
+        WorkloadInstance instance,
+        IReadOnlyList<(string Key, string Value)> claims,
+        IReadOnlyList<RetainedVolume> active,
+        WorkloadProviderDescriptor effectiveProvider)
+    {
         var byName = active
             .GroupBy(r => r.ResourceName, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
@@ -654,36 +698,18 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
                 "rejected (fail-closed); a fresh install must omit existingClaim.");
         }
 
+        return matchedRows;
+    }
+
+    private async Task ClaimForRestoreAsync(
+        WorkloadInstance instance, IReadOnlyList<RetainedVolume> matchedRows, CancellationToken cancellationToken)
+    {
         var claimedThisRequest = new List<Guid>();
         try
         {
             foreach (var row in matchedRows)
             {
-                bool won;
-                try
-                {
-                    won = await retainedVolumeService
-                        .TryClaimForRestoreAsync(row.Id, instance.Id, cancellationToken)
-                        .ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    logger.LogWarning(ex,
-                        "Could not atomically claim retained volume {RetainedVolumeId} for restore into workload instance {InstanceId} — rejecting (fail-closed).",
-                        row.Id, instance.Id);
-                    throw new WorkloadParameterValidationException(
-                        "Could not reserve the requested restore source (retained-volume claim failed) — the restore was " +
-                        "rejected rather than risking a double-adoption. Retry, or install without restoring.");
-                }
-
-                if (!won)
-                {
-                    throw new WorkloadParameterValidationException(
-                        $"Restore binding '{row.ResourceName}' is already claimed by another install of plugin type " +
-                        $"'{instance.GroupId}' — a retained volume can be adopted by at most one instance " +
-                        "(fail-closed). Choose a different retained volume, or install without restoring.");
-                }
-
+                await ClaimRowForRestoreAsync(instance, row, cancellationToken).ConfigureAwait(false);
                 claimedThisRequest.Add(row.Id);
             }
         }
@@ -691,23 +717,55 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         {
             if (claimedThisRequest.Count > 0)
             {
-                try
-                {
-                    var released = await retainedVolumeService.ReleaseClaimsForInstanceAsync(instance.Id, cancellationToken).ConfigureAwait(false);
-                    logger.RestoreClaimsReleasedAfterClaimFailure(released, instance.Id);
-                }
-                catch (Exception releaseEx) when (releaseEx is not OperationCanceledException)
-                {
-                    logger.LogWarning(releaseEx,
-                        "Could not release the claims held by workload instance {InstanceId} after a failed restore — a stranded claim only blocks re-offering; the rejection stands.",
-                        instance.Id);
-                }
+                await ReleaseClaimsAfterFailedRestoreAsync(instance, cancellationToken).ConfigureAwait(false);
             }
 
             throw;
         }
+    }
 
-        return true;
+    private async Task ClaimRowForRestoreAsync(
+        WorkloadInstance instance, RetainedVolume row, CancellationToken cancellationToken)
+    {
+        bool won;
+        try
+        {
+            won = await retainedVolumeService
+                .TryClaimForRestoreAsync(row.Id, instance.Id, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex,
+                "Could not atomically claim retained volume {RetainedVolumeId} for restore into workload instance {InstanceId} — rejecting (fail-closed).",
+                row.Id, instance.Id);
+            throw new WorkloadParameterValidationException(
+                "Could not reserve the requested restore source (retained-volume claim failed) — the restore was " +
+                "rejected rather than risking a double-adoption. Retry, or install without restoring.");
+        }
+
+        if (!won)
+        {
+            throw new WorkloadParameterValidationException(
+                $"Restore binding '{row.ResourceName}' is already claimed by another install of plugin type " +
+                $"'{instance.GroupId}' — a retained volume can be adopted by at most one instance " +
+                "(fail-closed). Choose a different retained volume, or install without restoring.");
+        }
+    }
+
+    private async Task ReleaseClaimsAfterFailedRestoreAsync(WorkloadInstance instance, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var released = await retainedVolumeService.ReleaseClaimsForInstanceAsync(instance.Id, cancellationToken).ConfigureAwait(false);
+            logger.RestoreClaimsReleasedAfterClaimFailure(released, instance.Id);
+        }
+        catch (Exception releaseEx) when (releaseEx is not OperationCanceledException)
+        {
+            logger.LogWarning(releaseEx,
+                "Could not release the claims held by workload instance {InstanceId} after a failed restore — a stranded claim only blocks re-offering; the rejection stands.",
+                instance.Id);
+        }
     }
 
     private async Task<WorkloadProviderDescriptor> ResolveEffectiveProviderAsync(
@@ -1081,76 +1139,22 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
             return false;
         }
 
-        var physicallyRetainedDueToClaim = false;
-
-        var provider = current.Provider is { } bound ? providerRegistry.TryResolve(bound) : null;
-        if (provider is not null && current.Provider is not null)
+        var runtime = await TearDownRuntimeAsync(current, cancellationToken).ConfigureAwait(false);
+        if (!runtime.Completed)
         {
-            var retainVolumes = current.Retention == WorkloadRetention.RetainAll;
-
-            if (!retainVolumes)
-            {
-                physicallyRetainedDueToClaim = await AnyRetainedVolumeClaimedByAnotherInstanceAsync(current, cancellationToken)
-                    .ConfigureAwait(false);
-                retainVolumes = physicallyRetainedDueToClaim;
-                if (physicallyRetainedDueToClaim)
-                {
-                    logger.LogWarning(
-                        "PurgeAll teardown of workload instance {InstanceId} would physically delete a volume another " +
-                        "instance is currently RESTORING (claimed) — RETAINING the physical volume(s) instead of destroying them.",
-                        current.Id);
-                }
-            }
-
-            try
-            {
-                await provider.TeardownAsync(WorkloadRef.FromInstance(current), retainVolumes, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                logger.LogWarning(ex,
-                    "Teardown of workload instance {InstanceId} failed: {Reason} — leaving it Terminating for retry.",
-                    current.Id, ex.Message);
-                await RecordTeardownFailureAsync(current, $"Teardown failed: {ex.Message}", cancellationToken)
-                    .ConfigureAwait(false);
-                return false;
-            }
-        }
-        else if (current.Provider is { } boundProvider)
-        {
-            if (compiledProviderCatalog.IsCompiledIn(boundProvider))
-            {
-                logger.LogWarning(
-                    "Provider '{Provider}' is compiled-in but not resolvable while tearing down workload instance {InstanceId} — leaving it Terminating for retry (never deleting a possibly-live runtime).",
-                    boundProvider, current.Id);
-                await RecordTeardownFailureAsync(current,
-                        $"Teardown waits for provider '{boundProvider}', which is not available.", cancellationToken)
-                    .ConfigureAwait(false);
-                return false;
-            }
-
-            logger.TeardownCompletedWithoutProvider(boundProvider, current.Id);
+            return false;
         }
 
         await ReleaseRestoreClaimsAsync(current.Id, cancellationToken).ConfigureAwait(false);
 
-        if (current.Retention == WorkloadRetention.RetainAll && current.WasDeployed)
+        if (current.Retention == WorkloadRetention.RetainAll
+            && current.WasDeployed
+            && !await RecordRetainedVolumesOrParkAsync(current, cancellationToken).ConfigureAwait(false))
         {
-            var recorded = await TryRecordRetainedVolumesAsync(current, cancellationToken).ConfigureAwait(false);
-            if (!recorded)
-            {
-                logger.LogWarning(
-                    "Failed to durably record retained volumes for workload instance {InstanceId} (RetainAll) — leaving it Terminating so the next pass retries (the PVC survives; its pointer must not be lost).",
-                    current.Id);
-                await RecordTeardownFailureAsync(current,
-                        "Teardown removed the workload but could not record its retained volumes; it retries.", cancellationToken)
-                    .ConfigureAwait(false);
-                return false;
-            }
+            return false;
         }
 
-        if (current.Retention == WorkloadRetention.PurgeAll && !physicallyRetainedDueToClaim)
+        if (current.Retention == WorkloadRetention.PurgeAll && !runtime.RetainedDueToClaim)
         {
             await MarkRetainedVolumesPurgedAsync(current.Id, clock.UtcNow, cancellationToken).ConfigureAwait(false);
         }
@@ -1159,6 +1163,97 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         await WorkloadRepairsScanner.ClearOpenIssuesAsync(diagnostics, current, logger, cancellationToken).ConfigureAwait(false);
         logger.InstanceTornDown(current.Id, current.Retention);
         return true;
+    }
+
+    private readonly record struct RuntimeTeardown(bool Completed, bool RetainedDueToClaim);
+
+    private async Task<RuntimeTeardown> TearDownRuntimeAsync(WorkloadInstance current, CancellationToken cancellationToken)
+    {
+        var provider = current.Provider is { } bound ? providerRegistry.TryResolve(bound) : null;
+        if (provider is not null && current.Provider is not null)
+        {
+            return await TearDownOnProviderAsync(current, provider, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (current.Provider is { } boundProvider
+            && await ParkWhileCompiledProviderIsUnavailableAsync(current, boundProvider, cancellationToken).ConfigureAwait(false))
+        {
+            return new RuntimeTeardown(Completed: false, RetainedDueToClaim: false);
+        }
+
+        return new RuntimeTeardown(Completed: true, RetainedDueToClaim: false);
+    }
+
+    private async Task<RuntimeTeardown> TearDownOnProviderAsync(
+        WorkloadInstance current, IWorkloadProvider provider, CancellationToken cancellationToken)
+    {
+        var physicallyRetainedDueToClaim = false;
+        var retainVolumes = current.Retention == WorkloadRetention.RetainAll;
+
+        if (!retainVolumes)
+        {
+            physicallyRetainedDueToClaim = await AnyRetainedVolumeClaimedByAnotherInstanceAsync(current, cancellationToken)
+                .ConfigureAwait(false);
+            retainVolumes = physicallyRetainedDueToClaim;
+            if (physicallyRetainedDueToClaim)
+            {
+                logger.LogWarning(
+                    "PurgeAll teardown of workload instance {InstanceId} would physically delete a volume another " +
+                    "instance is currently RESTORING (claimed) — RETAINING the physical volume(s) instead of destroying them.",
+                    current.Id);
+            }
+        }
+
+        try
+        {
+            await provider.TeardownAsync(WorkloadRef.FromInstance(current), retainVolumes, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex,
+                "Teardown of workload instance {InstanceId} failed: {Reason} — leaving it Terminating for retry.",
+                current.Id, ex.Message);
+            await RecordTeardownFailureAsync(current, $"Teardown failed: {ex.Message}", cancellationToken)
+                .ConfigureAwait(false);
+            return new RuntimeTeardown(Completed: false, physicallyRetainedDueToClaim);
+        }
+
+        return new RuntimeTeardown(Completed: true, physicallyRetainedDueToClaim);
+    }
+
+    private async Task<bool> ParkWhileCompiledProviderIsUnavailableAsync(
+        WorkloadInstance current, WorkloadProviderId boundProvider, CancellationToken cancellationToken)
+    {
+        if (compiledProviderCatalog.IsCompiledIn(boundProvider))
+        {
+            logger.LogWarning(
+                "Provider '{Provider}' is compiled-in but not resolvable while tearing down workload instance {InstanceId} — leaving it Terminating for retry (never deleting a possibly-live runtime).",
+                boundProvider, current.Id);
+            await RecordTeardownFailureAsync(current,
+                    $"Teardown waits for provider '{boundProvider}', which is not available.", cancellationToken)
+                .ConfigureAwait(false);
+            return true;
+        }
+
+        logger.TeardownCompletedWithoutProvider(boundProvider, current.Id);
+        return false;
+    }
+
+    private async Task<bool> RecordRetainedVolumesOrParkAsync(WorkloadInstance current, CancellationToken cancellationToken)
+    {
+        if (await TryRecordRetainedVolumesAsync(current, cancellationToken).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        logger.LogWarning(
+            "Failed to durably record retained volumes for workload instance {InstanceId} (RetainAll) — leaving it Terminating so the next pass retries (the PVC survives; its pointer must not be lost).",
+            current.Id);
+        await RecordTeardownFailureAsync(current,
+                "Teardown removed the workload but could not record its retained volumes; it retries.", cancellationToken)
+            .ConfigureAwait(false);
+        return false;
     }
 
     private async Task RecordTeardownFailureAsync(WorkloadInstance instance, string message, CancellationToken cancellationToken)

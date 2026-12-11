@@ -79,10 +79,62 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             await RevokeHeldCredentialsAsync(instance, cancellationToken).ConfigureAwait(false);
         }
 
+        var resolvedInputs = await ResolveInputsAsync(instance, cancellationToken).ConfigureAwait(false);
+        if (resolvedInputs.Stop is { } inputsStop)
+        {
+            return inputsStop;
+        }
+
+        var inputs = resolvedInputs.Value;
+        var computed = await ComputeDesiredAsync(instance, inputs, cancellationToken).ConfigureAwait(false);
+        if (computed.Stop is { } computeStop)
+        {
+            return computeStop;
+        }
+
+        var run = computed.Value;
+        await EnforceSuspendResumeAsync(instance, run.Provider, cancellationToken).ConfigureAwait(false);
+
+        if (await TryOrchestrateScanRunAsync(instance, inputs, run, cancellationToken).ConfigureAwait(false) is { } scanOutcome)
+        {
+            return scanOutcome;
+        }
+
+        var apply = await ApplyDriftIfAllowedAsync(instance, inputs, run.Desired, run.RenderParameters, run.UnpinnedReferences,
+                run.PasswordNames, run.Replay is not null, run.Provider, cancellationToken)
+            .ConfigureAwait(false);
+        if (apply.ShortCircuit is { } shortCircuit)
+        {
+            await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
+            return shortCircuit;
+        }
+
+        return await ObserveAfterApplyAsync(instance, inputs, run, apply, cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed record ReconcileRun(
+        ActiveWorkloadIntentReplay? Replay,
+        IReadOnlyDictionary<string, string?> RenderParameters,
+        IReadOnlyDictionary<string, string?> UnpinnedReferences,
+        IReadOnlySet<string> PasswordNames,
+        IWorkloadProvider Provider,
+        WorkloadDesiredSpec Desired);
+
+    private readonly record struct Staged<T>(T Value, WorkloadReconcileOutcome? Stop)
+    {
+        public static Staged<T> Continue(T value) => new(value, null);
+
+        public static Staged<T> Halt(WorkloadReconcileOutcome stop) => new(default!, stop);
+    }
+
+    private async Task<Staged<WorkloadReconcileInputs>> ResolveInputsAsync(
+        WorkloadInstance instance, CancellationToken cancellationToken)
+    {
         var answer = await inputsProvider.GetInputsAsync(instance, cancellationToken).ConfigureAwait(false);
         if (answer is { IsProviderBindingConflict: true, Refusal: { } conflict })
         {
-            return await HoldOnProviderBindingConflictAsync(instance, conflict, cancellationToken).ConfigureAwait(false);
+            return Staged<WorkloadReconcileInputs>.Halt(
+                await HoldOnProviderBindingConflictAsync(instance, conflict, cancellationToken).ConfigureAwait(false));
         }
 
         if (answer.Refusal is { } refusal)
@@ -91,16 +143,23 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
                 "Workload {InstanceId} ({GroupId}/{WorkloadId}): the host refused its bootstrap — {Refusal}. Reconcile "
                 + "no-op; nothing applied or saved.",
                 instance.Id, instance.GroupId, instance.WorkloadId, refusal);
-            return WorkloadReconcileOutcome.NoOp(
-                instance.Id, WorkloadReconcileReason.HostRefusedBootstrap, instance.State, refusal);
+            return Staged<WorkloadReconcileInputs>.Halt(WorkloadReconcileOutcome.NoOp(
+                instance.Id, WorkloadReconcileReason.HostRefusedBootstrap, instance.State, refusal));
         }
 
         if (answer.Inputs is not { } inputs)
         {
             logger.WorkloadNoLongerDeclared(instance.Id, instance.GroupId, instance.WorkloadId);
-            return WorkloadReconcileOutcome.NoOp(instance.Id, WorkloadReconcileReason.WorkloadNotDeclared, instance.State);
+            return Staged<WorkloadReconcileInputs>.Halt(
+                WorkloadReconcileOutcome.NoOp(instance.Id, WorkloadReconcileReason.WorkloadNotDeclared, instance.State));
         }
 
+        return Staged<WorkloadReconcileInputs>.Continue(inputs);
+    }
+
+    private async Task<Staged<ReconcileRun>> ComputeDesiredAsync(
+        WorkloadInstance instance, WorkloadReconcileInputs inputs, CancellationToken cancellationToken)
+    {
         ActiveWorkloadIntentReplay? replay;
         try
         {
@@ -109,16 +168,15 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return await ClassifyComputeFailureAsync(instance, ex, cancellationToken).ConfigureAwait(false);
+            return Staged<ReconcileRun>.Halt(
+                await ClassifyComputeFailureAsync(instance, ex, cancellationToken).ConfigureAwait(false));
         }
 
-        IReadOnlyDictionary<string, string?> resolvedParameters;
+        DeployableParameterBuilder.Result built;
         IReadOnlyDictionary<string, string?> referencesForHash;
-        IReadOnlyDictionary<string, string?> unpinnedReferences;
-        IReadOnlySet<string> passwordNames;
         try
         {
-            var built = await WorkloadReconcileDesiredSpec
+            built = await WorkloadReconcileDesiredSpec
                 .BuildParametersAsync(parameterSecrets, parameterReferenceResolver, inputs, replay, cancellationToken, instance)
                 .ConfigureAwait(false);
             if (built.StoredSpecPolicyFallbackParameter is { } fallbackParameter)
@@ -127,14 +185,13 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
                     "Intent replay for workload {InstanceId} found non-password parameter {ParameterName} invalid under the installed schema; using the staged spec values.",
                     instance.Id, fallbackParameter);
             }
-            resolvedParameters = built.Values;
+
             referencesForHash = WorkloadReconcileDesiredSpec.ReferencesForHash(instance, built);
-            unpinnedReferences = built.UnpinnedReferences;
-            passwordNames = built.PasswordNames;
         }
         catch (WorkloadParameterResolutionException ex)
         {
-            return await ClassifyComputeFailureAsync(instance, ex, cancellationToken).ConfigureAwait(false);
+            return Staged<ReconcileRun>.Halt(
+                await ClassifyComputeFailureAsync(instance, ex, cancellationToken).ConfigureAwait(false));
         }
 
         var providerKind = instance.Provider ?? inputs.EffectiveProvider.Id;
@@ -142,19 +199,35 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         if (provider is null)
         {
             logger.NoProviderRegistered(providerKind, instance.Id);
-            return WorkloadReconcileOutcome.NoOp(instance.Id, WorkloadReconcileReason.NoProviderAvailable, instance.State);
+            return Staged<ReconcileRun>.Halt(
+                WorkloadReconcileOutcome.NoOp(instance.Id, WorkloadReconcileReason.NoProviderAvailable, instance.State));
         }
 
+        var desired = await ResolveDesiredSpecAsync(instance, inputs, replay, built.Values, referencesForHash, cancellationToken)
+            .ConfigureAwait(false);
+        if (desired.Stop is { } desiredStop)
+        {
+            return Staged<ReconcileRun>.Halt(desiredStop);
+        }
+
+        return Staged<ReconcileRun>.Continue(new ReconcileRun(
+            replay, built.Values, built.UnpinnedReferences, built.PasswordNames, provider, desired.Value));
+    }
+
+    private async Task<Staged<WorkloadDesiredSpec>> ResolveDesiredSpecAsync(
+        WorkloadInstance instance,
+        WorkloadReconcileInputs inputs,
+        ActiveWorkloadIntentReplay? replay,
+        IReadOnlyDictionary<string, string?> resolvedParameters,
+        IReadOnlyDictionary<string, string?> referencesForHash,
+        CancellationToken cancellationToken)
+    {
         WorkloadDesiredSpec desired;
-        WorkloadDesiredSpec? intentTarget;
         WorkloadDesiredSpec manifestFresh;
-        WorkloadDesiredSpec replayHostValues;
-        IReadOnlyDictionary<string, string?> renderParameters = resolvedParameters;
         try
         {
-            intentTarget = replay?.Spec;
+            var intentTarget = replay?.Spec;
             manifestFresh = WorkloadReconcileDesiredSpec.ComputeFresh(instance, inputs, resolvedParameters, referencesForHash);
-            replayHostValues = manifestFresh;
             var tookFresh = false;
             desired = intentTarget ?? await desiredSpecResolver.ResolveAsync(
                 instance.GroupInstanceId,
@@ -173,41 +246,49 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return await ClassifyComputeFailureAsync(instance, ex, cancellationToken).ConfigureAwait(false);
+            return Staged<WorkloadDesiredSpec>.Halt(
+                await ClassifyComputeFailureAsync(instance, ex, cancellationToken).ConfigureAwait(false));
         }
 
+        return Staged<WorkloadDesiredSpec>.Continue(WorkloadStoredSpecs.WithHostValuesOf(desired, manifestFresh));
+    }
 
-        desired = WorkloadStoredSpecs.WithHostValuesOf(desired, replayHostValues);
-
-        await EnforceSuspendResumeAsync(instance, provider, cancellationToken).ConfigureAwait(false);
-
-        if (inputs.WorkloadManifest.Kind == WorkloadKind.ScanPerNode
-            && instance.HasPendingScanRun
-            && instance.State != WorkloadInstanceState.Suspended
-            && !instance.IsReconcileFrozen)
+    private async Task<WorkloadReconcileOutcome?> TryOrchestrateScanRunAsync(
+        WorkloadInstance instance,
+        WorkloadReconcileInputs inputs,
+        ReconcileRun run,
+        CancellationToken cancellationToken)
+    {
+        if (inputs.WorkloadManifest.Kind != WorkloadKind.ScanPerNode
+            || !instance.HasPendingScanRun
+            || instance.State == WorkloadInstanceState.Suspended
+            || instance.IsReconcileFrozen)
         {
-            if (desired.Kind == WorkloadKind.ScanPerNode)
-            {
-                return await OrchestrateScanRunAsync(instance, inputs, desired, renderParameters, unpinnedReferences, passwordNames, provider, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-
-            logger.LogWarning(
-                "Scan run {RunId} for workload {InstanceId} is NOT fanning out this pass: the manifest says {ManifestKind} "
-                + "but the desired spec carrying the run is {DesiredKind} — the workload's kind is changing under an in-flight "
-                + "update. Retaining the marker and creating NO Jobs; the run resumes once the two agree.",
-                instance.PendingScanRunId, instance.Id, inputs.WorkloadManifest.Kind, desired.Kind);
+            return null;
         }
 
-        var apply = await ApplyDriftIfAllowedAsync(instance, inputs, desired, renderParameters, unpinnedReferences,
-                passwordNames, replay is not null, provider, cancellationToken)
-            .ConfigureAwait(false);
-        if (apply.ShortCircuit is { } shortCircuit)
+        if (run.Desired.Kind == WorkloadKind.ScanPerNode)
         {
-            await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
-            return shortCircuit;
+            return await OrchestrateScanRunAsync(instance, inputs, run.Desired, run.RenderParameters, run.UnpinnedReferences,
+                    run.PasswordNames, run.Provider, cancellationToken)
+                .ConfigureAwait(false);
         }
 
+        logger.LogWarning(
+            "Scan run {RunId} for workload {InstanceId} is NOT fanning out this pass: the manifest says {ManifestKind} "
+            + "but the desired spec carrying the run is {DesiredKind} — the workload's kind is changing under an in-flight "
+            + "update. Retaining the marker and creating NO Jobs; the run resumes once the two agree.",
+            instance.PendingScanRunId, instance.Id, inputs.WorkloadManifest.Kind, run.Desired.Kind);
+        return null;
+    }
+
+    private async Task<WorkloadReconcileOutcome> ObserveAfterApplyAsync(
+        WorkloadInstance instance,
+        WorkloadReconcileInputs inputs,
+        ReconcileRun run,
+        ApplyGateResult apply,
+        CancellationToken cancellationToken)
+    {
         if (apply.ConfigurationSatisfied
             && instance is { State: WorkloadInstanceState.PendingConfiguration, StateReason: WorkloadStateReason.ConfigRequired })
         {
@@ -216,9 +297,9 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
                 "Configuration resolved; observing the running workload.", clock.UtcNow, observed: true);
         }
 
-        var driven = await ReadStatusAndDriveAsync(instance, inputs, desired.SpecHash, cancellationToken,
-                declaredVolumes: apply.Applied ? null : desired.Volumes,
-                mayRecreateMissingObject: !apply.Applied && replay is null,
+        var driven = await ReadStatusAndDriveAsync(instance, inputs, run.Desired.SpecHash, cancellationToken,
+                declaredVolumes: apply.Applied ? null : run.Desired.Volumes,
+                mayRecreateMissingObject: !apply.Applied && run.Replay is null,
                 appliedThisPass: apply.Applied)
             .ConfigureAwait(false);
         if (apply.ReferenceHold is { } referenceHold)
@@ -228,28 +309,29 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
             return referenceHold with { ResultingState = instance.State };
         }
+
         if (apply.Applied)
         {
             return driven with { Action = WorkloadReconcileAction.Applied, Reason = WorkloadReconcileReason.Provisioned };
         }
 
-        if (apply.Deferred is { } deferred)
-        {
-            if (deferred.Reason == WorkloadReconcileReason.UnknownNoMutation
-                && driven.ResultingState != WorkloadInstanceState.Unknown)
-            {
-                return driven with { PendingApply = deferred.PendingApply };
-            }
+        return apply.Deferred is { } deferred ? MergeDeferred(driven, deferred) : driven;
+    }
 
-            return driven with
-            {
-                Action = deferred.Action,
-                Reason = deferred.Reason,
-                PendingApply = deferred.PendingApply,
-            };
+    private static WorkloadReconcileOutcome MergeDeferred(WorkloadReconcileOutcome driven, WorkloadReconcileOutcome deferred)
+    {
+        if (deferred.Reason == WorkloadReconcileReason.UnknownNoMutation
+            && driven.ResultingState != WorkloadInstanceState.Unknown)
+        {
+            return driven with { PendingApply = deferred.PendingApply };
         }
 
-        return driven;
+        return driven with
+        {
+            Action = deferred.Action,
+            Reason = deferred.Reason,
+            PendingApply = deferred.PendingApply,
+        };
     }
 
     private readonly record struct ApplyGateResult(
@@ -483,6 +565,18 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         };
     }
 
+    private readonly record struct ApplyAttempt(
+        WorkloadInstance Instance,
+        WorkloadReconcileInputs Inputs,
+        WorkloadDesiredSpec Desired,
+        IReadOnlyDictionary<string, string?> RenderParameters,
+        IReadOnlyDictionary<string, string?> UnpinnedReferences,
+        IReadOnlySet<string> PasswordNames,
+        bool HasValidatedIntentReplay,
+        IWorkloadProvider Provider,
+        DateTimeOffset Now,
+        bool ReappliesHeldSpec);
+
     private async Task<ApplyGateResult> ApplyDriftIfAllowedAsync(
         WorkloadInstance instance,
         WorkloadReconcileInputs inputs,
@@ -494,10 +588,19 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         IWorkloadProvider provider,
         CancellationToken cancellationToken)
     {
-        var now = clock.UtcNow;
-        var reappliesHeldSpec = instance.AppliedSpecHash is null
-            && instance.DeployStartedAtUtc is not null
-            && string.Equals(instance.DesiredSpecHash, desired.SpecHash, StringComparison.Ordinal);
+        var attempt = new ApplyAttempt(
+            instance,
+            inputs,
+            desired,
+            renderParameters,
+            unpinnedReferences,
+            passwordNames,
+            hasValidatedIntentReplay,
+            provider,
+            clock.UtcNow,
+            ReappliesHeldSpec: instance.AppliedSpecHash is null
+                && instance.DeployStartedAtUtc is not null
+                && string.Equals(instance.DesiredSpecHash, desired.SpecHash, StringComparison.Ordinal));
 
         if (await CompareAttachmentPinAsync(instance, inputs, desired, provider, cancellationToken)
                 .ConfigureAwait(false) is { } networkPark)
@@ -505,213 +608,256 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             return ApplyGateResult.Short(networkPark);
         }
 
-        var referencesChecked = instance.CanMutate
-            && instance.State is not (WorkloadInstanceState.ExternallyManaged or WorkloadInstanceState.Suspended)
-            && !inputs.Settings.ReconciliationPaused
-            && !instance.ObserveOnly;
-        if (referencesChecked)
+        var referencesChecked = ReferencesAreChecked(instance, inputs);
+        if (referencesChecked
+            && await HoldOnChangedReferenceAsync(attempt, cancellationToken).ConfigureAwait(false) is { } referenceHold)
         {
-            var referenceCheck = referenceRolloutGuard.Check(instance, unpinnedReferences, renderParameters, passwordNames);
-            if (referenceCheck.ChangedParameter is { } changedParameter)
-            {
-                var message = referenceCheck.PendingState is { } pending
-                    ? $"Password reference rollout state is unavailable ({pending}); restore the Data Protection key ring and approve or pin the reference before applying."
-                    : $"Password parameter '{changedParameter}' reference value changed; roll out to apply.";
-                instance.SetDesiredSpecHash(desired.SpecHash, now);
-                TransitionSafely(instance, WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired,
-                    message, now);
-                logger.LogWarning("Workload {InstanceId} is held: {Message}", instance.Id, message);
-                await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
-                var held = new WorkloadReconcileOutcome
-                {
-                    InstanceId = instance.Id,
-                    Action = WorkloadReconcileAction.DeferredMutation,
-                    Reason = WorkloadReconcileReason.ConfigurationRequired,
-                    ResultingState = instance.State,
-                    PendingApply = true,
-                    Message = message,
-                };
-                return ApplyGateResult.HoldReference(held);
-            }
+            return referenceHold;
         }
 
-        var drift = !string.Equals(instance.AppliedSpecHash, desired.SpecHash, StringComparison.Ordinal);
-        if (!drift)
+        if (string.Equals(instance.AppliedSpecHash, desired.SpecHash, StringComparison.Ordinal))
         {
-            if (instance.AppliedSpecHash is not null
-                && Materializes(desired.Provider)
-                && desired.Volumes.Any(v => v.ExistingClaim && !string.IsNullOrWhiteSpace(v.ResourceName)))
-            {
-                await MarkAdoptedRetainedVolumesReattachedAsync(instance, desired, now, cancellationToken).ConfigureAwait(false);
-            }
-
-            return referencesChecked && instance.AppliedSpecHash is not null
-                ? ApplyGateResult.InSync
-                : ApplyGateResult.Proceed;
+            return await ClassifyInSyncAsync(attempt, referencesChecked, cancellationToken).ConfigureAwait(false);
         }
 
-        if (instance.LastRejectedApplyAtUtc is { } lastRejectedAt
-            && now - lastRejectedAt < RejectedSpecRetryCooloff)
+        if (WithinRejectedSpecCooloff(attempt))
         {
-            logger.RejectedSpecNotReapplied(instance.Id, now - lastRejectedAt, RejectedSpecRetryCooloff);
             return ApplyGateResult.Proceed;
         }
 
+        if (DeferWhileNotMutable(attempt) is { } deferred)
+        {
+            return deferred;
+        }
+
+        if (await DeriveRestoreHoldAsync(attempt, cancellationToken).ConfigureAwait(false))
+        {
+            return HoldOnUnresolvedRestoreBinding(attempt);
+        }
+
+        if (HoldOnMissingRequiredParameters(attempt) is { } missingRequired)
+        {
+            return missingRequired;
+        }
+
+        if (!CanApplyFrom(instance.State))
+        {
+            instance.SetDesiredSpecHash(desired.SpecHash, attempt.Now);
+            logger.StateCannotApplyRuntime(instance.Id, instance.State);
+            return ApplyGateResult.Short(DeferredOutcome(
+                instance,
+                WorkloadReconcileReason.ConfigurationRequired,
+                $"Instance state {instance.State} cannot apply a runtime yet — desired spec recorded as pending."));
+        }
+
+        return await ApplyToProviderAsync(attempt, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static bool ReferencesAreChecked(WorkloadInstance instance, WorkloadReconcileInputs inputs)
+        => instance.CanMutate
+            && instance.State is not (WorkloadInstanceState.ExternallyManaged or WorkloadInstanceState.Suspended)
+            && !inputs.Settings.ReconciliationPaused
+            && !instance.ObserveOnly;
+
+    private static WorkloadReconcileOutcome DeferredOutcome(
+        WorkloadInstance instance, WorkloadReconcileReason reason, string message)
+        => new()
+        {
+            InstanceId = instance.Id,
+            Action = WorkloadReconcileAction.DeferredMutation,
+            Reason = reason,
+            ResultingState = instance.State,
+            PendingApply = true,
+            Message = message,
+        };
+
+    private static bool HasAdoptedClaim(WorkloadDesiredSpec desired)
+        => desired.Volumes.Any(v => v.ExistingClaim && !string.IsNullOrWhiteSpace(v.ResourceName));
+
+    private async Task<ApplyGateResult?> HoldOnChangedReferenceAsync(ApplyAttempt attempt, CancellationToken cancellationToken)
+    {
+        var instance = attempt.Instance;
+        var referenceCheck = referenceRolloutGuard.Check(
+            instance, attempt.UnpinnedReferences, attempt.RenderParameters, attempt.PasswordNames);
+        if (referenceCheck.ChangedParameter is not { } changedParameter)
+        {
+            return null;
+        }
+
+        var message = referenceCheck.PendingState is { } pending
+            ? $"Password reference rollout state is unavailable ({pending}); restore the Data Protection key ring and approve or pin the reference before applying."
+            : $"Password parameter '{changedParameter}' reference value changed; roll out to apply.";
+        instance.SetDesiredSpecHash(attempt.Desired.SpecHash, attempt.Now);
+        TransitionSafely(instance, WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired,
+            message, attempt.Now);
+        logger.LogWarning("Workload {InstanceId} is held: {Message}", instance.Id, message);
+        await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
+        var held = new WorkloadReconcileOutcome
+        {
+            InstanceId = instance.Id,
+            Action = WorkloadReconcileAction.DeferredMutation,
+            Reason = WorkloadReconcileReason.ConfigurationRequired,
+            ResultingState = instance.State,
+            PendingApply = true,
+            Message = message,
+        };
+        return ApplyGateResult.HoldReference(held);
+    }
+
+    private async Task<ApplyGateResult> ClassifyInSyncAsync(
+        ApplyAttempt attempt, bool referencesChecked, CancellationToken cancellationToken)
+    {
+        var instance = attempt.Instance;
+        if (instance.AppliedSpecHash is not null
+            && Materializes(attempt.Desired.Provider)
+            && HasAdoptedClaim(attempt.Desired))
+        {
+            await MarkAdoptedRetainedVolumesReattachedAsync(instance, attempt.Desired, attempt.Now, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return referencesChecked && instance.AppliedSpecHash is not null
+            ? ApplyGateResult.InSync
+            : ApplyGateResult.Proceed;
+    }
+
+    private bool WithinRejectedSpecCooloff(ApplyAttempt attempt)
+    {
+        if (attempt.Instance.LastRejectedApplyAtUtc is not { } lastRejectedAt
+            || attempt.Now - lastRejectedAt >= RejectedSpecRetryCooloff)
+        {
+            return false;
+        }
+
+        logger.RejectedSpecNotReapplied(attempt.Instance.Id, attempt.Now - lastRejectedAt, RejectedSpecRetryCooloff);
+        return true;
+    }
+
+    private static ApplyGateResult? DeferWhileNotMutable(ApplyAttempt attempt)
+    {
+        var instance = attempt.Instance;
+
         if (instance.State == WorkloadInstanceState.ExternallyManaged)
         {
-            instance.SetDesiredSpecHash(desired.SpecHash, now);
-            return ApplyGateResult.DeferredButRead(new WorkloadReconcileOutcome
-            {
-                InstanceId = instance.Id,
-                Action = WorkloadReconcileAction.DeferredMutation,
-                Reason = WorkloadReconcileReason.ObserveOnly,
-                ResultingState = instance.State,
-                PendingApply = true,
-                Message = "Instance is externally managed (ownership released) — desired spec recorded as pending, runtime untouched.",
-            });
+            return DeferRead(attempt, WorkloadReconcileReason.ObserveOnly,
+                "Instance is externally managed (ownership released) — desired spec recorded as pending, runtime untouched.");
         }
 
         if (instance.State == WorkloadInstanceState.Suspended)
         {
-            instance.SetDesiredSpecHash(desired.SpecHash, now);
             var held = HeldReason(instance);
-            return ApplyGateResult.DeferredButRead(new WorkloadReconcileOutcome
-            {
-                InstanceId = instance.Id,
-                Action = WorkloadReconcileAction.DeferredMutation,
-                Reason = held,
-                ResultingState = instance.State,
-                PendingApply = true,
-                Message = held == WorkloadReconcileReason.OperatorPaused
+            return DeferRead(attempt, held,
+                held == WorkloadReconcileReason.OperatorPaused
                     ? "Instance is operator-paused — desired spec recorded as pending, runtime untouched."
-                    : "Instance is suspended by the host — desired spec recorded as pending, runtime untouched.",
-            });
+                    : "Instance is suspended by the host — desired spec recorded as pending, runtime untouched.");
         }
 
-        if (inputs.Settings.ReconciliationPaused)
+        if (attempt.Inputs.Settings.ReconciliationPaused)
         {
-            instance.SetDesiredSpecHash(desired.SpecHash, now);
-            return ApplyGateResult.DeferredButRead(new WorkloadReconcileOutcome
-            {
-                InstanceId = instance.Id,
-                Action = WorkloadReconcileAction.DeferredMutation,
-                Reason = WorkloadReconcileReason.ReconciliationPaused,
-                ResultingState = instance.State,
-                PendingApply = true,
-                Message = "Reconciliation is paused — desired spec recorded as pending, runtime untouched.",
-            });
+            return DeferRead(attempt, WorkloadReconcileReason.ReconciliationPaused,
+                "Reconciliation is paused — desired spec recorded as pending, runtime untouched.");
         }
 
         if (instance.ObserveOnly)
         {
-            instance.SetDesiredSpecHash(desired.SpecHash, now);
-            return ApplyGateResult.DeferredButRead(new WorkloadReconcileOutcome
-            {
-                InstanceId = instance.Id,
-                Action = WorkloadReconcileAction.DeferredMutation,
-                Reason = WorkloadReconcileReason.ObserveOnly,
-                ResultingState = instance.State,
-                PendingApply = true,
-                Message = "Instance is observe-only — desired spec recorded as pending, runtime untouched.",
-            });
+            return DeferRead(attempt, WorkloadReconcileReason.ObserveOnly,
+                "Instance is observe-only — desired spec recorded as pending, runtime untouched.");
         }
 
         if (!instance.CanMutate)
         {
-            instance.SetDesiredSpecHash(desired.SpecHash, now);
-            var held = new WorkloadReconcileOutcome
-            {
-                InstanceId = instance.Id,
-                Action = WorkloadReconcileAction.DeferredMutation,
-                Reason = WorkloadReconcileReason.UnknownNoMutation,
-                ResultingState = instance.State,
-                PendingApply = true,
-                Message = "Instance cannot mutate in its current state — desired spec recorded as pending.",
-            };
+            instance.SetDesiredSpecHash(attempt.Desired.SpecHash, attempt.Now);
+            var held = DeferredOutcome(instance, WorkloadReconcileReason.UnknownNoMutation,
+                "Instance cannot mutate in its current state — desired spec recorded as pending.");
             return instance.State == WorkloadInstanceState.Unknown
                 ? ApplyGateResult.DeferredButRead(held)
                 : ApplyGateResult.Short(held);
         }
 
-        var restoreHold = instance.RestoreBindingUnresolved;
-        if (!restoreHold
-            && !instance.WasDeployed
-            && !desired.Volumes.Any(v => v.ExistingClaim && !string.IsNullOrWhiteSpace(v.ResourceName)))
+        return null;
+    }
+
+    private static ApplyGateResult DeferRead(
+        ApplyAttempt attempt, WorkloadReconcileReason reason, string message)
+    {
+        attempt.Instance.SetDesiredSpecHash(attempt.Desired.SpecHash, attempt.Now);
+        return ApplyGateResult.DeferredButRead(DeferredOutcome(attempt.Instance, reason, message));
+    }
+
+    private async Task<bool> DeriveRestoreHoldAsync(ApplyAttempt attempt, CancellationToken cancellationToken)
+    {
+        var instance = attempt.Instance;
+        if (instance.RestoreBindingUnresolved)
         {
-            try
-            {
-                if (await retainedVolumeService.AnyActiveClaimByInstanceAsync(instance.Id, cancellationToken).ConfigureAwait(false))
-                {
-                    restoreHold = true;
-                    instance.SetRestoreBindingUnresolved(true, now);
-                    logger.LogWarning(
-                        "Workload {InstanceId} holds an unadopted restore claim but its desired spec carries NO adopted claim (a lost restore binding) — re-deriving the restore hold and RE-SETTING the durable flag (self-heal).",
-                        instance.Id);
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex,
-                    "Could not re-derive the restore hold for workload {InstanceId} (backstop) — proceeding with the ordinary gates.",
-                    instance.Id);
-            }
+            return true;
         }
 
-        if (restoreHold)
+        if (instance.WasDeployed || HasAdoptedClaim(attempt.Desired))
         {
-            instance.SetDesiredSpecHash(desired.SpecHash, now);
-            logger.UnresolvedRestoreBindingHold(instance.Id);
-            const string restoreHoldMessage =
-                "Restore could not be applied — the instance is held and will NOT deploy a fresh empty volume. " +
-                "Uninstall and reinstall to restore (or install without restoring); a restore binding cannot be re-supplied.";
-            TransitionSafely(instance, WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired,
-                restoreHoldMessage, now);
-            return ApplyGateResult.Short(new WorkloadReconcileOutcome
-            {
-                InstanceId = instance.Id,
-                Action = WorkloadReconcileAction.DeferredMutation,
-                Reason = WorkloadReconcileReason.ConfigurationRequired,
-                ResultingState = instance.State,
-                PendingApply = true,
-                Message = restoreHoldMessage,
-            });
+            return false;
         }
 
-        IReadOnlyList<string> missingRequired = hasValidatedIntentReplay
+        try
+        {
+            if (!await retainedVolumeService.AnyActiveClaimByInstanceAsync(instance.Id, cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            instance.SetRestoreBindingUnresolved(true, attempt.Now);
+            logger.LogWarning(
+                "Workload {InstanceId} holds an unadopted restore claim but its desired spec carries NO adopted claim (a lost restore binding) — re-deriving the restore hold and RE-SETTING the durable flag (self-heal).",
+                instance.Id);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex,
+                "Could not re-derive the restore hold for workload {InstanceId} (backstop) — proceeding with the ordinary gates.",
+                instance.Id);
+            return false;
+        }
+    }
+
+    private ApplyGateResult HoldOnUnresolvedRestoreBinding(ApplyAttempt attempt)
+    {
+        var instance = attempt.Instance;
+        instance.SetDesiredSpecHash(attempt.Desired.SpecHash, attempt.Now);
+        logger.UnresolvedRestoreBindingHold(instance.Id);
+        const string restoreHoldMessage =
+            "Restore could not be applied — the instance is held and will NOT deploy a fresh empty volume. " +
+            "Uninstall and reinstall to restore (or install without restoring); a restore binding cannot be re-supplied.";
+        TransitionSafely(instance, WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired,
+            restoreHoldMessage, attempt.Now);
+        return ApplyGateResult.Short(DeferredOutcome(
+            instance, WorkloadReconcileReason.ConfigurationRequired, restoreHoldMessage));
+    }
+
+    private ApplyGateResult? HoldOnMissingRequiredParameters(ApplyAttempt attempt)
+    {
+        IReadOnlyList<string> missingRequired = attempt.HasValidatedIntentReplay
             ? Array.Empty<string>()
-            : MissingRequiredParameters(inputs, renderParameters);
-        if (missingRequired.Count > 0)
+            : MissingRequiredParameters(attempt.Inputs, attempt.RenderParameters);
+        if (missingRequired.Count == 0)
         {
-            instance.SetDesiredSpecHash(desired.SpecHash, now);
-            var summary = string.Join(", ", missingRequired);
-            logger.MissingRequiredParameters(instance.Id, summary);
-            TransitionSafely(instance, WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired,
-                $"Required parameter(s) not yet set: {summary}", now);
-            return ApplyGateResult.Short(new WorkloadReconcileOutcome
-            {
-                InstanceId = instance.Id,
-                Action = WorkloadReconcileAction.DeferredMutation,
-                Reason = WorkloadReconcileReason.ConfigurationRequired,
-                ResultingState = instance.State,
-                PendingApply = true,
-                Message = $"Required parameter(s) not yet set: {summary}",
-            });
+            return null;
         }
 
-        if (!CanApplyFrom(instance.State))
-        {
-            instance.SetDesiredSpecHash(desired.SpecHash, now);
-            logger.StateCannotApplyRuntime(instance.Id, instance.State);
-            return ApplyGateResult.Short(new WorkloadReconcileOutcome
-            {
-                InstanceId = instance.Id,
-                Action = WorkloadReconcileAction.DeferredMutation,
-                Reason = WorkloadReconcileReason.ConfigurationRequired,
-                ResultingState = instance.State,
-                PendingApply = true,
-                Message = $"Instance state {instance.State} cannot apply a runtime yet — desired spec recorded as pending.",
-            });
-        }
+        var instance = attempt.Instance;
+        instance.SetDesiredSpecHash(attempt.Desired.SpecHash, attempt.Now);
+        var summary = string.Join(", ", missingRequired);
+        logger.MissingRequiredParameters(instance.Id, summary);
+        TransitionSafely(instance, WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired,
+            $"Required parameter(s) not yet set: {summary}", attempt.Now);
+        return ApplyGateResult.Short(DeferredOutcome(
+            instance, WorkloadReconcileReason.ConfigurationRequired, $"Required parameter(s) not yet set: {summary}"));
+    }
+
+    private async Task<ApplyGateResult> ApplyToProviderAsync(ApplyAttempt attempt, CancellationToken cancellationToken)
+    {
+        var instance = attempt.Instance;
+        var desired = attempt.Desired;
+        var now = attempt.Now;
 
         if (instance.Provider is null)
         {
@@ -725,7 +871,28 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
                 "Applying desired spec.", now);
         }
 
-        WorkloadApplyResult applyResult;
+        var call = await CallProviderApplyAsync(attempt, cancellationToken).ConfigureAwait(false);
+        if (call.Threw)
+        {
+            return ApplyGateResult.Proceed;
+        }
+
+        var applyResult = call.Result;
+        if (!applyResult.Succeeded)
+        {
+            RecordFailedApply(attempt, applyResult);
+            return ApplyGateResult.Proceed;
+        }
+
+        await RecordAcceptedApplyAsync(attempt, applyResult, cancellationToken).ConfigureAwait(false);
+        return ApplyGateResult.AppliedThenProceed;
+    }
+
+    private readonly record struct ProviderApplyCall(bool Threw, WorkloadApplyResult Result);
+
+    private async Task<ProviderApplyCall> CallProviderApplyAsync(ApplyAttempt attempt, CancellationToken cancellationToken)
+    {
+        var instance = attempt.Instance;
         var progress = new WorkloadApplyProgressReporter(
             async (snapshot, ct) =>
             {
@@ -736,43 +903,52 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             cancellationToken);
         try
         {
-            applyResult = await provider.ApplyAsync(desired, progress, cancellationToken).ConfigureAwait(false);
+            var result = await attempt.Provider.ApplyAsync(attempt.Desired, progress, cancellationToken).ConfigureAwait(false);
+            return new ProviderApplyCall(Threw: false, result);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex,
                 "Apply THREW for workload {InstanceId} — treating as a failed apply (provider bound on attempt; drift persists, status pass classifies).",
                 instance.Id);
-            StartDeployOfFailedNewSpec();
-            RecordDeployFailure(ex.Message);
-            return ApplyGateResult.Proceed;
+            StartDeployOfFailedNewSpec(attempt);
+            RecordDeployFailure(attempt, ex.Message);
+            return new ProviderApplyCall(Threw: true, default!);
         }
         finally
         {
             await progress.DrainAsync().ConfigureAwait(false);
         }
+    }
 
-        if (!applyResult.Succeeded)
+    private void RecordFailedApply(ApplyAttempt attempt, WorkloadApplyResult applyResult)
+    {
+        var instance = attempt.Instance;
+        logger.LogWarning(
+            "Apply failed for workload {InstanceId}: {Reason} {Message}",
+            instance.Id, applyResult.Reason, applyResult.Message);
+
+        if (applyResult.Reason is WorkloadApplyReason.Rejected or WorkloadApplyReason.FieldManagerConflict)
         {
-            logger.LogWarning(
-                "Apply failed for workload {InstanceId}: {Reason} {Message}",
-                instance.Id, applyResult.Reason, applyResult.Message);
-
-            if (applyResult.Reason is WorkloadApplyReason.Rejected or WorkloadApplyReason.FieldManagerConflict)
-            {
-                instance.MarkSpecRejected(now);
-                TransitionSafely(
-                    instance,
-                    WorkloadInstanceState.Failed,
-                    WorkloadStateReason.SpecRejected,
-                    applyResult.Message ?? "The provider rejected the desired spec.",
-                    now);
-            }
-
-            StartDeployOfFailedNewSpec();
-            RecordDeployFailure(applyResult.Message ?? applyResult.Reason.ToString());
-            return ApplyGateResult.Proceed;
+            instance.MarkSpecRejected(attempt.Now);
+            TransitionSafely(
+                instance,
+                WorkloadInstanceState.Failed,
+                WorkloadStateReason.SpecRejected,
+                applyResult.Message ?? "The provider rejected the desired spec.",
+                attempt.Now);
         }
+
+        StartDeployOfFailedNewSpec(attempt);
+        RecordDeployFailure(attempt, applyResult.Message ?? applyResult.Reason.ToString());
+    }
+
+    private async Task RecordAcceptedApplyAsync(
+        ApplyAttempt attempt, WorkloadApplyResult applyResult, CancellationToken cancellationToken)
+    {
+        var instance = attempt.Instance;
+        var desired = attempt.Desired;
+        var now = attempt.Now;
 
         if (applyResult.AppliedSpecHash is { } echoed && !string.Equals(echoed, desired.SpecHash, StringComparison.Ordinal))
         {
@@ -783,33 +959,35 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
 
         instance.MarkSpecAccepted(now);
         instance.SetAppliedSpecHash(desired.SpecHash, now);
-        referenceRolloutGuard?.RecordApplied(instance, unpinnedReferences, renderParameters, passwordNames, now);
-        if (!(reappliesHeldSpec && HoldsDeployState()))
+        referenceRolloutGuard?.RecordApplied(
+            instance, attempt.UnpinnedReferences, attempt.RenderParameters, attempt.PasswordNames, now);
+        if (!(attempt.ReappliesHeldSpec && HoldsDeployState(instance)))
         {
             TransitionSafely(instance, WorkloadInstanceState.Deploying, WorkloadStateReason.Provisioning,
                 "Applying desired spec.", now);
         }
 
         await MarkAdoptedRetainedVolumesReattachedAsync(instance, desired, now, cancellationToken).ConfigureAwait(false);
+    }
 
-        return ApplyGateResult.AppliedThenProceed;
+    private static bool HoldsDeployState(WorkloadInstance instance)
+        => instance.State is WorkloadInstanceState.Deploying or WorkloadInstanceState.Degraded;
 
-        bool HoldsDeployState() => instance.State is WorkloadInstanceState.Deploying or WorkloadInstanceState.Degraded;
-
-        void StartDeployOfFailedNewSpec()
+    private static void StartDeployOfFailedNewSpec(ApplyAttempt attempt)
+    {
+        var instance = attempt.Instance;
+        if (!attempt.ReappliesHeldSpec && instance.AppliedSpecHash is null && HoldsDeployState(instance))
         {
-            if (!reappliesHeldSpec && instance.AppliedSpecHash is null && HoldsDeployState())
-            {
-                instance.StartDeployClock(now);
-            }
+            instance.StartDeployClock(attempt.Now);
         }
+    }
 
-        void RecordDeployFailure(string detail)
+    private void RecordDeployFailure(ApplyAttempt attempt, string detail)
+    {
+        var instance = attempt.Instance;
+        if (instance.AppliedSpecHash is null && HoldsDeployState(instance))
         {
-            if (instance.AppliedSpecHash is null && HoldsDeployState())
-            {
-                TransitionSafely(instance, instance.State, instance.StateReason, $"Apply failed: {detail}", now, observed: true);
-            }
+            TransitionSafely(instance, instance.State, instance.StateReason, $"Apply failed: {detail}", attempt.Now, observed: true);
         }
     }
 
@@ -820,31 +998,38 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         IWorkloadProvider provider,
         CancellationToken cancellationToken)
     {
-        if (desired.Network is not { Mode: WorkloadNetworkMode.OperatorNetwork } network)
+        if (desired.Network is not { Mode: WorkloadNetworkMode.OperatorNetwork } network
+            || !Materializes(desired.Provider)
+            || AttachmentCheckSuspended(instance, inputs))
         {
             return null;
         }
 
-        if (!Materializes(desired.Provider))
-        {
-            return null;
-        }
-
-        if (inputs.Settings.ReconciliationPaused
-            || instance.ObserveOnly
-            || instance.State == WorkloadInstanceState.ExternallyManaged
-            || instance.State == WorkloadInstanceState.Suspended)
-        {
-            return null;
-        }
-
-        var pinned = instance.ReadAttachmentPin();
         var attachments = network.Attachments;
         var named = attachments.Count == 0 ? "(none)" : string.Join(", ", attachments);
 
+        if (ParkOnUnacceptedPin(instance, desired, network, named) is { } unaccepted)
+        {
+            return unaccepted;
+        }
+
+        return await ParkOnUnverifiedAttachmentsAsync(instance, desired, provider, attachments, named, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static bool AttachmentCheckSuspended(WorkloadInstance instance, WorkloadReconcileInputs inputs)
+        => inputs.Settings.ReconciliationPaused
+            || instance.ObserveOnly
+            || instance.State == WorkloadInstanceState.ExternallyManaged
+            || instance.State == WorkloadInstanceState.Suspended;
+
+    private WorkloadReconcileOutcome? ParkOnUnacceptedPin(
+        WorkloadInstance instance, WorkloadDesiredSpec desired, ResolvedNetwork network, string named)
+    {
+        var pinned = instance.ReadAttachmentPin();
+
         if (pinned.Verdict == WorkloadDocumentVerdict.Absent)
         {
-            // Fail-closed: an operatorNetwork spec only applies against a network configuration the operator accepted.
             logger.LogWarning(
                 "Workload {InstanceId} applies an operatorNetwork spec ({Attachments}) but has no attachment pin — refusing the apply (fail-closed).",
                 instance.Id, named);
@@ -870,7 +1055,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         }
 
         if (pin.Mode != network.Mode
-            || !pin.AttachmentNames.SequenceEqual(attachments, StringComparer.Ordinal))
+            || !pin.AttachmentNames.SequenceEqual(network.Attachments, StringComparer.Ordinal))
         {
             logger.LogWarning(
                 "Workload {InstanceId}'s attachment pin describes {PinnedMode}/[{PinnedNames}] but the spec about to apply is {DesiredMode}/[{DesiredNames}] — refusing the apply.",
@@ -883,6 +1068,17 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
                 "It is applied once the network is accepted again.");
         }
 
+        return null;
+    }
+
+    private async Task<WorkloadReconcileOutcome?> ParkOnUnverifiedAttachmentsAsync(
+        WorkloadInstance instance,
+        WorkloadDesiredSpec desired,
+        IWorkloadProvider provider,
+        IReadOnlyList<string> attachments,
+        string named,
+        CancellationToken cancellationToken)
+    {
         WorkloadAttachmentExistence existence;
         try
         {
@@ -945,15 +1141,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         string message)
     {
         instance.SetDesiredSpecHash(desired.SpecHash, clock.UtcNow);
-        return new WorkloadReconcileOutcome
-        {
-            InstanceId = instance.Id,
-            Action = WorkloadReconcileAction.DeferredMutation,
-            Reason = reason,
-            ResultingState = instance.State,
-            PendingApply = true,
-            Message = message,
-        };
+        return DeferredOutcome(instance, reason, message);
     }
 
     private static readonly TimeSpan RejectedSpecRetryCooloff = TimeSpan.FromSeconds(30);
@@ -1482,31 +1670,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
 
         if (inputs.WorkloadManifest.Kind == WorkloadKind.ScanPerNode)
         {
-            if (instance.State == WorkloadInstanceState.Suspended)
-            {
-                var heldMessage = instance.StateMessage ?? "Scan suspended — held pending operator/host resume.";
-                var message = string.IsNullOrEmpty(status.Message)
-                    ? heldMessage
-                    : $"{heldMessage} Provider reports: {status.Message}";
-                return (WorkloadInstanceState.Suspended, instance.StateReason, message);
-            }
-
-            if (instance.State == WorkloadInstanceState.ExternallyManaged
-                && Materializes(instance.Provider ?? inputs.EffectiveProvider.Id))
-            {
-                return (WorkloadInstanceState.ExternallyManaged, WorkloadStateReason.ExternalHealthObserved,
-                    status.Message
-                    ?? "Externally managed — Reeve observes but does not manage the disowned runtime (ownership released; managed provider preserved).");
-            }
-
-            if (status.Phase == WorkloadProviderPhase.Running)
-            {
-                return (WorkloadInstanceState.Deploying, WorkloadStateReason.Provisioning, ScanningMessage);
-            }
-
-            var failedNodes = instance.GetLastScanFailedNodes();
-            return (WorkloadInstanceState.Healthy, WorkloadStateReason.HealthObserved,
-                failedNodes.Count > 0 ? FormatPartialScanMessage(failedNodes) : ScanArmedMessage);
+            return ClassifyScanPerNode(instance, inputs, status);
         }
 
         switch (status.Phase)
@@ -1516,73 +1680,138 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
                     status.Message ?? "Provider reports the workload failed.");
 
             case WorkloadProviderPhase.NotFound:
-                if (ReportsMissingAfterDeploy(instance))
-                {
-                    return (WorkloadInstanceState.Failed, WorkloadStateReason.HealthLost,
-                        status.Message ?? "Provider no longer finds the deployed workload.");
-                }
-
-                return FirstDeployStalled(instance, inputs)
-                    ? (WorkloadInstanceState.Degraded, WorkloadStateReason.Provisioning,
-                        $"Deploy stalled for over {StalledMinutes} min: {instance.StateMessage ?? "nothing was applied yet."}")
-                    : (instance.State, instance.StateReason, instance.StateMessage);
+                return ClassifyNotFound(instance, inputs, status);
 
             default:
-                var providerKind = instance.Provider ?? inputs.EffectiveProvider.Id;
-
-                if (instance.State == WorkloadInstanceState.ExternallyManaged
-                    && Materializes(providerKind))
-                {
-                    return (WorkloadInstanceState.ExternallyManaged, WorkloadStateReason.ExternalHealthObserved,
-                        status.Message
-                        ?? "Externally managed — Reeve observes but does not manage the disowned runtime (ownership released; managed provider preserved).");
-                }
-
-                var contribution = await ObserveHealthAsync(instance, inputs, desiredSpecHash, cancellationToken)
+                return await ClassifyObservedAsync(instance, inputs, desiredSpecHash, status, cancellationToken)
                     .ConfigureAwait(false);
-                var versionSkew = await TryClassifyVersionSkewAsync(instance, inputs, contribution, cancellationToken).ConfigureAwait(false);
-                if (versionSkew is { } skew)
-                {
-                    return skew;
-                }
-
-                if (!Materializes(providerKind)
-                    && status.Phase == WorkloadProviderPhase.Ready
-                    && status.ProviderReady)
-                {
-                    if (contribution.Presence.Kind == WorkloadPresenceSignalKind.PresentMismatched)
-                    {
-                        return (WorkloadInstanceState.Deploying, WorkloadStateReason.Provisioning,
-                            "The externally deployed runtime reports a different spec than the current one — re-render "
-                            + "the deployment artifacts and redeploy them.");
-                    }
-
-                    return (WorkloadInstanceState.ExternallyManaged, WorkloadStateReason.ExternalHealthObserved,
-                        status.Message ?? "Externally deployed runtime is live; Reeve observes but does not manage it.");
-                }
-
-                var target = WorkloadHealthEvaluator.EvaluateTarget(
-                    inputs.WorkloadManifest.Health.Mode,
-                    status.ProviderReady,
-                    contribution.Presence,
-                    desiredSpecHash,
-                    instance.State,
-                    instance.StateReason);
-
-                if (target is WorkloadInstanceState.Deploying or WorkloadInstanceState.Degraded)
-                {
-                    var heldOnUnknownPresence = !inputs.WorkloadManifest.Health.Mode.IsLibraryOwned
-                        && status.ProviderReady
-                        && contribution.Presence.Kind == WorkloadPresenceSignalKind.Unknown;
-                    return heldOnUnknownPresence
-                        ? (instance.State, instance.StateReason, instance.StateMessage)
-                        : ClassifyNotReady(instance, status, Materializes(providerKind), inputs.WorkloadManifest.HostRequirements);
-                }
-
-                return target == WorkloadInstanceState.Healthy
-                    ? (target, WorkloadStateReason.HealthObserved, "Provider-ready and health observed.")
-                    : (target, instance.StateReason, instance.StateMessage);
         }
+    }
+
+    private (WorkloadInstanceState Target, WorkloadStateReason Reason, string? Message) ClassifyScanPerNode(
+        WorkloadInstance instance, WorkloadReconcileInputs inputs, WorkloadStatus status)
+    {
+        if (instance.State == WorkloadInstanceState.Suspended)
+        {
+            var heldMessage = instance.StateMessage ?? "Scan suspended — held pending operator/host resume.";
+            var message = string.IsNullOrEmpty(status.Message)
+                ? heldMessage
+                : $"{heldMessage} Provider reports: {status.Message}";
+            return (WorkloadInstanceState.Suspended, instance.StateReason, message);
+        }
+
+        if (instance.State == WorkloadInstanceState.ExternallyManaged
+            && Materializes(instance.Provider ?? inputs.EffectiveProvider.Id))
+        {
+            return ExternallyManagedObserved(status);
+        }
+
+        if (status.Phase == WorkloadProviderPhase.Running)
+        {
+            return (WorkloadInstanceState.Deploying, WorkloadStateReason.Provisioning, ScanningMessage);
+        }
+
+        var failedNodes = instance.GetLastScanFailedNodes();
+        return (WorkloadInstanceState.Healthy, WorkloadStateReason.HealthObserved,
+            failedNodes.Count > 0 ? FormatPartialScanMessage(failedNodes) : ScanArmedMessage);
+    }
+
+    private static (WorkloadInstanceState Target, WorkloadStateReason Reason, string? Message) ExternallyManagedObserved(
+        WorkloadStatus status)
+        => (WorkloadInstanceState.ExternallyManaged, WorkloadStateReason.ExternalHealthObserved,
+            status.Message
+            ?? "Externally managed — Reeve observes but does not manage the disowned runtime (ownership released; managed provider preserved).");
+
+    private (WorkloadInstanceState Target, WorkloadStateReason Reason, string? Message) ClassifyNotFound(
+        WorkloadInstance instance, WorkloadReconcileInputs inputs, WorkloadStatus status)
+    {
+        if (ReportsMissingAfterDeploy(instance))
+        {
+            return (WorkloadInstanceState.Failed, WorkloadStateReason.HealthLost,
+                status.Message ?? "Provider no longer finds the deployed workload.");
+        }
+
+        return FirstDeployStalled(instance, inputs)
+            ? (WorkloadInstanceState.Degraded, WorkloadStateReason.Provisioning,
+                $"Deploy stalled for over {StalledMinutes} min: {instance.StateMessage ?? "nothing was applied yet."}")
+            : (instance.State, instance.StateReason, instance.StateMessage);
+    }
+
+    private async Task<(WorkloadInstanceState Target, WorkloadStateReason Reason, string? Message)> ClassifyObservedAsync(
+        WorkloadInstance instance,
+        WorkloadReconcileInputs inputs,
+        string? desiredSpecHash,
+        WorkloadStatus status,
+        CancellationToken cancellationToken)
+    {
+        var providerKind = instance.Provider ?? inputs.EffectiveProvider.Id;
+
+        if (instance.State == WorkloadInstanceState.ExternallyManaged
+            && Materializes(providerKind))
+        {
+            return ExternallyManagedObserved(status);
+        }
+
+        var contribution = await ObserveHealthAsync(instance, inputs, desiredSpecHash, cancellationToken)
+            .ConfigureAwait(false);
+        var versionSkew = await TryClassifyVersionSkewAsync(instance, inputs, contribution, cancellationToken).ConfigureAwait(false);
+        if (versionSkew is { } skew)
+        {
+            return skew;
+        }
+
+        if (!Materializes(providerKind)
+            && status.Phase == WorkloadProviderPhase.Ready
+            && status.ProviderReady)
+        {
+            return ClassifyExternallyDeployed(status, contribution);
+        }
+
+        var target = WorkloadHealthEvaluator.EvaluateTarget(
+            inputs.WorkloadManifest.Health.Mode,
+            status.ProviderReady,
+            contribution.Presence,
+            desiredSpecHash,
+            instance.State,
+            instance.StateReason);
+
+        if (target is WorkloadInstanceState.Deploying or WorkloadInstanceState.Degraded)
+        {
+            return ClassifyNotHealthy(instance, inputs, status, contribution, Materializes(providerKind));
+        }
+
+        return target == WorkloadInstanceState.Healthy
+            ? (target, WorkloadStateReason.HealthObserved, "Provider-ready and health observed.")
+            : (target, instance.StateReason, instance.StateMessage);
+    }
+
+    private static (WorkloadInstanceState Target, WorkloadStateReason Reason, string? Message) ClassifyExternallyDeployed(
+        WorkloadStatus status, WorkloadHealthContribution contribution)
+    {
+        if (contribution.Presence.Kind == WorkloadPresenceSignalKind.PresentMismatched)
+        {
+            return (WorkloadInstanceState.Deploying, WorkloadStateReason.Provisioning,
+                "The externally deployed runtime reports a different spec than the current one — re-render "
+                + "the deployment artifacts and redeploy them.");
+        }
+
+        return (WorkloadInstanceState.ExternallyManaged, WorkloadStateReason.ExternalHealthObserved,
+            status.Message ?? "Externally deployed runtime is live; Reeve observes but does not manage it.");
+    }
+
+    private (WorkloadInstanceState Target, WorkloadStateReason Reason, string? Message) ClassifyNotHealthy(
+        WorkloadInstance instance,
+        WorkloadReconcileInputs inputs,
+        WorkloadStatus status,
+        WorkloadHealthContribution contribution,
+        bool materializes)
+    {
+        var heldOnUnknownPresence = !inputs.WorkloadManifest.Health.Mode.IsLibraryOwned
+            && status.ProviderReady
+            && contribution.Presence.Kind == WorkloadPresenceSignalKind.Unknown;
+        return heldOnUnknownPresence
+            ? (instance.State, instance.StateReason, instance.StateMessage)
+            : ClassifyNotReady(instance, status, materializes, inputs.WorkloadManifest.HostRequirements);
     }
 
     private int StalledMinutes => (int)Math.Round(options.DeployStalledAfter.TotalMinutes);

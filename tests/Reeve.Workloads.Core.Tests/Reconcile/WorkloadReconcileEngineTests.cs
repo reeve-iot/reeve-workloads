@@ -811,6 +811,84 @@ public sealed class WorkloadReconcileEngineTests
     }
 
     [Fact]
+    public async Task A_restore_hold_check_that_cannot_reach_the_store_falls_back_to_the_ordinary_gates_and_applies()
+    {
+        var instance = NewInstance(state: WorkloadInstanceState.PendingConfiguration);
+        var harness = new Harness().WithDesiredHash("hash-v1");
+        harness.RetainedVolumeService.ThrowOnAnyActiveClaim = true;
+        var engine = harness.Build();
+
+        var outcome = await engine.ReconcileInstanceAsync(instance);
+
+        outcome.Action.Should().Be(WorkloadReconcileAction.Applied);
+        harness.Provider.ApplyCountFor(instance.Id).Should().Be(1);
+        instance.RestoreBindingUnresolved.Should().BeFalse("an unanswered backstop never invents a hold");
+    }
+
+    [Fact]
+    public async Task An_apply_that_throws_leaves_the_drift_for_the_next_pass_to_apply_again()
+    {
+        var instance = NewInstance(state: WorkloadInstanceState.Deploying);
+        var harness = new Harness().WithDesiredHash("hash-new");
+        harness.ThrowingProvider.ThrowApplyCount = 1;
+        var engine = harness.Build();
+
+        var first = await engine.ReconcileInstanceAsync(instance);
+
+        first.Action.Should().NotBe(WorkloadReconcileAction.Applied);
+        instance.AppliedSpecHash.Should().BeNull("the apply threw, so the drift stays");
+        harness.Provider.ApplyCountFor(instance.Id).Should().Be(0, "the throwing apply created nothing");
+        instance.State.Should().Be(WorkloadInstanceState.Deploying);
+        instance.StateMessage.Should().Be("Apply failed: apply threw (test) — provider unreachable/timeout mid-apply");
+        instance.DeployStartedAtUtc.Should().NotBeNull("the new spec's first attempt starts the deploy clock");
+
+        var second = await engine.ReconcileInstanceAsync(instance);
+
+        second.Action.Should().Be(WorkloadReconcileAction.Applied);
+        instance.AppliedSpecHash.Should().Be("hash-new");
+    }
+
+    [Fact]
+    public async Task A_failing_intent_lookup_marks_the_instance_Failed_without_applying()
+    {
+        var instance = NewInstance(state: WorkloadInstanceState.Deploying);
+        var harness = new Harness { ActiveIntentFault = new InvalidOperationException("intent store unavailable (test)") }
+            .WithDesiredHash("hash-v1");
+        var engine = harness.Build();
+
+        var outcome = await engine.ReconcileInstanceAsync(instance);
+
+        outcome.Reason.Should().Be(WorkloadReconcileReason.DesiredSpecComputeFailed);
+        instance.State.Should().Be(WorkloadInstanceState.Failed);
+        harness.Provider.ApplyCountFor(instance.Id).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_instance_in_sync_with_an_adopted_volume_marks_the_retained_row_reattached()
+    {
+        const string adoptedPvc = "reeve-wl-zwave-zwave-js-state-deadbeef";
+        var retainedRowId = Guid.NewGuid();
+        var instance = NewInstance(state: WorkloadInstanceState.Deploying);
+        instance.SetDesiredSpecHash("hash-restore", DateTimeOffset.UtcNow);
+        var harness = new Harness
+        {
+            ManifestVolumes = new[]
+            {
+                new WorkloadVolume { Id = "state", MountPath = "/data", Size = "1Gi", Criticality = VolumeCriticality.Critical },
+            },
+            ResolvedParameters = new Dictionary<string, string?>(StringComparer.Ordinal) { ["existingClaim.state"] = adoptedPvc },
+        }.WithDesiredHash("hash-restore");
+        harness.PreApply(instance, "hash-restore");
+        harness.RetainedVolumeService.SeedActive(retainedRowId, GroupId, WorkloadId, "state", adoptedPvc);
+        var engine = harness.Build();
+
+        await engine.ReconcileInstanceAsync(instance);
+
+        harness.Provider.ApplyCountFor(instance.Id).Should().Be(1, "only the pre-apply: nothing drifted");
+        harness.RetainedVolumeService.ReattachedById.Should().Contain(retainedRowId);
+    }
+
+    [Fact]
     public async Task A_resolved_required_parameter_lets_the_instance_apply()
     {
         var instance = NewInstance(state: WorkloadInstanceState.PendingConfiguration);
@@ -2594,6 +2672,8 @@ public sealed class WorkloadReconcileEngineTests
 
         public WorkloadDesiredSpec? ActiveIntentTarget { get; set; }
 
+        public Exception? ActiveIntentFault { get; set; }
+
         public bool ResolverThrows { get; set; }
 
         public Exception ResolverException { get; set; } =
@@ -2681,9 +2761,11 @@ public sealed class WorkloadReconcileEngineTests
                 Clock,
                 Logger,
                 RetainedVolumeService,
-                ActiveIntentTarget is null
-                    ? new Reeve.Workloads.Abstractions.NullActiveWorkloadIntentProvider()
-                    : new StubActiveIntentProvider(ActiveIntentTarget),
+                ActiveIntentFault is not null
+                    ? new FaultingActiveIntentProvider(ActiveIntentFault)
+                    : ActiveIntentTarget is null
+                        ? new Reeve.Workloads.Abstractions.NullActiveWorkloadIntentProvider()
+                        : new StubActiveIntentProvider(ActiveIntentTarget),
                 ParameterReferenceResolver ?? new NoWorkloadParameterReferenceResolver(),
                 new WorkloadParameterSecretCodec(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider()),
                 null,
@@ -2794,6 +2876,12 @@ public sealed class WorkloadReconcileEngineTests
             => Task.FromResult<WorkloadDesiredSpec?>(target);
     }
 
+    private sealed class FaultingActiveIntentProvider(Exception exception) : IActiveWorkloadIntentProvider
+    {
+        public Task<WorkloadDesiredSpec?> TryGetActiveTargetSpecAsync(Guid pluginInstanceId, string workloadId, CancellationToken cancellationToken)
+            => throw exception;
+    }
+
     private sealed class ThrowingDesiredSpecResolver(Exception exception) : IDesiredSpecResolver
     {
         public Task<WorkloadDesiredSpec> ResolveAsync(
@@ -2872,8 +2960,12 @@ public sealed class WorkloadReconcileEngineTests
                                                            && r.IsActive
                                                            && r.ClaimedByWorkloadInstanceId is not null
                                                            && r.ClaimedByWorkloadInstanceId != excludingClaimingInstanceId));
+        public bool ThrowOnAnyActiveClaim { get; set; }
+
         public Task<bool> AnyActiveClaimByInstanceAsync(Guid claimingWorkloadInstanceId, CancellationToken cancellationToken = default)
-            => Task.FromResult(activeByPluginType.Any(r => r.IsActive && r.ClaimedByWorkloadInstanceId == claimingWorkloadInstanceId));
+            => ThrowOnAnyActiveClaim
+                ? throw new InvalidOperationException("retained-volume store unavailable (test)")
+                : Task.FromResult(activeByPluginType.Any(r => r.IsActive && r.ClaimedByWorkloadInstanceId == claimingWorkloadInstanceId));
         public Task<IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.RetainedVolume>> ListActiveBySourceInstanceAsync(Guid sourceWorkloadInstanceId, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.RetainedVolume>>(
                 activeByPluginType.Where(r => r.SourceWorkloadInstanceId == sourceWorkloadInstanceId && r.IsActive).ToList());
