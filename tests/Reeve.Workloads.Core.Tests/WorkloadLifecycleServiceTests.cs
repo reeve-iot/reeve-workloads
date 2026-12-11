@@ -812,6 +812,7 @@ public sealed class WorkloadLifecycleServiceTests
 
         (await act.Should().ThrowAsync<WorkloadParameterValidationException>()).Which.Message
             .Should().Contain("is already claimed by another install");
+        h.Retained.ReleaseAttempts.Should().Be(1, "the claim taken before the failure was handed back, and the handing back failed");
     }
 
     [Fact]
@@ -3628,6 +3629,8 @@ public sealed class WorkloadLifecycleServiceTests
 
         public bool ThrowOnRelease { get; set; }
 
+        public int ReleaseAttempts { get; private set; }
+
         public Task<bool> TryClaimForRestoreAsync(Guid retainedVolumeId, Guid claimingWorkloadInstanceId, CancellationToken cancellationToken = default)
         {
             if (ThrowOnClaim)
@@ -3652,6 +3655,7 @@ public sealed class WorkloadLifecycleServiceTests
 
         public Task<int> ReleaseClaimsForInstanceAsync(Guid claimingWorkloadInstanceId, CancellationToken cancellationToken = default)
         {
+            ReleaseAttempts++;
             if (ThrowOnRelease)
             {
                 throw new InvalidOperationException("claim release failed (test)");

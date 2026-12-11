@@ -838,6 +838,9 @@ public sealed class WorkloadReconcileEngineTests
         first.Action.Should().NotBe(WorkloadReconcileAction.Applied);
         instance.AppliedSpecHash.Should().BeNull("the apply threw, so the drift stays");
         harness.Provider.ApplyCountFor(instance.Id).Should().Be(0, "the throwing apply created nothing");
+        instance.State.Should().Be(WorkloadInstanceState.Deploying);
+        instance.StateMessage.Should().Be("Apply failed: apply threw (test) — provider unreachable/timeout mid-apply");
+        instance.DeployStartedAtUtc.Should().NotBeNull("the new spec's first attempt starts the deploy clock");
 
         var second = await engine.ReconcileInstanceAsync(instance);
 

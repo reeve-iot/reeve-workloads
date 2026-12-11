@@ -871,12 +871,13 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
                 "Applying desired spec.", now);
         }
 
-        var applyResult = await CallProviderApplyAsync(attempt, cancellationToken).ConfigureAwait(false);
-        if (applyResult is null)
+        var call = await CallProviderApplyAsync(attempt, cancellationToken).ConfigureAwait(false);
+        if (call.Threw)
         {
             return ApplyGateResult.Proceed;
         }
 
+        var applyResult = call.Result;
         if (!applyResult.Succeeded)
         {
             RecordFailedApply(attempt, applyResult);
@@ -887,7 +888,9 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         return ApplyGateResult.AppliedThenProceed;
     }
 
-    private async Task<WorkloadApplyResult?> CallProviderApplyAsync(ApplyAttempt attempt, CancellationToken cancellationToken)
+    private readonly record struct ProviderApplyCall(bool Threw, WorkloadApplyResult Result);
+
+    private async Task<ProviderApplyCall> CallProviderApplyAsync(ApplyAttempt attempt, CancellationToken cancellationToken)
     {
         var instance = attempt.Instance;
         var progress = new WorkloadApplyProgressReporter(
@@ -900,7 +903,8 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             cancellationToken);
         try
         {
-            return await attempt.Provider.ApplyAsync(attempt.Desired, progress, cancellationToken).ConfigureAwait(false);
+            var result = await attempt.Provider.ApplyAsync(attempt.Desired, progress, cancellationToken).ConfigureAwait(false);
+            return new ProviderApplyCall(Threw: false, result);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -909,7 +913,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
                 instance.Id);
             StartDeployOfFailedNewSpec(attempt);
             RecordDeployFailure(attempt, ex.Message);
-            return null;
+            return new ProviderApplyCall(Threw: true, default!);
         }
         finally
         {
