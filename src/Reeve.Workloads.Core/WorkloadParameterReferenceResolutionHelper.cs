@@ -114,9 +114,6 @@ public static class WorkloadParameterReferenceResolutionHelper
     private static void RequireEnteredByOperator(
         IReadOnlyDictionary<string, string?> operatorValues, string parameterName, string reference)
     {
-        // Only a value the operator entered is ever resolved. A reference that comes from the manifest's own
-        // default would let a plugin publisher name any secret the host can reach and have it injected into the
-        // publisher's container.
         if (!operatorValues.TryGetValue(parameterName, out var entered) || !string.Equals(entered, reference, StringComparison.Ordinal))
         {
             throw new WorkloadParameterReferenceResolutionException(parameterName, reference,
