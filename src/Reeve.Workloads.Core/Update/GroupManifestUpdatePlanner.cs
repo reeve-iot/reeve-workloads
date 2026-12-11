@@ -174,161 +174,20 @@ public sealed class GroupManifestUpdatePlanner : IWorkloadUpdatePlanner
             .ToDictionary(workload => workload.Id, workload => workload, StringComparer.Ordinal)
             ?? new Dictionary<string, WorkloadManifest>(StringComparer.Ordinal);
 
-        var items = new List<WorkloadUpdatePlanItem>();
-        var targetSpecMap = new Dictionary<string, WorkloadDesiredSpec>(StringComparer.Ordinal);
-        var previousSpecMap = new Dictionary<string, WorkloadDesiredSpec>(StringComparer.Ordinal);
-        var previousResolvedParameters = new Dictionary<string, IReadOnlyDictionary<string, string?>>(StringComparer.Ordinal);
-        var previousStoredParameters = new Dictionary<string, IReadOnlyDictionary<string, string?>>(StringComparer.Ordinal);
-        var candidateResolvedParameters = new Dictionary<string, IReadOnlyDictionary<string, string?>>(StringComparer.Ordinal);
-        var candidateStoredParameters = new Dictionary<string, IReadOnlyDictionary<string, string?>>(StringComparer.Ordinal);
-        var candidateUnpinnedReferences = new Dictionary<string, IReadOnlyDictionary<string, string?>>(StringComparer.Ordinal);
-        var previousUnpinnedReferences = new Dictionary<string, IReadOnlyDictionary<string, string?>>(StringComparer.Ordinal);
-        var ambiguousExistingClaimKeys = WorkloadDeploymentParameterScope.AmbiguousExistingClaimKeys(candidateDeployment);
-        var fromDigests = new Dictionary<string, string?>(StringComparer.Ordinal);
-        var toDigests = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var run = new PlanRun(
+            groupInstanceId, groupId, candidateVersion, fromVersion, intentId, submittedParameters, adoptingWorkloads,
+            settings, installationId, instances, instanceByWorkload, unboundWorkloadProvider, previousByWorkload,
+            WorkloadDeploymentParameterScope.AmbiguousExistingClaimKeys(candidateDeployment));
+        var plan = new PlanAccumulator();
 
         foreach (var candidateWorkload in candidateDeployment.Workloads)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var instance = instanceByWorkload.GetValueOrDefault(candidateWorkload.Id);
-            if (instance is { State: WorkloadInstanceState.Terminating }
-                && instances.Any(row => row.State != WorkloadInstanceState.Terminating))
-            {
-                throw new InvalidOperationException(
-                    $"Workload '{candidateWorkload.Id}' of module instance {groupInstanceId} is still being torn down "
-                    + "after an earlier version dropped it, and version "
-                    + $"'{candidateVersion}' declares it again. The update can start once that teardown has finished "
-                    + $"and the workload's row is gone{(instance.StateMessage is { Length: > 0 } why ? $" (teardown: {why})" : string.Empty)}.");
-            }
-
-            var providerId = instance?.Provider ?? unboundWorkloadProvider ?? throw new InvalidOperationException(
-                $"Module instance {groupInstanceId} has workloads bound to different providers; an update cannot "
-                + $"choose one for workload '{candidateWorkload.Id}', which is not bound yet.");
-            var provider = providerRegistry.Describe(providerId);
-            var namer = namers.For(providerId);
-            var instanceId = instance?.Id
-                ?? (intentId is { } intent ? AddedWorkloadInstanceId(intent, candidateWorkload.Id) : Guid.NewGuid());
-
-            var isOwnershipReleased = instance?.IsOwnershipReleased(providerRegistry) == true;
-            var storedParams = instance?.GetResolvedParameters()
-                ?? (IReadOnlyDictionary<string, string?>)new Dictionary<string, string?>(StringComparer.Ordinal);
-            var storedManifest = previousByWorkload.GetValueOrDefault(candidateWorkload.Id) ?? candidateWorkload;
-            var builder = new DeployableParameterBuilder(parameterSecrets, parameterReferenceResolver);
-            var referenceScope = DeployableParameterBuilder.Scope(candidateWorkload.Id, groupId, groupInstanceId, instance?.Id);
-            var previousBuild = await builder.BuildAsync(candidateWorkload, storedParams, provider,
-                DeployableParameterApplyContext.UpdateCandidate,
-                storedSchema: storedManifest, cancellationToken: cancellationToken, referenceScope: referenceScope).ConfigureAwait(false);
-            LogIgnoredRestoreBindings(candidateWorkload, instanceId, storedParams, submittedParameters, ambiguousExistingClaimKeys);
-            var submittedBuild = await builder.BuildAsync(candidateWorkload, storedParams, provider,
-                DeployableParameterApplyContext.UpdateCandidate,
-                submittedParameters, ambiguousExistingClaimKeys, storedManifest,
-                cancellationToken: cancellationToken, referenceScope: referenceScope).ConfigureAwait(false);
-
-            var candidateOperatorParams = adoptingWorkloads?.Contains(candidateWorkload.Id) == true
-                ? DropAdoptedResourceAxes(
-                    submittedBuild.Stored, previousByWorkload.GetValueOrDefault(candidateWorkload.Id), candidateWorkload)
-                : submittedBuild.Stored;
-
-            var previousResolution = previousBuild;
-            var candidateResolution = ReferenceEquals(candidateOperatorParams, submittedBuild.Stored)
-                ? submittedBuild
-                : ResolveAdoptedCandidate(candidateWorkload, candidateOperatorParams, submittedBuild, provider);
-            var previousResolved = previousResolution.Values;
-            var candidateResolved = candidateResolution.Values;
-
-            var targetBootstrap = await BootstrapAsync(
-                groupId, candidateWorkload, instanceId, provider.Id, candidateVersion, namer, cancellationToken)
-                .ConfigureAwait(false);
-
-            var targetSpec = WorkloadDesiredSpecFactory.ComputeWithParameterReferences(
-                candidateWorkload,
-                settings,
-                candidateResolved,
-                instance is null
-                    ? candidateResolution.ReferencesForHash
-                    : UnpinnedReferenceRolloutGuard.ProjectReferencesForHash(instance, candidateResolution.ReferencesForHash),
-                targetBootstrap,
-                provider,
-                namer,
-                groupInstanceId,
-                groupId,
-                instanceId,
-                installationId,
-                productImages);
-
-            WorkloadDesiredSpec? previousSpec = null;
-            IReadOnlyDictionary<string, string?> previousUnpinned = previousResolution.UnpinnedReferences;
-            if (previousByWorkload.TryGetValue(candidateWorkload.Id, out var previousWorkload))
-            {
-                var previousWorkloadResolution = await builder.BuildAsync(
-                    previousWorkload, storedParams, provider, DeployableParameterApplyContext.RollbackTargetRender,
-                    storedSchema: storedManifest,
-                    cancellationToken: cancellationToken, referenceScope: referenceScope).ConfigureAwait(false);
-                var previousWorkloadResolved = previousWorkloadResolution.Values;
-                previousUnpinned = previousWorkloadResolution.UnpinnedReferences;
-                var previousBootstrap = await BootstrapAsync(
-                    groupId, previousWorkload, instanceId, provider.Id, fromVersion, namer, cancellationToken)
-                    .ConfigureAwait(false);
-                previousSpec = WorkloadDesiredSpecFactory.ComputeWithParameterReferences(
-                    previousWorkload,
-                    settings,
-                    previousWorkloadResolved,
-                    instance is null
-                        ? previousWorkloadResolution.ReferencesForHash
-                        : UnpinnedReferenceRolloutGuard.ProjectReferencesForHash(instance, previousWorkloadResolution.ReferencesForHash),
-                    previousBootstrap,
-                    provider,
-                    namer,
-                    groupInstanceId,
-                    groupId,
-                    instanceId,
-                    installationId,
-                    productImages);
-                fromDigests[candidateWorkload.Id] = previousWorkload.Image.Digest;
-            }
-
-            var reference = instance?.Provider is not null
-                ? WorkloadRef.FromInstance(instance)
-                : WorkloadRef.FromDesiredSpec(targetSpec);
-
-            if (isOwnershipReleased)
-            {
-                logger.SkippingFrozenWorkload(
-                    candidateWorkload.Id, instance!.Id, instance.State, groupInstanceId, fromVersion, candidateVersion);
-            }
-            else
-            {
-                var current = CurrentDeclaration(previousWorkload, candidateWorkload);
-                items.Add(new WorkloadUpdatePlanItem
-                {
-                    WorkloadId = candidateWorkload.Id,
-                    Reference = reference,
-                    TargetSpec = targetSpec,
-                    PreviousSpec = previousSpec,
-                    CurrentExtensions = current.Extensions,
-                    CandidateExtensions = candidateWorkload.Extensions,
-                    Certification = certification.CertificationFor(candidateWorkload),
-                    PreviousCertification = certification.CertificationFor(previousWorkload ?? candidateWorkload),
-                });
-            }
-
-            targetSpecMap[candidateWorkload.Id] = targetSpec;
-            if (previousSpec is not null)
-            {
-                previousSpecMap[candidateWorkload.Id] = previousSpec;
-            }
-            previousResolvedParameters[candidateWorkload.Id] = previousResolved;
-            previousStoredParameters[candidateWorkload.Id] = storedParams;
-            candidateResolvedParameters[candidateWorkload.Id] = candidateResolved;
-            candidateStoredParameters[candidateWorkload.Id] = OperatorSuppliedValues(
-                candidateOperatorParams, candidateResolved, storedManifest, candidateWorkload);
-            candidateUnpinnedReferences[candidateWorkload.Id] = candidateResolution.UnpinnedReferences;
-            previousUnpinnedReferences[candidateWorkload.Id] = previousUnpinned;
-            toDigests[candidateWorkload.Id] = candidateWorkload.Image.Digest;
+            await PlanWorkloadAsync(run, plan, candidateWorkload, cancellationToken).ConfigureAwait(false);
         }
 
-        var candidateRequirements = WorkloadRequirementsFacts.FromSpecs(targetSpecMap);
+        var candidateRequirements = WorkloadRequirementsFacts.FromSpecs(plan.TargetSpecs);
 
         return new WorkloadUpdatePlan
         {
@@ -340,25 +199,210 @@ public sealed class GroupManifestUpdatePlanner : IWorkloadUpdatePlanner
             PreviousManifest = previousDeployment ?? FallbackPrevious(candidateDeployment, previousRead.Refused),
             PreviousUnreadable = previousDeployment is null && previousRead.Refused,
             CandidateManifest = candidateDeployment,
-            PreviousRequirements = WorkloadRequirementsFacts.FromSpecs(previousSpecMap),
+            PreviousRequirements = WorkloadRequirementsFacts.FromSpecs(plan.PreviousSpecs),
             CandidateRequirements = candidateRequirements,
             RequirementsFingerprint = WorkloadRequirementsFacts.Fingerprint(candidateRequirements),
-            PreviousResolvedParameters = previousResolvedParameters,
-            PreviousStoredParameters = previousStoredParameters,
+            PreviousResolvedParameters = plan.PreviousResolvedParameters,
+            PreviousStoredParameters = plan.PreviousStoredParameters,
             PreviousPasswordParameterNames = previousByWorkload.ToDictionary(
                 pair => pair.Key,
                 pair => (IReadOnlyList<string>)WorkloadPasswordNames.For(pair.Value).ToArray(),
                 StringComparer.Ordinal),
-            CandidateResolvedParameters = candidateResolvedParameters,
-            CandidateStoredParameters = candidateStoredParameters,
-            CandidateUnpinnedReferences = candidateUnpinnedReferences,
-            PreviousUnpinnedReferences = previousUnpinnedReferences,
-            Workloads = items,
-            TargetSpecs = targetSpecMap,
-            PreviousSpecs = previousSpecMap,
-            FromDigests = fromDigests,
-            ToDigests = toDigests,
+            CandidateResolvedParameters = plan.CandidateResolvedParameters,
+            CandidateStoredParameters = plan.CandidateStoredParameters,
+            CandidateUnpinnedReferences = plan.CandidateUnpinnedReferences,
+            PreviousUnpinnedReferences = plan.PreviousUnpinnedReferences,
+            Workloads = plan.Items,
+            TargetSpecs = plan.TargetSpecs,
+            PreviousSpecs = plan.PreviousSpecs,
+            FromDigests = plan.FromDigests,
+            ToDigests = plan.ToDigests,
         };
+    }
+
+    private async Task PlanWorkloadAsync(
+        PlanRun run, PlanAccumulator plan, WorkloadManifest candidateWorkload, CancellationToken cancellationToken)
+    {
+        var instance = run.InstanceByWorkload.GetValueOrDefault(candidateWorkload.Id);
+        EnsureNotBeingTornDown(run, candidateWorkload, instance);
+
+        var providerId = instance?.Provider ?? run.UnboundWorkloadProvider ?? throw new InvalidOperationException(
+            $"Module instance {run.GroupInstanceId} has workloads bound to different providers; an update cannot "
+            + $"choose one for workload '{candidateWorkload.Id}', which is not bound yet.");
+        var provider = providerRegistry.Describe(providerId);
+        var namer = namers.For(providerId);
+        var instanceId = instance?.Id
+            ?? (run.IntentId is { } intent ? AddedWorkloadInstanceId(intent, candidateWorkload.Id) : Guid.NewGuid());
+
+        var isOwnershipReleased = instance?.IsOwnershipReleased(providerRegistry) == true;
+        var storedParams = instance?.GetResolvedParameters()
+            ?? (IReadOnlyDictionary<string, string?>)new Dictionary<string, string?>(StringComparer.Ordinal);
+        var storedManifest = run.PreviousByWorkload.GetValueOrDefault(candidateWorkload.Id) ?? candidateWorkload;
+        var builder = new DeployableParameterBuilder(parameterSecrets, parameterReferenceResolver);
+        var referenceScope = DeployableParameterBuilder.Scope(
+            candidateWorkload.Id, run.GroupId, run.GroupInstanceId, instance?.Id);
+        var previousBuild = await builder.BuildAsync(candidateWorkload, storedParams, provider,
+            DeployableParameterApplyContext.UpdateCandidate,
+            storedSchema: storedManifest, cancellationToken: cancellationToken, referenceScope: referenceScope).ConfigureAwait(false);
+        LogIgnoredRestoreBindings(candidateWorkload, instanceId, storedParams, run.SubmittedParameters, run.AmbiguousExistingClaimKeys);
+        var submittedBuild = await builder.BuildAsync(candidateWorkload, storedParams, provider,
+            DeployableParameterApplyContext.UpdateCandidate,
+            run.SubmittedParameters, run.AmbiguousExistingClaimKeys, storedManifest,
+            cancellationToken: cancellationToken, referenceScope: referenceScope).ConfigureAwait(false);
+
+        var candidateOperatorParams = run.AdoptingWorkloads?.Contains(candidateWorkload.Id) == true
+            ? DropAdoptedResourceAxes(
+                submittedBuild.Stored, run.PreviousByWorkload.GetValueOrDefault(candidateWorkload.Id), candidateWorkload)
+            : submittedBuild.Stored;
+
+        var previousResolution = previousBuild;
+        var candidateResolution = ReferenceEquals(candidateOperatorParams, submittedBuild.Stored)
+            ? submittedBuild
+            : ResolveAdoptedCandidate(candidateWorkload, candidateOperatorParams, submittedBuild, provider);
+        var previousResolved = previousResolution.Values;
+        var candidateResolved = candidateResolution.Values;
+
+        var targetBootstrap = await BootstrapAsync(
+            run.GroupId, candidateWorkload, instanceId, provider.Id, run.CandidateVersion, namer, cancellationToken)
+            .ConfigureAwait(false);
+
+        var targetSpec = RenderSpec(run, candidateWorkload, instance, instanceId, provider, namer, targetBootstrap, candidateResolution);
+
+        WorkloadDesiredSpec? previousSpec = null;
+        IReadOnlyDictionary<string, string?> previousUnpinned = previousResolution.UnpinnedReferences;
+        var previousWorkload = run.PreviousByWorkload.GetValueOrDefault(candidateWorkload.Id);
+        if (previousWorkload is not null)
+        {
+            var previousWorkloadResolution = await builder.BuildAsync(
+                previousWorkload, storedParams, provider, DeployableParameterApplyContext.RollbackTargetRender,
+                storedSchema: storedManifest,
+                cancellationToken: cancellationToken, referenceScope: referenceScope).ConfigureAwait(false);
+            previousUnpinned = previousWorkloadResolution.UnpinnedReferences;
+            var previousBootstrap = await BootstrapAsync(
+                run.GroupId, previousWorkload, instanceId, provider.Id, run.FromVersion, namer, cancellationToken)
+                .ConfigureAwait(false);
+            previousSpec = RenderSpec(
+                run, previousWorkload, instance, instanceId, provider, namer, previousBootstrap, previousWorkloadResolution);
+            plan.FromDigests[candidateWorkload.Id] = previousWorkload.Image.Digest;
+        }
+
+        var reference = instance?.Provider is not null
+            ? WorkloadRef.FromInstance(instance)
+            : WorkloadRef.FromDesiredSpec(targetSpec);
+
+        if (isOwnershipReleased)
+        {
+            logger.SkippingFrozenWorkload(
+                candidateWorkload.Id, instance!.Id, instance.State, run.GroupInstanceId, run.FromVersion, run.CandidateVersion);
+        }
+        else
+        {
+            plan.Items.Add(new WorkloadUpdatePlanItem
+            {
+                WorkloadId = candidateWorkload.Id,
+                Reference = reference,
+                TargetSpec = targetSpec,
+                PreviousSpec = previousSpec,
+                CurrentExtensions = CurrentDeclaration(previousWorkload, candidateWorkload).Extensions,
+                CandidateExtensions = candidateWorkload.Extensions,
+                Certification = certification.CertificationFor(candidateWorkload),
+                PreviousCertification = certification.CertificationFor(previousWorkload ?? candidateWorkload),
+            });
+        }
+
+        plan.TargetSpecs[candidateWorkload.Id] = targetSpec;
+        if (previousSpec is not null)
+        {
+            plan.PreviousSpecs[candidateWorkload.Id] = previousSpec;
+        }
+
+        plan.PreviousResolvedParameters[candidateWorkload.Id] = previousResolved;
+        plan.PreviousStoredParameters[candidateWorkload.Id] = storedParams;
+        plan.CandidateResolvedParameters[candidateWorkload.Id] = candidateResolved;
+        plan.CandidateStoredParameters[candidateWorkload.Id] = OperatorSuppliedValues(
+            candidateOperatorParams, candidateResolved, storedManifest, candidateWorkload);
+        plan.CandidateUnpinnedReferences[candidateWorkload.Id] = candidateResolution.UnpinnedReferences;
+        plan.PreviousUnpinnedReferences[candidateWorkload.Id] = previousUnpinned;
+        plan.ToDigests[candidateWorkload.Id] = candidateWorkload.Image.Digest;
+    }
+
+    private static void EnsureNotBeingTornDown(PlanRun run, WorkloadManifest candidateWorkload, WorkloadInstance? instance)
+    {
+        if (instance is { State: WorkloadInstanceState.Terminating }
+            && run.Instances.Any(row => row.State != WorkloadInstanceState.Terminating))
+        {
+            throw new InvalidOperationException(
+                $"Workload '{candidateWorkload.Id}' of module instance {run.GroupInstanceId} is still being torn down "
+                + "after an earlier version dropped it, and version "
+                + $"'{run.CandidateVersion}' declares it again. The update can start once that teardown has finished "
+                + $"and the workload's row is gone{(instance.StateMessage is { Length: > 0 } why ? $" (teardown: {why})" : string.Empty)}.");
+        }
+    }
+
+    private WorkloadDesiredSpec RenderSpec(
+        PlanRun run,
+        WorkloadManifest workload,
+        WorkloadInstance? instance,
+        Guid instanceId,
+        WorkloadProviderDescriptor provider,
+        IWorkloadResourceNamer namer,
+        WorkloadBootstrapContext bootstrap,
+        DeployableParameterBuilder.Result resolution)
+        => WorkloadDesiredSpecFactory.ComputeWithParameterReferences(
+            workload,
+            run.Settings,
+            resolution.Values,
+            instance is null
+                ? resolution.ReferencesForHash
+                : UnpinnedReferenceRolloutGuard.ProjectReferencesForHash(instance, resolution.ReferencesForHash),
+            bootstrap,
+            provider,
+            namer,
+            run.GroupInstanceId,
+            run.GroupId,
+            instanceId,
+            run.InstallationId,
+            productImages);
+
+    private sealed record PlanRun(
+        Guid GroupInstanceId,
+        string GroupId,
+        string CandidateVersion,
+        string? FromVersion,
+        Guid? IntentId,
+        IReadOnlyDictionary<string, string?>? SubmittedParameters,
+        HashSet<string>? AdoptingWorkloads,
+        WorkloadOrchestratorSettings Settings,
+        string InstallationId,
+        IReadOnlyList<WorkloadInstance> Instances,
+        IReadOnlyDictionary<string, WorkloadInstance> InstanceByWorkload,
+        WorkloadProviderId? UnboundWorkloadProvider,
+        IReadOnlyDictionary<string, WorkloadManifest> PreviousByWorkload,
+        IReadOnlySet<string> AmbiguousExistingClaimKeys);
+
+    private sealed class PlanAccumulator
+    {
+        public List<WorkloadUpdatePlanItem> Items { get; } = [];
+
+        public Dictionary<string, WorkloadDesiredSpec> TargetSpecs { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, WorkloadDesiredSpec> PreviousSpecs { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, IReadOnlyDictionary<string, string?>> PreviousResolvedParameters { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, IReadOnlyDictionary<string, string?>> PreviousStoredParameters { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, IReadOnlyDictionary<string, string?>> CandidateResolvedParameters { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, IReadOnlyDictionary<string, string?>> CandidateStoredParameters { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, IReadOnlyDictionary<string, string?>> CandidateUnpinnedReferences { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, IReadOnlyDictionary<string, string?>> PreviousUnpinnedReferences { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, string?> FromDigests { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, string?> ToDigests { get; } = new(StringComparer.Ordinal);
     }
 
     /// <summary>The values an update commits for a workload: the operator's own raw values (stored plus submitted;

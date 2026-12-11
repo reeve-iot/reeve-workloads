@@ -74,20 +74,57 @@ public sealed class WorkloadUpdateAbandonService : IWorkloadUpdateAbandonService
             : Judge(intent, cohort);
         if (judgement == Judgement.Refuse)
         {
-            var stage = journal is { Entries: [.., var last] } ? last.StageId : null;
-            var carriesOn = intent.WalkFaultSinceUtc is { } since
-                ? $"Its walk has been failing since {since:u} ({intent.WalkFault}); if it still is at "
-                    + $"{since + WalkFaultEndsAfter:u}, an abandon is taken and the walk ends it where it stands, undoing nothing"
-                : "It keeps going on its own";
-            return WorkloadUpdateAbandonResult.PastThePointOfNoReturn(intent,
-                $"This update is past the point where it can be rolled back: {why}. {carriesOn}"
-                + (stage is null ? "." : $" — its walk stands at stage '{stage}'.")) with { CurrentStage = stage };
+            return PastThePointOfNoReturn(intent, why, journal);
         }
 
         var fromPhase = intent.Phase;
         var now = _clock.UtcNow;
         var reason = BuildReason(actorUserId, fromPhase);
 
+        var outcome = ApplyAbandon(intent, judgement, reason, why, now);
+
+        if (cohort is null)
+        {
+            await _intentRepository.UpdateAsync(intent, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await _intentRepository.SaveCohortDecisionAsync(intent, cohort.Group, cancellationToken).ConfigureAwait(false);
+        }
+
+        _logger.LogWarning(
+            "Update intent {IntentId} (instance {InstanceId}) abandoned by operator {ActorUserId}: {FromPhase} → {ToPhase}.",
+            intent.Id, intent.GroupInstanceId, actorUserId, fromPhase, intent.Phase);
+
+        await WriteAuditAsync(intent, actorUserId, fromPhase, cancellationToken).ConfigureAwait(false);
+
+        await NudgeAfterAbandonAsync(intent, cancellationToken).ConfigureAwait(false);
+
+        return judgement == Judgement.LeaveToTheWalk
+            ? WorkloadUpdateAbandonResult.Abandoned(intent,
+                $"The update is past the point where it can be rolled back: {why}. The abandon is recorded, and the "
+                + "walk ends the update where it stands without undoing anything — this is not finished yet; watch "
+                + "the update until it reports a final outcome, then reconcile the deployment manually and retry the "
+                + "update.")
+            : WorkloadUpdateAbandonResult.Abandoned(intent, OutcomeMessage(outcome, cohort is null, why));
+    }
+
+    private static WorkloadUpdateAbandonResult PastThePointOfNoReturn(
+        WorkloadUpdateIntent intent, string? why, PipelineJournal? journal)
+    {
+        var stage = journal is { Entries: [.., var last] } ? last.StageId : null;
+        var carriesOn = intent.WalkFaultSinceUtc is { } since
+            ? $"Its walk has been failing since {since:u} ({intent.WalkFault}); if it still is at "
+                + $"{since + WalkFaultEndsAfter:u}, an abandon is taken and the walk ends it where it stands, undoing nothing"
+            : "It keeps going on its own";
+        return WorkloadUpdateAbandonResult.PastThePointOfNoReturn(intent,
+            $"This update is past the point where it can be rolled back: {why}. {carriesOn}"
+            + (stage is null ? "." : $" — its walk stands at stage '{stage}'.")) with { CurrentStage = stage };
+    }
+
+    private static WorkloadUpdateAbandonOutcome ApplyAbandon(
+        WorkloadUpdateIntent intent, Judgement judgement, string reason, string? why, DateTimeOffset now)
+    {
         var outcome = intent.Abandon(reason, now);
         if (judgement == Judgement.End)
         {
@@ -105,21 +142,11 @@ public sealed class WorkloadUpdateAbandonService : IWorkloadUpdateAbandonService
             }
         }
 
-        if (cohort is null)
-        {
-            await _intentRepository.UpdateAsync(intent, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            await _intentRepository.SaveCohortDecisionAsync(intent, cohort.Group, cancellationToken).ConfigureAwait(false);
-        }
+        return outcome;
+    }
 
-        _logger.LogWarning(
-            "Update intent {IntentId} (instance {InstanceId}) abandoned by operator {ActorUserId}: {FromPhase} → {ToPhase}.",
-            intent.Id, intent.GroupInstanceId, actorUserId, fromPhase, intent.Phase);
-
-        await WriteAuditAsync(intent, actorUserId, fromPhase, cancellationToken).ConfigureAwait(false);
-
+    private async Task NudgeAfterAbandonAsync(WorkloadUpdateIntent intent, CancellationToken cancellationToken)
+    {
         try
         {
             await _nudge.NudgeAsync(intent.GroupInstanceId, WorkloadUpdateNudgeReasons.Abandoned, cancellationToken).ConfigureAwait(false);
@@ -132,20 +159,13 @@ public sealed class WorkloadUpdateAbandonService : IWorkloadUpdateAbandonService
         {
             _logger.LogWarning(ex, "Reconcile nudge after abandoning intent {IntentId} failed; the walk will pick it up on its idle fallback.", intent.Id);
         }
+    }
 
-        if (judgement == Judgement.LeaveToTheWalk)
-        {
-            return WorkloadUpdateAbandonResult.Abandoned(intent,
-                $"The update is past the point where it can be rolled back: {why}. The abandon is recorded, and the "
-                + "walk ends the update where it stands without undoing anything — this is not finished yet; watch "
-                + "the update until it reports a final outcome, then reconcile the deployment manually and retry the "
-                + "update.");
-        }
-
-        return WorkloadUpdateAbandonResult.Abandoned(intent, outcome switch
+    private static string OutcomeMessage(WorkloadUpdateAbandonOutcome outcome, bool singleInstance, string? why)
+        => outcome switch
         {
             WorkloadUpdateAbandonOutcome.RollbackRequested =>
-                (cohort is null ? "The update is being rolled back to the previous version." : "The update cohort is being rolled back to the previous version.")
+                (singleInstance ? "The update is being rolled back to the previous version." : "The update cohort is being rolled back to the previous version.")
                 + " This is not finished yet — watch the "
                 + "update until it reports a final outcome.",
             WorkloadUpdateAbandonOutcome.EndedWithoutRollback =>
@@ -153,8 +173,7 @@ public sealed class WorkloadUpdateAbandonService : IWorkloadUpdateAbandonService
                 + "reconcile the deployment manually, then retry the update.",
             _ => "The rollback was abandoned and the update is marked failed. The deployment was NOT restored — "
                 + "reconcile it manually, then retry the update.",
-        });
-    }
+        };
 
     private enum Judgement
     {

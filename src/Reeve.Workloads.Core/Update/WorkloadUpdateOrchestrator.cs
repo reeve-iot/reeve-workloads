@@ -77,118 +77,192 @@ internal sealed class WorkloadUpdateOrchestrator
             return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase, "intent is terminal");
         }
 
-        var row = WorkloadUpdateRowReading.Of(intent, _pipeline);
+        var walk = new AdvanceWalk(intent, WorkloadUpdateRowReading.Of(intent, _pipeline));
 
-        WorkloadGroup? trackedGroup = null;
-        WorkloadUpdateCohortReading? cohortReading = null;
-        if (intent.CohortId is { } cohortId)
+        if (intent.CohortId is { } cohortId
+            && await ReadCohortStateAsync(walk, cohortId, cancellationToken).ConfigureAwait(false) is { } cohortStayed)
         {
-            if (_groupRepository is null || _instanceRepository is null)
-            {
-                return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
-                    "cohort walk requires group and instance repositories");
-            }
-
-            var instanceRows = await _instanceRepository
-                .ListByPluginInstanceAsync(intent.GroupInstanceId, cancellationToken).ConfigureAwait(false);
-            var groupIds = instanceRows.Select(instance => instance.GroupId)
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (groupIds.Count != 1)
-            {
-                return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
-                    $"cohort instance '{intent.GroupInstanceId}' has no single group row");
-            }
-
-            trackedGroup = await _groupRepository.GetAsync(groupIds[0], cancellationToken).ConfigureAwait(false);
-            if (trackedGroup is null)
-            {
-                return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
-                    $"cohort group '{groupIds[0]}' was not found");
-            }
-
-            var members = await _intentRepository.GetCohortAsync(cohortId, cancellationToken).ConfigureAwait(false);
-            cohortReading = ReadCohort(trackedGroup, members);
-
-            if (cohortReading.Failing
-                && intent.Phase != WorkloadUpdatePhase.RollingBack
-                && row.Journal is { Direction: PipelineDirection.Forward })
-            {
-                var failedMember = cohortReading.Members.FirstOrDefault(member =>
-                    member.Id != intent.Id && (member.IsTerminal && member.Outcome != WorkloadUpdateOutcome.Completed
-                        || member.ReadStageJournal() is { Verdict: WorkloadDocumentVerdict.Value, Value.Direction: PipelineDirection.Compensating }
-                        || cohortReading.UnaccountedMemberIds.Contains(member.Id))) ?? intent;
-                var reason = $"Update cohort is rolling back because member {failedMember.GroupInstanceId} failed or became unaccounted.";
-                intent.Fail(reason, _clock.UtcNow);
-                _logger.LogWarning("Update intent {IntentId} asked to turn by the cohort veto: {Reason}", intent.Id, reason);
-                row = WorkloadUpdateRowReading.Of(intent, _pipeline);
-            }
+            return cohortStayed;
         }
 
+        if (await SettleBeforePlanAsync(walk, cancellationToken).ConfigureAwait(false) is { } settled)
+        {
+            return settled;
+        }
+
+        if (await BuildPlanAsync(walk, cancellationToken).ConfigureAwait(false) is { } planFaulted)
+        {
+            return planFaulted;
+        }
+
+        if (CohortPlanMismatch(walk) is { } mismatch)
+        {
+            return mismatch;
+        }
+
+        await TurnRollbackJournalAsync(walk, cancellationToken).ConfigureAwait(false);
+
+        if (await EnterNextStageAsync(walk, cancellationToken).ConfigureAwait(false) is { } leftToNextLeader)
+        {
+            return leftToNextLeader;
+        }
+
+        return await RunTickAsync(walk, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<WorkloadUpdateAdvanceResult?> ReadCohortStateAsync(
+        AdvanceWalk walk, Guid cohortId, CancellationToken cancellationToken)
+    {
+        var intent = walk.Intent;
+        if (_groupRepository is null || _instanceRepository is null)
+        {
+            return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
+                "cohort walk requires group and instance repositories");
+        }
+
+        var instanceRows = await _instanceRepository
+            .ListByPluginInstanceAsync(intent.GroupInstanceId, cancellationToken).ConfigureAwait(false);
+        var groupIds = instanceRows.Select(instance => instance.GroupId)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (groupIds.Count != 1)
+        {
+            return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
+                $"cohort instance '{intent.GroupInstanceId}' has no single group row");
+        }
+
+        walk.TrackedGroup = await _groupRepository.GetAsync(groupIds[0], cancellationToken).ConfigureAwait(false);
+        if (walk.TrackedGroup is null)
+        {
+            return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
+                $"cohort group '{groupIds[0]}' was not found");
+        }
+
+        var members = await _intentRepository.GetCohortAsync(cohortId, cancellationToken).ConfigureAwait(false);
+        walk.CohortReading = ReadCohort(walk.TrackedGroup, members);
+        ApplyCohortVeto(walk, walk.CohortReading);
+        return null;
+    }
+
+    private void ApplyCohortVeto(AdvanceWalk walk, WorkloadUpdateCohortReading cohortReading)
+    {
+        var intent = walk.Intent;
+        if (!cohortReading.Failing
+            || intent.Phase == WorkloadUpdatePhase.RollingBack
+            || walk.Row.Journal is not { Direction: PipelineDirection.Forward })
+        {
+            return;
+        }
+
+        var failedMember = FailedMemberOf(intent, cohortReading);
+        var reason = $"Update cohort is rolling back because member {failedMember.GroupInstanceId} failed or became unaccounted.";
+        intent.Fail(reason, _clock.UtcNow);
+        _logger.LogWarning("Update intent {IntentId} asked to turn by the cohort veto: {Reason}", intent.Id, reason);
+        walk.Row = WorkloadUpdateRowReading.Of(intent, _pipeline);
+    }
+
+    private static WorkloadUpdateIntent FailedMemberOf(WorkloadUpdateIntent intent, WorkloadUpdateCohortReading cohortReading)
+        => cohortReading.Members.FirstOrDefault(member =>
+            member.Id != intent.Id && (member.IsTerminal && member.Outcome != WorkloadUpdateOutcome.Completed
+                || member.ReadStageJournal() is { Verdict: WorkloadDocumentVerdict.Value, Value.Direction: PipelineDirection.Compensating }
+                || cohortReading.UnaccountedMemberIds.Contains(member.Id))) ?? intent;
+
+    private async Task<WorkloadUpdateAdvanceResult?> SettleBeforePlanAsync(AdvanceWalk walk, CancellationToken cancellationToken)
+    {
+        var intent = walk.Intent;
         if (intent.Phase == WorkloadUpdatePhase.RollingBack)
         {
-            if (row.Journal is not { } asked)
-            {
-                if (intent.ReadStageJournal() is { Verdict: WorkloadDocumentVerdict.Value, Value: { } stale })
-                {
-                    intent.RecordStageJournal(stale with { Direction = PipelineDirection.Compensating, State = PipelineState.Failed });
-                }
-
-                return await EndAsync(intent,
-                    $"The rollback could not be walked: {row.Why}. The deployment was NOT restored — reconcile it "
-                    + "manually, then retry the update.",
-                    "a rollback nothing recorded ended",
-                    cancellationToken, trackedGroup).ConfigureAwait(false);
-            }
-
-            if (asked.Direction == PipelineDirection.Forward)
-            {
-                if (asked.Entries.Count == 0)
-                {
-                    return await RollBackNothingAsync(intent, cancellationToken, trackedGroup).ConfigureAwait(false);
-                }
-
-                if (WorkloadUpdatePointsOfNoReturn.RefusalToUnwind(asked, _pipeline, cohortReading) is { } refusal)
-                {
-                    if (_lifetime.ApplicationStopping.IsCancellationRequested
-                        && asked.Entries.Any(entry => entry.Direction == PipelineDirection.Forward && _pipeline.Find(entry.StageId) is null))
-                    {
-                        _logger.AbandonAcrossUnregisteredStageLeftToNextLeader(intent.Id);
-                        return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
-                            "the process is stopping; the abandon crosses a stage this build does not register and is left for the next leader");
-                    }
-
-                    var failing = intent.WalkFaultSinceUtc is { } since
-                        ? $" Its walk had been failing since {since:u}: {intent.WalkFault}."
-                        : string.Empty;
-                    var working = asked.Entries[^1] is { State: StageEntryState.Working } last
-                        ? $" Stage '{last.StageId}' was still working and may have taken effect."
-                        : string.Empty;
-                    return await EndAsync(intent,
-                        $"The update was abandoned, but {refusal}.{failing}{working} It was ended where it stood and "
-                        + "nothing was undone — reconcile the deployment manually, then retry the update.",
-                        "abandoned where it could not be unwound",
-                        cancellationToken, trackedGroup).ConfigureAwait(false);
-                }
-
-                if (trackedGroup is not null)
-                {
-                    intent.RecordStageJournal(asked with { Direction = PipelineDirection.Compensating });
-                    await _intentRepository.SaveCohortDecisionAsync(intent, trackedGroup, cancellationToken).ConfigureAwait(false);
-                    row = WorkloadUpdateRowReading.Of(intent, _pipeline);
-                }
-            }
+            return await SettleRollbackAsync(walk, cancellationToken).ConfigureAwait(false);
         }
-        else if (row.Standing == WorkloadUpdateRowStanding.Unaccounted)
+
+        if (walk.Row.Standing == WorkloadUpdateRowStanding.Unaccounted)
         {
             _logger.LogError("Update intent {IntentId} is in {Phase} and cannot be walked here: {Why}; leaving it untouched.",
-                intent.Id, intent.Phase, row.Why);
-            return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase, row.Why ?? "unaccounted");
+                intent.Id, intent.Phase, walk.Row.Why);
+            return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase, walk.Row.Why ?? "unaccounted");
         }
 
-        WorkloadUpdatePlan plan;
+        return null;
+    }
+
+    private async Task<WorkloadUpdateAdvanceResult?> SettleRollbackAsync(AdvanceWalk walk, CancellationToken cancellationToken)
+    {
+        var intent = walk.Intent;
+        if (walk.Row.Journal is not { } asked)
+        {
+            return await EndUnrecordedRollbackAsync(walk, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (asked.Direction != PipelineDirection.Forward)
+        {
+            return null;
+        }
+
+        if (asked.Entries.Count == 0)
+        {
+            return await RollBackNothingAsync(intent, cancellationToken, walk.TrackedGroup).ConfigureAwait(false);
+        }
+
+        if (WorkloadUpdatePointsOfNoReturn.RefusalToUnwind(asked, _pipeline, walk.CohortReading) is { } refusal)
+        {
+            return await EndRefusedAbandonAsync(walk, asked, refusal, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (walk.TrackedGroup is not null)
+        {
+            intent.RecordStageJournal(asked with { Direction = PipelineDirection.Compensating });
+            await _intentRepository.SaveCohortDecisionAsync(intent, walk.TrackedGroup, cancellationToken).ConfigureAwait(false);
+            walk.Row = WorkloadUpdateRowReading.Of(intent, _pipeline);
+        }
+
+        return null;
+    }
+
+    private async Task<WorkloadUpdateAdvanceResult> EndUnrecordedRollbackAsync(AdvanceWalk walk, CancellationToken cancellationToken)
+    {
+        var intent = walk.Intent;
+        if (intent.ReadStageJournal() is { Verdict: WorkloadDocumentVerdict.Value, Value: { } stale })
+        {
+            intent.RecordStageJournal(stale with { Direction = PipelineDirection.Compensating, State = PipelineState.Failed });
+        }
+
+        return await EndAsync(intent,
+            $"The rollback could not be walked: {walk.Row.Why}. The deployment was NOT restored — reconcile it "
+            + "manually, then retry the update.",
+            "a rollback nothing recorded ended",
+            cancellationToken, walk.TrackedGroup).ConfigureAwait(false);
+    }
+
+    private async Task<WorkloadUpdateAdvanceResult> EndRefusedAbandonAsync(
+        AdvanceWalk walk, PipelineJournal asked, string refusal, CancellationToken cancellationToken)
+    {
+        var intent = walk.Intent;
+        if (_lifetime.ApplicationStopping.IsCancellationRequested
+            && asked.Entries.Any(entry => entry.Direction == PipelineDirection.Forward && _pipeline.Find(entry.StageId) is null))
+        {
+            _logger.AbandonAcrossUnregisteredStageLeftToNextLeader(intent.Id);
+            return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
+                "the process is stopping; the abandon crosses a stage this build does not register and is left for the next leader");
+        }
+
+        var failing = intent.WalkFaultSinceUtc is { } since
+            ? $" Its walk had been failing since {since:u}: {intent.WalkFault}."
+            : string.Empty;
+        var working = asked.Entries[^1] is { State: StageEntryState.Working } last
+            ? $" Stage '{last.StageId}' was still working and may have taken effect."
+            : string.Empty;
+        return await EndAsync(intent,
+            $"The update was abandoned, but {refusal}.{failing}{working} It was ended where it stood and "
+            + "nothing was undone — reconcile the deployment manually, then retry the update.",
+            "abandoned where it could not be unwound",
+            cancellationToken, walk.TrackedGroup).ConfigureAwait(false);
+    }
+
+    private async Task<WorkloadUpdateAdvanceResult?> BuildPlanAsync(AdvanceWalk walk, CancellationToken cancellationToken)
+    {
+        var intent = walk.Intent;
         try
         {
-            plan = await _planner
+            var plan = await _planner
                 .BuildPlanAsync(
                     intent.GroupInstanceId,
                     intent.ToVersion,
@@ -198,7 +272,8 @@ internal sealed class WorkloadUpdateOrchestrator
                     new WorkloadUpdatePlanOrigin(intent.FromVersion),
                     cancellationToken)
                 .ConfigureAwait(false);
-            plan = FromWhereItStarted(intent, plan);
+            walk.Plan = FromWhereItStarted(intent, plan);
+            return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -209,7 +284,7 @@ internal sealed class WorkloadUpdateOrchestrator
             _logger.LogWarning(
                 "The host refused the update plan for intent {IntentId} (instance {InstanceId}); staying in {Phase} — {Refusal}",
                 intent.Id, intent.GroupInstanceId, intent.Phase, refused.Reason);
-            return await HandlePlanFailureAsync(intent, row, trackedGroup, cohortReading,
+            return await HandlePlanFailureAsync(intent, walk.Row, walk.TrackedGroup, walk.CohortReading,
                 $"plan unavailable: {refused.Reason}", $"plan unavailable: {refused.Reason}", definitive: true,
                 cancellationToken).ConfigureAwait(false);
         }
@@ -218,7 +293,7 @@ internal sealed class WorkloadUpdateOrchestrator
             _logger.LogWarning(ex,
                 "Could not resolve parameter reference while building update plan for intent {IntentId} (instance {InstanceId}); staying in {Phase} to retry.",
                 intent.Id, intent.GroupInstanceId, intent.Phase);
-            return await HandlePlanFailureAsync(intent, row, trackedGroup, cohortReading,
+            return await HandlePlanFailureAsync(intent, walk.Row, walk.TrackedGroup, walk.CohortReading,
                 $"parameter reference unavailable: {ex.Message}", $"parameter reference unavailable: {ex.Message}",
                 definitive: false, cancellationToken).ConfigureAwait(false);
         }
@@ -227,18 +302,28 @@ internal sealed class WorkloadUpdateOrchestrator
             _logger.LogWarning(ex,
                 "Could not build the update plan for intent {IntentId} (instance {InstanceId}); staying in {Phase} to retry.",
                 intent.Id, intent.GroupInstanceId, intent.Phase);
-            return await HandlePlanFailureAsync(intent, row, trackedGroup, cohortReading,
+            return await HandlePlanFailureAsync(intent, walk.Row, walk.TrackedGroup, walk.CohortReading,
                 "plan unavailable", $"plan unavailable: {ex.Message}", definitive: false,
                 cancellationToken).ConfigureAwait(false);
         }
+    }
 
-        if (intent.CohortId is not null && trackedGroup is not null && !trackedGroup.IsGroup(plan.GroupId))
+    private static WorkloadUpdateAdvanceResult? CohortPlanMismatch(AdvanceWalk walk)
+    {
+        var intent = walk.Intent;
+        if (intent.CohortId is not null && walk.TrackedGroup is not null && !walk.TrackedGroup.IsGroup(walk.Plan.GroupId))
         {
             return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
-                $"cohort plan group '{plan.GroupId}' does not match the instance group '{trackedGroup.GroupId}'");
+                $"cohort plan group '{walk.Plan.GroupId}' does not match the instance group '{walk.TrackedGroup.GroupId}'");
         }
 
-        var journal = row.Journal!;
+        return null;
+    }
+
+    private async Task TurnRollbackJournalAsync(AdvanceWalk walk, CancellationToken cancellationToken)
+    {
+        var intent = walk.Intent;
+        var journal = walk.Row.Journal!;
         if (intent.Phase == WorkloadUpdatePhase.RollingBack && journal.Direction == PipelineDirection.Forward)
         {
             journal = journal with { Direction = PipelineDirection.Compensating };
@@ -246,32 +331,47 @@ internal sealed class WorkloadUpdateOrchestrator
             await _intentRepository.UpdateAsync(intent, cancellationToken).ConfigureAwait(false);
         }
 
-        if (journal is { Direction: PipelineDirection.Forward, State: PipelineState.Running }
-            && (journal.Entries.Count == 0 || journal.Entries[^1].State != StageEntryState.Working)
-            && WorkloadUpdateRowReading.NextForwardStage(journal, _pipeline) is { } next
-            && _pipeline.Find(next) is { } nextStage)
-        {
-            if (!nextStage.Reversibility.IsReversible && _lifetime.ApplicationStopping.IsCancellationRequested)
-            {
-                _logger.StageLeftToNextLeader(intent.Id, next);
-                return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
-                    $"the process is stopping; stage '{next}' cannot be undone once entered and is left for the next leader");
-            }
+        walk.Journal = journal;
+    }
 
-            var entered = new PipelineJournal(
-                [.. journal.Entries, new StageEntry(next, _clock.UtcNow, PipelineDirection.Forward, StageEntryState.Working,
-                    "entered; saved before its first call")],
-                journal.Direction,
-                journal.State);
-            intent.RecordStageJournal(entered);
-            await _intentRepository.UpdateAsync(intent, cancellationToken).ConfigureAwait(false);
-            WarnOnPassingThePointOfNoReturn(intent, journal, entered);
-            journal = entered;
+    private async Task<WorkloadUpdateAdvanceResult?> EnterNextStageAsync(AdvanceWalk walk, CancellationToken cancellationToken)
+    {
+        var intent = walk.Intent;
+        var journal = walk.Journal;
+        if (journal is not { Direction: PipelineDirection.Forward, State: PipelineState.Running }
+            || (journal.Entries.Count != 0 && journal.Entries[^1].State == StageEntryState.Working)
+            || WorkloadUpdateRowReading.NextForwardStage(journal, _pipeline) is not { } next
+            || _pipeline.Find(next) is not { } nextStage)
+        {
+            return null;
         }
 
-        var context = WorkloadUpdateStageContexts.For(intent, plan, cohortReading, trackedGroup, _clock.UtcNow, _pipeline);
-        var directionBefore = journal.Direction;
-        var tick = await _runner.AdvanceAsync(journal, context, cancellationToken).ConfigureAwait(false);
+        if (!nextStage.Reversibility.IsReversible && _lifetime.ApplicationStopping.IsCancellationRequested)
+        {
+            _logger.StageLeftToNextLeader(intent.Id, next);
+            return WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase,
+                $"the process is stopping; stage '{next}' cannot be undone once entered and is left for the next leader");
+        }
+
+        var entered = new PipelineJournal(
+            [.. journal.Entries, new StageEntry(next, _clock.UtcNow, PipelineDirection.Forward, StageEntryState.Working,
+                "entered; saved before its first call")],
+            journal.Direction,
+            journal.State);
+        intent.RecordStageJournal(entered);
+        await _intentRepository.UpdateAsync(intent, cancellationToken).ConfigureAwait(false);
+        WarnOnPassingThePointOfNoReturn(intent, journal, entered);
+        walk.Journal = entered;
+        return null;
+    }
+
+    private async Task<WorkloadUpdateAdvanceResult> RunTickAsync(AdvanceWalk walk, CancellationToken cancellationToken)
+    {
+        var intent = walk.Intent;
+        var context = WorkloadUpdateStageContexts.For(
+            intent, walk.Plan, walk.CohortReading, walk.TrackedGroup, _clock.UtcNow, _pipeline);
+        var directionBefore = walk.Journal.Direction;
+        var tick = await _runner.AdvanceAsync(walk.Journal, context, cancellationToken).ConfigureAwait(false);
         intent.ClearWalkFault();
 
         if (tick.Result == PipelineTickResult.UnknownStage)
@@ -283,29 +383,10 @@ internal sealed class WorkloadUpdateOrchestrator
                     $"the process is stopping; the walk is at stage '{tick.StageId}', which this build does not register, and is left for the next leader");
             }
 
-            var undone = tick.Journal.Direction == PipelineDirection.Compensating ? "nothing further" : "nothing";
-            tick = tick with
-            {
-                Journal = tick.Journal with { State = PipelineState.Failed },
-                Result = PipelineTickResult.Failed,
-                Detail = $"The update's walk is at stage '{tick.StageId}', which this build does not register — a replica "
-                    + $"on another build walked it there. It was ended where it stood and {undone} was undone; redeploy the "
-                    + "plugin at the version you want, then retry the update if it is not already there.",
-            };
+            tick = FailUnknownStage(tick);
         }
 
-        if (directionBefore == PipelineDirection.Forward
-            && tick.Journal.Direction == PipelineDirection.Compensating
-            && WorkloadUpdatePointsOfNoReturn.RefusalToUnwind(tick.Journal with { Direction = PipelineDirection.Forward }, _pipeline, cohortReading)
-                is { } vetoed)
-        {
-            tick = tick with
-            {
-                Journal = tick.Journal with { Direction = PipelineDirection.Forward, State = PipelineState.Failed },
-                Result = PipelineTickResult.Failed,
-                Detail = $"{tick.Detail} ({vetoed})",
-            };
-        }
+        tick = VetoUnwind(tick, directionBefore, walk.CohortReading);
 
         if (tick.Result == PipelineTickResult.WaitingOverBudget)
         {
@@ -316,18 +397,7 @@ internal sealed class WorkloadUpdateOrchestrator
 
         Project(intent, tick);
         intent.RecordStageJournal(tick.Journal);
-        if ((directionBefore == PipelineDirection.Forward
-                && tick.Journal.Direction == PipelineDirection.Compensating
-                || intent.IsTerminal)
-            && intent.CohortId is not null
-            && trackedGroup is not null)
-        {
-            await _intentRepository.SaveCohortDecisionAsync(intent, trackedGroup, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            await _intentRepository.UpdateAsync(intent, cancellationToken).ConfigureAwait(false);
-        }
+        await SaveTickAsync(walk, tick, directionBefore, cancellationToken).ConfigureAwait(false);
 
         var flipped = tick.Journal.Direction != directionBefore;
         var moved = tick.Result is PipelineTickResult.Advanced
@@ -338,6 +408,55 @@ internal sealed class WorkloadUpdateOrchestrator
         return moved || flipped
             ? WorkloadUpdateAdvanceResult.Advanced(intent.Id, intent.Phase, Describe(tick))
             : WorkloadUpdateAdvanceResult.Stayed(intent.Id, intent.Phase, Describe(tick));
+    }
+
+    private static PipelineTick FailUnknownStage(PipelineTick tick)
+    {
+        var undone = tick.Journal.Direction == PipelineDirection.Compensating ? "nothing further" : "nothing";
+        return tick with
+        {
+            Journal = tick.Journal with { State = PipelineState.Failed },
+            Result = PipelineTickResult.Failed,
+            Detail = $"The update's walk is at stage '{tick.StageId}', which this build does not register — a replica "
+                + $"on another build walked it there. It was ended where it stood and {undone} was undone; redeploy the "
+                + "plugin at the version you want, then retry the update if it is not already there.",
+        };
+    }
+
+    private PipelineTick VetoUnwind(PipelineTick tick, PipelineDirection directionBefore, WorkloadUpdateCohortReading? cohortReading)
+    {
+        if (directionBefore != PipelineDirection.Forward
+            || tick.Journal.Direction != PipelineDirection.Compensating
+            || WorkloadUpdatePointsOfNoReturn.RefusalToUnwind(tick.Journal with { Direction = PipelineDirection.Forward }, _pipeline, cohortReading)
+                is not { } vetoed)
+        {
+            return tick;
+        }
+
+        return tick with
+        {
+            Journal = tick.Journal with { Direction = PipelineDirection.Forward, State = PipelineState.Failed },
+            Result = PipelineTickResult.Failed,
+            Detail = $"{tick.Detail} ({vetoed})",
+        };
+    }
+
+    private async Task SaveTickAsync(
+        AdvanceWalk walk, PipelineTick tick, PipelineDirection directionBefore, CancellationToken cancellationToken)
+    {
+        var intent = walk.Intent;
+        if ((directionBefore == PipelineDirection.Forward
+                && tick.Journal.Direction == PipelineDirection.Compensating
+                || intent.IsTerminal)
+            && intent.CohortId is not null
+            && walk.TrackedGroup is not null)
+        {
+            await _intentRepository.SaveCohortDecisionAsync(intent, walk.TrackedGroup, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await _intentRepository.UpdateAsync(intent, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task<WorkloadUpdateAdvanceResult> HandlePlanFailureAsync(
@@ -559,6 +678,21 @@ internal sealed class WorkloadUpdateOrchestrator
         => tick.Detail is { Length: > 0 } detail
             ? $"{tick.StageId}: {detail}"
             : $"{tick.StageId}: {tick.Result}";
+
+    private sealed class AdvanceWalk(WorkloadUpdateIntent intent, WorkloadUpdateRowReading row)
+    {
+        public WorkloadUpdateIntent Intent { get; } = intent;
+
+        public WorkloadUpdateRowReading Row { get; set; } = row;
+
+        public WorkloadGroup? TrackedGroup { get; set; }
+
+        public WorkloadUpdateCohortReading? CohortReading { get; set; }
+
+        public WorkloadUpdatePlan Plan { get; set; } = null!;
+
+        public PipelineJournal Journal { get; set; } = null!;
+    }
 
     private sealed class WorkloadClockTimeProvider(IWorkloadClock clock) : TimeProvider
     {
