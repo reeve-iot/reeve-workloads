@@ -604,6 +604,117 @@ public sealed class KubernetesPatchRevalidatorTests
             }))
             .Should().BeEmpty();
 
+    [Fact]
+    public void PodLevelViolations_AreReportedInTheOrderTheChecksRun()
+    {
+        var violations = Violations(MutatePod(pod =>
+        {
+            pod.HostNetwork = true;
+            pod.HostPID = true;
+            pod.HostIPC = true;
+            pod.ServiceAccountName = "privileged";
+            pod.ShareProcessNamespace = true;
+            pod.SecurityContext = new V1PodSecurityContext
+            {
+                RunAsUser = 0,
+                SupplementalGroups = [10],
+                Sysctls = [new V1Sysctl { Name = "net.ipv4.ip_forward", Value = "1" }],
+                FsGroup = 99,
+            };
+            pod.NodeName = "node-1";
+            pod.HostUsers = false;
+            pod.Tolerations = [new V1Toleration { OperatorProperty = "Exists" }];
+            pod.NodeSelector = new Dictionary<string, string> { ["zone"] = "a" };
+            pod.PriorityClassName = "system-node-critical";
+        }));
+
+        string[] expectedOrder =
+        [
+            "hostNetwork=true", "hostPID=true", "hostIPC=true", "serviceAccountName", "shareProcessNamespace",
+            "runAsUser=0", "supplementalGroups=10", "sysctls", "fsGroup=99",
+            "nodeName", "hostUsers=false", "adds pod tolerations", "nodeSelector 'zone=a'", "priorityClassName",
+        ];
+        var positions = expectedOrder
+            .Select(key => violations.ToList().FindIndex(v => v.Contains(key, StringComparison.Ordinal)))
+            .ToList();
+        positions.Should().OnlyContain(position => position >= 0);
+        positions.Should().BeInAscendingOrder();
+    }
+
+    [Fact]
+    public void APodSecurityContextThatRunsTheGroupAsRoot_IsAViolation()
+        => Violations(MutatePod(p => p.SecurityContext = new V1PodSecurityContext { RunAsGroup = 0 }))
+            .Should().ContainSingle().Which.Should().Contain("runAsGroup=0");
+
+    [Fact]
+    public void AnAffinityOtherThanTheRenderedArchAffinity_IsAViolation()
+        => Violations(MutatePod(p => p.Affinity = new V1Affinity
+            {
+                NodeAffinity = new V1NodeAffinity
+                {
+                    RequiredDuringSchedulingIgnoredDuringExecution = new V1NodeSelector
+                    {
+                        NodeSelectorTerms =
+                        [
+                            new V1NodeSelectorTerm
+                            {
+                                MatchExpressions = [new V1NodeSelectorRequirement { Key = "disk", OperatorProperty = "In", Values = ["ssd"] }],
+                            },
+                        ],
+                    },
+                },
+            }))
+            .Should().ContainSingle().Which.Should().Contain("pod affinity");
+
+    [Fact]
+    public void HostAliases_AreAViolation()
+        => Violations(MutatePod(p => p.HostAliases = [new V1HostAlias { Ip = "10.0.0.1", Hostnames = ["db"] }]))
+            .Should().ContainSingle().Which.Should().Contain("hostAliases");
+
+    [Fact]
+    public void AForeignPriorityClass_IsAViolation()
+        => Violations(MutatePod(p => p.PriorityClassName = "system-cluster-critical"))
+            .Should().ContainSingle().Which.Should().Contain("priorityClassName='system-cluster-critical'");
+
+    [Fact]
+    public void AForeignScheduler_IsAViolation()
+        => Violations(MutatePod(p => p.SchedulerName = "custom-scheduler"))
+            .Should().ContainSingle().Which.Should().Contain("schedulerName='custom-scheduler'");
+
+    [Fact]
+    public void TheDefaultScheduler_IsNotAViolation()
+        => Violations(MutatePod(p => p.SchedulerName = "default-scheduler")).Should().BeEmpty();
+
+    [Fact]
+    public void AnInMemoryEmptyDirVolume_IsAViolation()
+        => Violations(MutatePod(p => p.Volumes =
+            [new V1Volume { Name = "scratch", EmptyDir = new V1EmptyDirVolumeSource { Medium = "Memory" } }]))
+            .Should().ContainSingle().Which.Should().Contain("in-memory emptyDir");
+
+    [Fact]
+    public void AProjectedVolumeReadingAnotherWorkloadsSecretOrAnUndeclaredConfigMap_IsAViolation()
+    {
+        var violations = Violations(MutatePod(p => p.Volumes =
+        [
+            new V1Volume
+            {
+                Name = "projected",
+                Projected = new V1ProjectedVolumeSource
+                {
+                    Sources =
+                    [
+                        new V1VolumeProjection { Secret = new V1SecretProjection { Name = "other-secret" } },
+                        new V1VolumeProjection { ConfigMap = new V1ConfigMapProjection { Name = "other-config" } },
+                    ],
+                },
+            },
+        ]));
+
+        violations.Should().HaveCount(2);
+        violations[0].Should().Contain("secret source referencing 'other-secret'");
+        violations[1].Should().Contain("configMap source referencing 'other-config'");
+    }
+
     private static IReadOnlyList<string> Violations(RenderedKubernetesObjects rendered, WorkloadDesiredSpec? spec = null)
         => Revalidator.Validate(spec ?? Spec(), rendered);
 

@@ -160,6 +160,19 @@ internal sealed class KubernetesPatchRevalidator
 
     private static void ValidatePodLevel(WorkloadDesiredSpec desired, V1PodSpec pod, List<string> violations)
     {
+        ValidatePodHostNamespaces(desired, pod, violations);
+        ValidatePodIdentityAndSharing(pod, violations);
+
+        if (pod.SecurityContext is { } psc)
+        {
+            ValidatePodSecurityContext(desired, psc, violations);
+        }
+
+        ValidatePodPlacementAndRuntime(desired, pod, violations);
+    }
+
+    private static void ValidatePodHostNamespaces(WorkloadDesiredSpec desired, V1PodSpec pod, List<string> violations)
+    {
         if (pod.HostNetwork == true && desired.Network?.HostNetwork != true)
         {
             violations.Add("patch sets pod hostNetwork=true, which the typed spec did not declare (network.hostNetwork).");
@@ -174,7 +187,10 @@ internal sealed class KubernetesPatchRevalidator
         {
             violations.Add("patch sets pod hostIPC=true — the typed schema has no field for host IPC namespace sharing, so the desired spec cannot declare it.");
         }
+    }
 
+    private static void ValidatePodIdentityAndSharing(V1PodSpec pod, List<string> violations)
+    {
         if (!string.IsNullOrEmpty(pod.ServiceAccountName))
         {
             violations.Add($"patch sets pod serviceAccountName='{pod.ServiceAccountName}' — the typed schema has no field for a cluster identity, so the desired spec cannot declare it (runs as a cluster identity).");
@@ -206,64 +222,79 @@ internal sealed class KubernetesPatchRevalidator
         {
             violations.Add("patch sets pod shareProcessNamespace=true — a co-container could then read the app container's process memory/env (including its credentials), so the desired spec cannot declare it.");
         }
+    }
 
+    private static void ValidatePodSecurityContext(WorkloadDesiredSpec desired, V1PodSecurityContext psc, List<string> violations)
+    {
         var resolvedRunAsRoot = desired.Privileges?.RunAsRoot == true;
-        var psc = pod.SecurityContext;
-        if (psc is not null)
+        if (psc.RunAsUser == 0 && !resolvedRunAsRoot)
         {
-            if (psc.RunAsUser == 0 && !resolvedRunAsRoot)
-            {
-                violations.Add("patch sets pod securityContext.runAsUser=0 (root), which the containers inherit and the typed spec did not declare (privileges.runAsRoot).");
-            }
-
-            if (psc.RunAsNonRoot == false && !resolvedRunAsRoot)
-            {
-                violations.Add("patch sets pod securityContext.runAsNonRoot=false, which the containers inherit — the typed spec did not declare running as root (privileges.runAsRoot).");
-            }
-
-            var resolvedGroups = new HashSet<long>(
-                desired.Privileges?.DeviceGroupIds.Select(g => (long)g) ?? Enumerable.Empty<long>());
-            if (desired.Privileges?.FsGroup is { } declaredFsGroup)
-            {
-                resolvedGroups.Add(declaredFsGroup);
-            }
-
-            foreach (var group in psc.SupplementalGroups ?? Enumerable.Empty<long?>())
-            {
-                if (group is not { } gid || !resolvedGroups.Contains(gid))
-                {
-                    var shown = group is { } value ? value.ToString(CultureInfo.InvariantCulture) : "null";
-                    violations.Add($"patch adds pod securityContext.supplementalGroups={shown}, which the typed spec did not declare — a supplementary group opens every device on the node owned by it.");
-                }
-            }
-
-            if (string.Equals(psc.SeccompProfile?.Type, "Unconfined", StringComparison.Ordinal))
-            {
-                violations.Add("patch sets pod securityContext.seccompProfile.type=Unconfined, which the containers inherit — the confining baseline the renderer emits is not optional.");
-            }
-
-            if (psc.Sysctls is { Count: > 0 })
-            {
-                violations.Add("patch sets pod securityContext.sysctls — kernel parameters the typed schema has no field for, so the desired spec cannot declare them.");
-            }
-
-            if (psc.RunAsGroup == 0 && !resolvedRunAsRoot)
-            {
-                violations.Add("patch sets pod securityContext.runAsGroup=0 (root group), which the containers inherit and the typed spec did not declare (privileges.runAsRoot).");
-            }
-
-            if (psc.FsGroup is { } fsGroup && !resolvedGroups.Contains(fsGroup))
-            {
-                violations.Add($"patch sets pod securityContext.fsGroup={fsGroup.ToString(CultureInfo.InvariantCulture)}, which the typed spec did not declare — fsGroup re-owns the mounted volumes and joins the container to that group.");
-            }
-
-            ValidateConfinementProfiles("pod", psc.AppArmorProfile, desired.AppArmorProfile, psc.SeLinuxOptions is not null, violations);
+            violations.Add("patch sets pod securityContext.runAsUser=0 (root), which the containers inherit and the typed spec did not declare (privileges.runAsRoot).");
         }
 
-        ValidatePodPlacementAndRuntime(desired, pod, violations);
+        if (psc.RunAsNonRoot == false && !resolvedRunAsRoot)
+        {
+            violations.Add("patch sets pod securityContext.runAsNonRoot=false, which the containers inherit — the typed spec did not declare running as root (privileges.runAsRoot).");
+        }
+
+        var resolvedGroups = ResolvedGroupIds(desired);
+        ValidateSupplementalGroups(psc, resolvedGroups, violations);
+
+        if (string.Equals(psc.SeccompProfile?.Type, "Unconfined", StringComparison.Ordinal))
+        {
+            violations.Add("patch sets pod securityContext.seccompProfile.type=Unconfined, which the containers inherit — the confining baseline the renderer emits is not optional.");
+        }
+
+        if (psc.Sysctls is { Count: > 0 })
+        {
+            violations.Add("patch sets pod securityContext.sysctls — kernel parameters the typed schema has no field for, so the desired spec cannot declare them.");
+        }
+
+        if (psc.RunAsGroup == 0 && !resolvedRunAsRoot)
+        {
+            violations.Add("patch sets pod securityContext.runAsGroup=0 (root group), which the containers inherit and the typed spec did not declare (privileges.runAsRoot).");
+        }
+
+        if (psc.FsGroup is { } fsGroup && !resolvedGroups.Contains(fsGroup))
+        {
+            violations.Add($"patch sets pod securityContext.fsGroup={fsGroup.ToString(CultureInfo.InvariantCulture)}, which the typed spec did not declare — fsGroup re-owns the mounted volumes and joins the container to that group.");
+        }
+
+        ValidateConfinementProfiles("pod", psc.AppArmorProfile, desired.AppArmorProfile, psc.SeLinuxOptions is not null, violations);
+    }
+
+    private static HashSet<long> ResolvedGroupIds(WorkloadDesiredSpec desired)
+    {
+        var resolvedGroups = new HashSet<long>(
+            desired.Privileges?.DeviceGroupIds.Select(g => (long)g) ?? Enumerable.Empty<long>());
+        if (desired.Privileges?.FsGroup is { } declaredFsGroup)
+        {
+            resolvedGroups.Add(declaredFsGroup);
+        }
+
+        return resolvedGroups;
+    }
+
+    private static void ValidateSupplementalGroups(V1PodSecurityContext psc, HashSet<long> resolvedGroups, List<string> violations)
+    {
+        foreach (var group in psc.SupplementalGroups ?? Enumerable.Empty<long?>())
+        {
+            if (group is not { } gid || !resolvedGroups.Contains(gid))
+            {
+                var shown = group is { } value ? value.ToString(CultureInfo.InvariantCulture) : "null";
+                violations.Add($"patch adds pod securityContext.supplementalGroups={shown}, which the typed spec did not declare — a supplementary group opens every device on the node owned by it.");
+            }
+        }
     }
 
     private static void ValidatePodPlacementAndRuntime(
+        WorkloadDesiredSpec desired, V1PodSpec pod, List<string> violations)
+    {
+        ValidatePodNodeAssignmentAndUserNamespace(desired, pod, violations);
+        ValidatePodScheduling(desired, pod, violations);
+    }
+
+    private static void ValidatePodNodeAssignmentAndUserNamespace(
         WorkloadDesiredSpec desired, V1PodSpec pod, List<string> violations)
     {
         if (!string.IsNullOrEmpty(pod.NodeName))
@@ -294,7 +325,10 @@ internal sealed class KubernetesPatchRevalidator
         {
             violations.Add("patch combines a user namespace with hostNetwork, hostPID or hostIPC, which Kubernetes rejects.");
         }
+    }
 
+    private static void ValidatePodScheduling(WorkloadDesiredSpec desired, V1PodSpec pod, List<string> violations)
+    {
         if (pod.Tolerations is { Count: > 0 })
         {
             violations.Add("patch adds pod tolerations — they place the workload on nodes tainted to exclude it, including control-plane nodes.");
@@ -458,62 +492,72 @@ internal sealed class KubernetesPatchRevalidator
 
         foreach (var volume in pod.Volumes ?? Enumerable.Empty<V1Volume>())
         {
-            if (UnpermittedSourceKind(volume) is { } kind)
+            ValidateVolumeSource(desired, ownClaims, volume, violations);
+            ValidateProjectedSources(desired, volume, violations);
+        }
+    }
+
+    private static void ValidateVolumeSource(
+        WorkloadDesiredSpec desired, HashSet<string> ownClaims, V1Volume volume, List<string> violations)
+    {
+        if (UnpermittedSourceKind(volume) is { } kind)
+        {
+            violations.Add($"patch mounts volume '{volume.Name}' from a '{kind}' source, which the typed schema never grants (only hostPath, emptyDir, configMap, this workload's own secret or PVC, and projected are permitted).");
+        }
+
+        if (string.Equals(volume.EmptyDir?.Medium, "Memory", StringComparison.Ordinal))
+        {
+            violations.Add($"patch mounts volume '{volume.Name}' as an in-memory emptyDir, which the typed schema never grants.");
+        }
+
+        var claimName = volume.PersistentVolumeClaim?.ClaimName;
+        if (!string.IsNullOrEmpty(claimName) && !ownClaims.Contains(claimName))
+        {
+            violations.Add($"patch mounts persistent volume claim '{claimName}' (volume '{volume.Name}'), which is not one this workload declared — that is another workload's data.");
+        }
+
+        var secretName = volume.Secret?.SecretName;
+        if (!string.IsNullOrEmpty(secretName)
+            && !string.Equals(secretName, desired.SecretName, StringComparison.Ordinal))
+        {
+            violations.Add($"patch mounts a secret volume referencing secret '{secretName}', which is not this workload's own secret ('{desired.SecretName}') — in a shared namespace that reads another workload's credentials.");
+        }
+
+        var configMapName = volume.ConfigMap?.Name;
+        if (!string.IsNullOrEmpty(configMapName)
+            && !desired.ConfigMapMounts.Any(m => string.Equals(m.ConfigMapName, configMapName, StringComparison.Ordinal)))
+        {
+            violations.Add($"patch mounts configMap '{configMapName}' (volume '{volume.Name}'), which this workload never declared — in a shared namespace that reads another workload's configuration.");
+        }
+    }
+
+    private static void ValidateProjectedSources(WorkloadDesiredSpec desired, V1Volume volume, List<string> violations)
+    {
+        var projectedSources = volume.Projected?.Sources ?? Enumerable.Empty<V1VolumeProjection>();
+        foreach (var source in projectedSources)
+        {
+            if (source.ServiceAccountToken is not null)
             {
-                violations.Add($"patch mounts volume '{volume.Name}' from a '{kind}' source, which the typed schema never grants (only hostPath, emptyDir, configMap, this workload's own secret or PVC, and projected are permitted).");
+                violations.Add($"patch mounts a projected volume with a serviceAccountToken source (volume '{volume.Name}') — it injects a cluster identity, bypassing the automount gate, so the desired spec cannot declare it.");
             }
 
-            if (string.Equals(volume.EmptyDir?.Medium, "Memory", StringComparison.Ordinal))
+            var projectedSecret = source.Secret?.Name;
+            if (!string.IsNullOrEmpty(projectedSecret)
+                && !string.Equals(projectedSecret, desired.SecretName, StringComparison.Ordinal))
             {
-                violations.Add($"patch mounts volume '{volume.Name}' as an in-memory emptyDir, which the typed schema never grants.");
+                violations.Add($"patch mounts a projected volume with a secret source referencing '{projectedSecret}' (volume '{volume.Name}'), which is not this workload's own secret ('{desired.SecretName}') — it reads another workload's credentials.");
             }
 
-            var claimName = volume.PersistentVolumeClaim?.ClaimName;
-            if (!string.IsNullOrEmpty(claimName) && !ownClaims.Contains(claimName))
+            var projectedConfigMap = source.ConfigMap?.Name;
+            if (!string.IsNullOrEmpty(projectedConfigMap)
+                && !desired.ConfigMapMounts.Any(m => string.Equals(m.ConfigMapName, projectedConfigMap, StringComparison.Ordinal)))
             {
-                violations.Add($"patch mounts persistent volume claim '{claimName}' (volume '{volume.Name}'), which is not one this workload declared — that is another workload's data.");
+                violations.Add($"patch mounts a projected volume with a configMap source referencing '{projectedConfigMap}' (volume '{volume.Name}'), which this workload never declared.");
             }
 
-            var secretName = volume.Secret?.SecretName;
-            if (!string.IsNullOrEmpty(secretName)
-                && !string.Equals(secretName, desired.SecretName, StringComparison.Ordinal))
+            if (UnpermittedProjectionKind(source) is { } projectionKind)
             {
-                violations.Add($"patch mounts a secret volume referencing secret '{secretName}', which is not this workload's own secret ('{desired.SecretName}') — in a shared namespace that reads another workload's credentials.");
-            }
-
-            var configMapName = volume.ConfigMap?.Name;
-            if (!string.IsNullOrEmpty(configMapName)
-                && !desired.ConfigMapMounts.Any(m => string.Equals(m.ConfigMapName, configMapName, StringComparison.Ordinal)))
-            {
-                violations.Add($"patch mounts configMap '{configMapName}' (volume '{volume.Name}'), which this workload never declared — in a shared namespace that reads another workload's configuration.");
-            }
-
-            var projectedSources = volume.Projected?.Sources ?? Enumerable.Empty<V1VolumeProjection>();
-            foreach (var source in projectedSources)
-            {
-                if (source.ServiceAccountToken is not null)
-                {
-                    violations.Add($"patch mounts a projected volume with a serviceAccountToken source (volume '{volume.Name}') — it injects a cluster identity, bypassing the automount gate, so the desired spec cannot declare it.");
-                }
-
-                var projectedSecret = source.Secret?.Name;
-                if (!string.IsNullOrEmpty(projectedSecret)
-                    && !string.Equals(projectedSecret, desired.SecretName, StringComparison.Ordinal))
-                {
-                    violations.Add($"patch mounts a projected volume with a secret source referencing '{projectedSecret}' (volume '{volume.Name}'), which is not this workload's own secret ('{desired.SecretName}') — it reads another workload's credentials.");
-                }
-
-                var projectedConfigMap = source.ConfigMap?.Name;
-                if (!string.IsNullOrEmpty(projectedConfigMap)
-                    && !desired.ConfigMapMounts.Any(m => string.Equals(m.ConfigMapName, projectedConfigMap, StringComparison.Ordinal)))
-                {
-                    violations.Add($"patch mounts a projected volume with a configMap source referencing '{projectedConfigMap}' (volume '{volume.Name}'), which this workload never declared.");
-                }
-
-                if (UnpermittedProjectionKind(source) is { } projectionKind)
-                {
-                    violations.Add($"patch mounts a projected volume with a '{projectionKind}' source (volume '{volume.Name}') — projected sources are an allow-list, and this kind was never reviewed.");
-                }
+                violations.Add($"patch mounts a projected volume with a '{projectionKind}' source (volume '{volume.Name}') — projected sources are an allow-list, and this kind was never reviewed.");
             }
         }
     }
@@ -838,14 +882,21 @@ internal sealed class KubernetesPatchRevalidator
         ResolvedPrivileges? priv, string? desiredAppArmorProfile, HashSet<string> resolvedCaps, string name,
         V1SecurityContext? sc, List<string> violations)
     {
-        var resolvedPrivileged = priv?.EffectivePrivileged == true;
-        var resolvedRunAsRoot = priv?.RunAsRoot == true;
-
         if (sc is null)
         {
             violations.Add($"patch leaves container '{name}' with no securityContext — the hardened baseline (drop ALL, allowPrivilegeEscalation=false, runAsNonRoot=true) was removed, so the container reverts to the insecure runtime default.");
             return;
         }
+
+        ValidateContainerPrivilegeBaseline(priv, name, sc, violations);
+        ValidateContainerCapabilitiesAndSyscalls(priv, desiredAppArmorProfile, resolvedCaps, name, sc, violations);
+    }
+
+    private static void ValidateContainerPrivilegeBaseline(
+        ResolvedPrivileges? priv, string name, V1SecurityContext sc, List<string> violations)
+    {
+        var resolvedPrivileged = priv?.EffectivePrivileged == true;
+        var resolvedRunAsRoot = priv?.RunAsRoot == true;
 
         if (sc.Privileged == true && !resolvedPrivileged)
         {
@@ -868,6 +919,14 @@ internal sealed class KubernetesPatchRevalidator
             var actual = sc.RunAsNonRoot is null ? "absent (non-root not enforced)" : "false";
             violations.Add($"patch leaves container '{name}' securityContext.runAsNonRoot {actual} — the hardened baseline sets it true; removing it reverts to the runtime default, so the container may run as root.");
         }
+
+    }
+
+    private static void ValidateContainerCapabilitiesAndSyscalls(
+        ResolvedPrivileges? priv, string? desiredAppArmorProfile, HashSet<string> resolvedCaps, string name,
+        V1SecurityContext sc, List<string> violations)
+    {
+        var resolvedRunAsRoot = priv?.RunAsRoot == true;
 
         var drop = sc.Capabilities?.Drop;
         if (drop is null || !drop.Contains(DropAll, StringComparer.Ordinal))

@@ -91,10 +91,72 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
             return WorkloadApplyResult.Failed(WorkloadApplyReason.Rejected, credentialReject);
         }
 
-        IKubernetes client;
+        var run = new ApplyRun(spec, settings, ns, credentials, forceConflicts);
+
+        if (await ConnectAsync(run, cancellationToken).ConfigureAwait(false) is { } connectFailure)
+        {
+            return connectFailure;
+        }
+
+        await ResolveAutoPullCredentialAsync(run, cancellationToken).ConfigureAwait(false);
+
+        if (Render(run) is { } renderFailure)
+        {
+            return renderFailure;
+        }
+
+        if (ApplyUnsupportedPodPatch(run) is { } patchFailure)
+        {
+            return patchFailure;
+        }
+
+        if (await ResolveCredentialsAsync(run, cancellationToken).ConfigureAwait(false) is { } credentialFailure)
+        {
+            return credentialFailure;
+        }
+
+        FillSecret(run);
+
+        if (await ApplySecretsAsync(run, cancellationToken).ConfigureAwait(false) is { } secretFailure)
+        {
+            return secretFailure;
+        }
+
+        if (await EnsureClaimsAsync(run, cancellationToken).ConfigureAwait(false) is { } claimFailure)
+        {
+            return claimFailure;
+        }
+
+        if (await DeleteOtherWorkloadKindsAsync(run, cancellationToken).ConfigureAwait(false) is { } kindFailure)
+        {
+            return kindFailure;
+        }
+
+        if (await ApplyWorkloadObjectsAsync(run, cancellationToken).ConfigureAwait(false) is { } objectFailure)
+        {
+            return objectFailure;
+        }
+
+        if (await ApplyScanJobsAsync(run, cancellationToken).ConfigureAwait(false) is { } jobFailure)
+        {
+            return jobFailure;
+        }
+
+        if (run.TerminatingClaims.Count > 0)
+        {
+            return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable,
+                $"persistent volume claim(s) {string.Join(", ", run.TerminatingClaims.Select(n => $"'{n}'"))}: still being deleted (Terminating); the apply retries next pass and ensures the claim once the deletion completes");
+        }
+
+        return WorkloadApplyResult.Applied(run.Spec.SpecHash);
+    }
+
+    private async Task<WorkloadApplyResult?> ConnectAsync(ApplyRun run, CancellationToken cancellationToken)
+    {
         try
         {
-            client = await _clientFactory.CreateClientAsync(cancellationToken).ConfigureAwait(false);
+            run.Client = await _clientFactory.CreateClientAsync(cancellationToken).ConfigureAwait(false);
+            return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -102,70 +164,86 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Apply of instance {InstanceId} could not build the API client.", spec.InstanceId);
+            _logger.LogWarning(ex, "Apply of instance {InstanceId} could not build the API client.", run.Spec.InstanceId);
             return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable, "could not reach the Kubernetes API server");
         }
+    }
 
-        RegistryCredential? autoPullCredential = null;
-        string? autoPullSecretName = null;
-        if (string.IsNullOrWhiteSpace(settings.ImagePullSecretName))
+    private async Task ResolveAutoPullCredentialAsync(ApplyRun run, CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(run.Settings.ImagePullSecretName))
         {
-            autoPullCredential = await ResolveImagePullFallbackAsync(spec.Image, cancellationToken).ConfigureAwait(false);
-            if (autoPullCredential is not null)
-            {
-                autoPullSecretName = spec.SecretName + AutoImagePullSecretSuffix;
-            }
+            return;
         }
 
-        RenderedKubernetesObjects rendered;
+        run.AutoPullCredential = await ResolveImagePullFallbackAsync(run.Spec.Image, cancellationToken).ConfigureAwait(false);
+        if (run.AutoPullCredential is not null)
+        {
+            run.AutoPullSecretName = run.Spec.SecretName + AutoImagePullSecretSuffix;
+        }
+    }
+
+    private WorkloadApplyResult? Render(ApplyRun run)
+    {
         try
         {
-            rendered = _renderer.Render(
-                spec,
+            run.Rendered = _renderer.Render(
+                run.Spec,
                 new KubernetesRenderContext
                 {
-                    Namespace = ns,
-                    ImagePullSecretName = settings.ImagePullSecretName,
-                    DefaultStorageClassName = settings.DefaultStorageClassName,
-                    AutoImagePullSecretName = autoPullSecretName,
+                    Namespace = run.Namespace,
+                    ImagePullSecretName = run.Settings.ImagePullSecretName,
+                    DefaultStorageClassName = run.Settings.DefaultStorageClassName,
+                    AutoImagePullSecretName = run.AutoPullSecretName,
                 },
-                spec.ScanReadyNodeNames,
-                spec.PendingScanRunId);
+                run.Spec.ScanReadyNodeNames,
+                run.Spec.PendingScanRunId);
+            return null;
         }
         catch (WorkloadResourceRenderException ex)
         {
-            _logger.LogError(ex, "Apply of instance {InstanceId} refused: {Reason}", spec.InstanceId, ex.Message);
+            _logger.LogError(ex, "Apply of instance {InstanceId} refused: {Reason}", run.Spec.InstanceId, ex.Message);
             return WorkloadApplyResult.Failed(WorkloadApplyReason.Rejected, ex.Message);
         }
+    }
 
-        if (spec.UnsupportedPodPatch is { } patch)
+    private WorkloadApplyResult? ApplyUnsupportedPodPatch(ApplyRun run)
+    {
+        if (run.Spec.UnsupportedPodPatch is not { } patch)
         {
-            if (!settings.AllowUnsupportedOverrides)
-            {
-                return WorkloadApplyResult.Failed(
-                    WorkloadApplyReason.Rejected,
-                    "workload uses unsupportedPodPatch but allowUnsupportedOverrides is off");
-            }
-
-            try
-            {
-                rendered = _patchApplier.Apply(rendered, patch.PatchJson);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
-            {
-                return WorkloadApplyResult.Failed(
-                    WorkloadApplyReason.Rejected,
-                    $"unsupportedPodPatch could not be applied: {ex.Message}");
-            }
-
-            var violations = _patchRevalidator.Validate(spec, rendered);
-            if (violations.Count > 0)
-            {
-                return WorkloadApplyResult.Failed(
-                    WorkloadApplyReason.Rejected,
-                    "unsupportedPodPatch escalates beyond the desired spec's resolved privileges: " + string.Join("; ", violations));
-            }
+            return null;
         }
+
+        if (!run.Settings.AllowUnsupportedOverrides)
+        {
+            return WorkloadApplyResult.Failed(
+                WorkloadApplyReason.Rejected,
+                "workload uses unsupportedPodPatch but allowUnsupportedOverrides is off");
+        }
+
+        try
+        {
+            run.Rendered = _patchApplier.Apply(run.Rendered, patch.PatchJson);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            return WorkloadApplyResult.Failed(
+                WorkloadApplyReason.Rejected,
+                $"unsupportedPodPatch could not be applied: {ex.Message}");
+        }
+
+        var violations = _patchRevalidator.Validate(run.Spec, run.Rendered);
+        return violations.Count > 0
+            ? WorkloadApplyResult.Failed(
+                WorkloadApplyReason.Rejected,
+                "unsupportedPodPatch escalates beyond the desired spec's resolved privileges: " + string.Join("; ", violations))
+            : null;
+    }
+
+    private async Task<WorkloadApplyResult?> ResolveCredentialsAsync(ApplyRun run, CancellationToken cancellationToken)
+    {
+        var credentials = run.Credentials;
+        var spec = run.Spec;
 
         IReadOnlyDictionary<string, string> held;
         try
@@ -173,7 +251,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
             held = credentials.Credentials.Count == 0
                 ? new Dictionary<string, string>(StringComparer.Ordinal)
                 : await _objectClient
-                    .ReadSecretValuesAsync(client, ns, spec.SecretName, credentials.Names, cancellationToken)
+                    .ReadSecretValuesAsync(run.Client, run.Namespace, spec.SecretName, credentials.Names, cancellationToken)
                     .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -186,123 +264,18 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
             return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable, "could not read the workload's existing credentials");
         }
 
-        IReadOnlyDictionary<string, string> resolved = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (credentials.Credentials.Count > 0)
+        if (credentials.Credentials.Count == 0)
         {
-            try
-            {
-                using var scope = _scopeFactory.CreateScope();
-                resolved = await credentials
-                    .ResolveAsync(scope.ServiceProvider.GetRequiredService<IWorkloadCredentialPort>(), spec.InstanceId, held, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Resolving the workload credentials failed for instance {InstanceId}.", spec.InstanceId);
-                return WorkloadApplyResult.Failed(WorkloadApplyReason.Error, "could not resolve the workload's credentials");
-            }
+            return null;
         }
 
-        rendered.Secret.StringData ??= new System.Collections.Generic.Dictionary<string, string>();
-        foreach (var credential in credentials.Credentials)
-        {
-            foreach (var name in credential.Names)
-            {
-                rendered.Secret.StringData[name] = resolved.GetValueOrDefault(credential.CredentialId, string.Empty);
-            }
-        }
-
-        if (WorkloadSpecCredentials.Digest(resolved) is { } credentialDigest
-            && (rendered.Deployment?.Spec?.Template ?? rendered.DaemonSet?.Spec?.Template) is { } template)
-        {
-            template.Metadata ??= new k8s.Models.V1ObjectMeta();
-            template.Metadata.Annotations ??= new System.Collections.Generic.Dictionary<string, string>();
-            template.Metadata.Annotations[KubernetesWorkloadRenderer.CredentialDigestAnnotationKey] = credentialDigest;
-        }
-
-        foreach (var kv in spec.SecretMaterial)
-        {
-            rendered.Secret.StringData[kv.Key] = kv.Value;
-        }
-
-        var secretName = rendered.Secret.Metadata?.Name ?? spec.SecretName;
-        var secretOutcome = await _objectClient
-            .ServerSideApplyAsync(client, ns, KubernetesObjectKind.Secret, secretName,
-                KubernetesJson.Serialize(rendered.Secret), FieldManager, force: forceConflicts, cancellationToken)
-            .ConfigureAwait(false);
-        if (MapNonSuccess(secretOutcome) is { } secretFail)
-        {
-            return secretFail;
-        }
-
-        if (rendered.ImagePullSecret is { } pullSecret && autoPullCredential is not null)
-        {
-            pullSecret.StringData ??= new System.Collections.Generic.Dictionary<string, string>();
-            pullSecret.StringData[DockerConfigJsonKey] =
-                BuildDockerConfigJson(autoPullCredential.HostPattern, autoPullCredential.Username, autoPullCredential.Token);
-
-            var pullSecretName = pullSecret.Metadata?.Name ?? autoPullSecretName!;
-            var pullOutcome = await _objectClient
-                .ServerSideApplyAsync(client, ns, KubernetesObjectKind.Secret, pullSecretName,
-                    KubernetesJson.Serialize(pullSecret), FieldManager, force: forceConflicts, cancellationToken)
-                .ConfigureAwait(false);
-            if (MapNonSuccess(pullOutcome) is { } pullFail)
-            {
-                return pullFail;
-            }
-        }
-
-        var adoptedClaimNames = spec.Volumes
-            .Where(v => v.ExistingClaim && !string.IsNullOrWhiteSpace(v.ResourceName))
-            .Select(v => v.ResourceName.Trim())
-            .ToHashSet(StringComparer.Ordinal);
-
-        var terminatingClaims = new List<string>();
-        foreach (var pvc in rendered.PersistentVolumeClaims)
-        {
-            var isAdoptedClaim = pvc.Metadata?.Name is { Length: > 0 } pvcName && adoptedClaimNames.Contains(pvcName);
-            try
-            {
-                await _objectClient.EnsurePvcAsync(client, ns, pvc, isAdoptedClaim, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (KubernetesPvcTerminatingException ex)
-            {
-                _logger.PvcTerminating(ex.ClaimName, spec.InstanceId);
-                terminatingClaims.Add(ex.ClaimName);
-            }
-            catch (InvalidOperationException ex) when (isAdoptedClaim)
-            {
-                _logger.LogWarning(ex,
-                    "Restore apply for instance {InstanceId} FAILED: adopted claim PVC {Pvc} does not exist (fail-closed).",
-                    spec.InstanceId, pvc.Metadata?.Name);
-                return WorkloadApplyResult.Failed(WorkloadApplyReason.Rejected, ex.Message);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Ensuring PVC {Pvc} failed for instance {InstanceId}.",
-                    pvc.Metadata?.Name, spec.InstanceId);
-                return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable,
-                    $"could not ensure persistent volume claim '{pvc.Metadata?.Name}'");
-            }
-        }
-
-        var keptKind = rendered.Deployment is not null ? KubernetesObjectKind.Deployment
-            : rendered.DaemonSet is not null ? KubernetesObjectKind.DaemonSet
-            : KubernetesObjectKind.Job;
         try
         {
-            await _objectClient
-                .DeleteOtherWorkloadKindsAsync(
-                    client, ns, DefaultWorkloadResourceNamer.Instance.InstanceSelectorLabels(spec.InstanceId), keptKind, cancellationToken)
+            using var scope = _scopeFactory.CreateScope();
+            run.Resolved = await credentials
+                .ResolveAsync(scope.ServiceProvider.GetRequiredService<IWorkloadCredentialPort>(), spec.InstanceId, held, cancellationToken)
                 .ConfigureAwait(false);
+            return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -310,78 +283,220 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Removing the objects of a previous workload kind failed for instance {InstanceId}.", spec.InstanceId);
+            _logger.LogWarning(ex, "Resolving the workload credentials failed for instance {InstanceId}.", spec.InstanceId);
+            return WorkloadApplyResult.Failed(WorkloadApplyReason.Error, "could not resolve the workload's credentials");
+        }
+    }
+
+    private static void FillSecret(ApplyRun run)
+    {
+        var rendered = run.Rendered;
+        rendered.Secret.StringData ??= new System.Collections.Generic.Dictionary<string, string>();
+        foreach (var credential in run.Credentials.Credentials)
+        {
+            foreach (var name in credential.Names)
+            {
+                rendered.Secret.StringData[name] = run.Resolved.GetValueOrDefault(credential.CredentialId, string.Empty);
+            }
+        }
+
+        if (WorkloadSpecCredentials.Digest(run.Resolved) is { } credentialDigest
+            && (rendered.Deployment?.Spec?.Template ?? rendered.DaemonSet?.Spec?.Template) is { } template)
+        {
+            template.Metadata ??= new k8s.Models.V1ObjectMeta();
+            template.Metadata.Annotations ??= new System.Collections.Generic.Dictionary<string, string>();
+            template.Metadata.Annotations[KubernetesWorkloadRenderer.CredentialDigestAnnotationKey] = credentialDigest;
+        }
+
+        foreach (var kv in run.Spec.SecretMaterial)
+        {
+            rendered.Secret.StringData[kv.Key] = kv.Value;
+        }
+    }
+
+    private async Task<WorkloadApplyResult?> ApplySecretsAsync(ApplyRun run, CancellationToken cancellationToken)
+    {
+        var rendered = run.Rendered;
+        var secretName = rendered.Secret.Metadata?.Name ?? run.Spec.SecretName;
+        if (await ApplyObjectAsync(run, KubernetesObjectKind.Secret, secretName, rendered.Secret, cancellationToken)
+                .ConfigureAwait(false) is { } secretFail)
+        {
+            return secretFail;
+        }
+
+        if (rendered.ImagePullSecret is not { } pullSecret || run.AutoPullCredential is not { } autoPullCredential)
+        {
+            return null;
+        }
+
+        pullSecret.StringData ??= new System.Collections.Generic.Dictionary<string, string>();
+        pullSecret.StringData[DockerConfigJsonKey] =
+            BuildDockerConfigJson(autoPullCredential.HostPattern, autoPullCredential.Username, autoPullCredential.Token);
+
+        var pullSecretName = pullSecret.Metadata?.Name ?? run.AutoPullSecretName!;
+        return await ApplyObjectAsync(run, KubernetesObjectKind.Secret, pullSecretName, pullSecret, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<WorkloadApplyResult?> EnsureClaimsAsync(ApplyRun run, CancellationToken cancellationToken)
+    {
+        var adoptedClaimNames = run.Spec.Volumes
+            .Where(v => v.ExistingClaim && !string.IsNullOrWhiteSpace(v.ResourceName))
+            .Select(v => v.ResourceName.Trim())
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var pvc in run.Rendered.PersistentVolumeClaims)
+        {
+            var isAdoptedClaim = pvc.Metadata?.Name is { Length: > 0 } pvcName && adoptedClaimNames.Contains(pvcName);
+            try
+            {
+                await _objectClient.EnsurePvcAsync(run.Client, run.Namespace, pvc, isAdoptedClaim, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (KubernetesPvcTerminatingException ex)
+            {
+                _logger.PvcTerminating(ex.ClaimName, run.Spec.InstanceId);
+                run.TerminatingClaims.Add(ex.ClaimName);
+            }
+            catch (InvalidOperationException ex) when (isAdoptedClaim)
+            {
+                _logger.LogWarning(ex,
+                    "Restore apply for instance {InstanceId} FAILED: adopted claim PVC {Pvc} does not exist (fail-closed).",
+                    run.Spec.InstanceId, pvc.Metadata?.Name);
+                return WorkloadApplyResult.Failed(WorkloadApplyReason.Rejected, ex.Message);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Ensuring PVC {Pvc} failed for instance {InstanceId}.",
+                    pvc.Metadata?.Name, run.Spec.InstanceId);
+                return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable,
+                    $"could not ensure persistent volume claim '{pvc.Metadata?.Name}'");
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<WorkloadApplyResult?> DeleteOtherWorkloadKindsAsync(ApplyRun run, CancellationToken cancellationToken)
+    {
+        var rendered = run.Rendered;
+        var keptKind = rendered.Deployment is not null ? KubernetesObjectKind.Deployment
+            : rendered.DaemonSet is not null ? KubernetesObjectKind.DaemonSet
+            : KubernetesObjectKind.Job;
+        try
+        {
+            await _objectClient
+                .DeleteOtherWorkloadKindsAsync(
+                    run.Client, run.Namespace, DefaultWorkloadResourceNamer.Instance.InstanceSelectorLabels(run.Spec.InstanceId), keptKind, cancellationToken)
+                .ConfigureAwait(false);
+            return null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Removing the objects of a previous workload kind failed for instance {InstanceId}.", run.Spec.InstanceId);
             return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable,
                 "could not remove this workload's objects of its previous kind (Deployment, DaemonSet or scan Jobs)");
         }
+    }
 
+    private async Task<WorkloadApplyResult?> ApplyWorkloadObjectsAsync(ApplyRun run, CancellationToken cancellationToken)
+    {
+        var rendered = run.Rendered;
+        var resourceName = run.Spec.ResourceName;
         if (rendered.Deployment is { } deployment)
         {
-            var outcome = await _objectClient
-                .ServerSideApplyAsync(client, ns, KubernetesObjectKind.Deployment,
-                    deployment.Metadata?.Name ?? spec.ResourceName,
-                    KubernetesJson.Serialize(deployment), FieldManager, force: forceConflicts, cancellationToken)
-                .ConfigureAwait(false);
-            if (MapNonSuccess(outcome) is { } fail)
+            if (await ApplyObjectAsync(run, KubernetesObjectKind.Deployment, deployment.Metadata?.Name ?? resourceName, deployment, cancellationToken)
+                    .ConfigureAwait(false) is { } deploymentFail)
             {
-                return fail;
+                return deploymentFail;
             }
         }
         else if (rendered.DaemonSet is { } daemonSet)
         {
-            var outcome = await _objectClient
-                .ServerSideApplyAsync(client, ns, KubernetesObjectKind.DaemonSet,
-                    daemonSet.Metadata?.Name ?? spec.ResourceName,
-                    KubernetesJson.Serialize(daemonSet), FieldManager, force: forceConflicts, cancellationToken)
-                .ConfigureAwait(false);
-            if (MapNonSuccess(outcome) is { } fail)
+            if (await ApplyObjectAsync(run, KubernetesObjectKind.DaemonSet, daemonSet.Metadata?.Name ?? resourceName, daemonSet, cancellationToken)
+                    .ConfigureAwait(false) is { } daemonSetFail)
+            {
+                return daemonSetFail;
+            }
+        }
+
+        return rendered.Service is { } service
+            ? await ApplyObjectAsync(run, KubernetesObjectKind.Service, service.Metadata?.Name ?? resourceName, service, cancellationToken)
+                .ConfigureAwait(false)
+            : null;
+    }
+
+    private async Task<WorkloadApplyResult?> ApplyScanJobsAsync(ApplyRun run, CancellationToken cancellationToken)
+    {
+        var spec = run.Spec;
+        if (spec.Kind != WorkloadKind.ScanPerNode || string.IsNullOrEmpty(spec.PendingScanRunId))
+        {
+            return null;
+        }
+
+        var currentRunLabel = WorkloadResourceNaming.ScanRunLabelValue(spec.PendingScanRunId);
+        await _objectClient
+            .DeleteScanJobsByLabelAsync(
+                run.Client, run.Namespace, DefaultWorkloadResourceNamer.Instance.InstanceSelectorLabels(spec.InstanceId), currentRunLabel, cancellationToken)
+            .ConfigureAwait(false);
+
+        foreach (var job in run.Rendered.Jobs)
+        {
+            if (await ApplyObjectAsync(run, KubernetesObjectKind.Job, job.Metadata?.Name ?? spec.ResourceName, job, cancellationToken)
+                    .ConfigureAwait(false) is { } fail)
             {
                 return fail;
             }
         }
 
-        if (rendered.Service is { } service)
-        {
-            var outcome = await _objectClient
-                .ServerSideApplyAsync(client, ns, KubernetesObjectKind.Service,
-                    service.Metadata?.Name ?? spec.ResourceName,
-                    KubernetesJson.Serialize(service), FieldManager, force: forceConflicts, cancellationToken)
-                .ConfigureAwait(false);
-            if (MapNonSuccess(outcome) is { } fail)
-            {
-                return fail;
-            }
-        }
+        return null;
+    }
 
-        if (spec.Kind == WorkloadKind.ScanPerNode && !string.IsNullOrEmpty(spec.PendingScanRunId))
-        {
-            var currentRunLabel = WorkloadResourceNaming.ScanRunLabelValue(spec.PendingScanRunId);
-            await _objectClient
-                .DeleteScanJobsByLabelAsync(
-                    client, ns, DefaultWorkloadResourceNamer.Instance.InstanceSelectorLabels(spec.InstanceId), currentRunLabel, cancellationToken)
-                .ConfigureAwait(false);
+    private async Task<WorkloadApplyResult?> ApplyObjectAsync(
+        ApplyRun run, KubernetesObjectKind kind, string name, object manifest, CancellationToken cancellationToken)
+    {
+        var outcome = await _objectClient
+            .ServerSideApplyAsync(run.Client, run.Namespace, kind, name,
+                KubernetesJson.Serialize(manifest), FieldManager, force: run.ForceConflicts, cancellationToken)
+            .ConfigureAwait(false);
+        return MapNonSuccess(outcome);
+    }
 
-            foreach (var job in rendered.Jobs)
-            {
-                var outcome = await _objectClient
-                    .ServerSideApplyAsync(client, ns, KubernetesObjectKind.Job,
-                        job.Metadata?.Name ?? spec.ResourceName,
-                        KubernetesJson.Serialize(job), FieldManager, force: forceConflicts, cancellationToken)
-                    .ConfigureAwait(false);
-                if (MapNonSuccess(outcome) is { } fail)
-                {
-                    return fail;
-                }
-            }
-        }
+    private sealed class ApplyRun(
+        WorkloadDesiredSpec spec,
+        KubernetesProviderSettings settings,
+        string @namespace,
+        WorkloadSpecCredentials credentials,
+        bool forceConflicts)
+    {
+        public WorkloadDesiredSpec Spec { get; } = spec;
 
-        if (terminatingClaims.Count > 0)
-        {
-            return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable,
-                $"persistent volume claim(s) {string.Join(", ", terminatingClaims.Select(n => $"'{n}'"))}: still being deleted (Terminating); the apply retries next pass and ensures the claim once the deletion completes");
-        }
+        public KubernetesProviderSettings Settings { get; } = settings;
 
-        return WorkloadApplyResult.Applied(spec.SpecHash);
+        public string Namespace { get; } = @namespace;
+
+        public WorkloadSpecCredentials Credentials { get; } = credentials;
+
+        public bool ForceConflicts { get; } = forceConflicts;
+
+        public IKubernetes Client { get; set; } = null!;
+
+        public RenderedKubernetesObjects Rendered { get; set; } = null!;
+
+        public RegistryCredential? AutoPullCredential { get; set; }
+
+        public string? AutoPullSecretName { get; set; }
+
+        public IReadOnlyDictionary<string, string> Resolved { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        public List<string> TerminatingClaims { get; } = [];
     }
 
     public async Task TeardownAsync(WorkloadRef reference, bool retainVolumes, CancellationToken cancellationToken = default)
@@ -410,10 +525,11 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
     {
         var settings = await ResolveKubernetesSettingsAsync(cancellationToken).ConfigureAwait(false);
         var ns = _namespaceResolver.Resolve(settings);
+        var operation = suspended ? SuspendOperation : ResumeOperation;
         if (string.IsNullOrWhiteSpace(ns))
         {
             _logger.LogWarning("{Op} of instance {InstanceId} skipped — workloads namespace not configured.",
-                suspended ? SuspendOperation : ResumeOperation, reference.InstanceId);
+                operation, reference.InstanceId);
             return;
         }
 
@@ -425,38 +541,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
                 .ReadWorkloadAsync(client, ns, reference.InstanceSelectorLabels, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (raw is null)
-            {
-                _logger.WorkloadProviderUnreachable(suspended ? SuspendOperation : ResumeOperation, reference.InstanceId);
-                return;
-            }
-
-            if (raw is { Found: false, Jobs.Count: > 0 })
-            {
-                await _objectClient
-                    .SetScanJobsSuspendedAsync(client, ns, reference.InstanceSelectorLabels, suspended, cancellationToken)
-                    .ConfigureAwait(false);
-                return;
-            }
-
-            if (!raw.Found)
-            {
-                _logger.WorkloadObjectNotFound(suspended ? SuspendOperation : ResumeOperation, reference.InstanceId);
-                return;
-            }
-
-            if (string.Equals(raw.Kind, "DaemonSet", StringComparison.Ordinal))
-            {
-                await _objectClient
-                    .SetDaemonSetSuspendedAsync(client, ns, reference.InstanceSelectorLabels, suspended, reference.Inst8, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            else
-            {
-                await _objectClient
-                    .ScaleDeploymentAsync(client, ns, reference.InstanceSelectorLabels, suspended ? 0 : 1, cancellationToken)
-                    .ConfigureAwait(false);
-            }
+            await ApplySuspendedAsync(client, ns, reference, suspended, raw, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -464,8 +549,49 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "{Op} of instance {InstanceId} failed (will retry).",
-                suspended ? SuspendOperation : ResumeOperation, reference.InstanceId);
+            _logger.LogWarning(ex, "{Op} of instance {InstanceId} failed (will retry).", operation, reference.InstanceId);
+        }
+    }
+
+    private async Task ApplySuspendedAsync(
+        IKubernetes client,
+        string ns,
+        WorkloadRef reference,
+        bool suspended,
+        KubernetesWorkloadRaw? raw,
+        CancellationToken cancellationToken)
+    {
+        if (raw is null)
+        {
+            _logger.WorkloadProviderUnreachable(suspended ? SuspendOperation : ResumeOperation, reference.InstanceId);
+            return;
+        }
+
+        if (raw is { Found: false, Jobs.Count: > 0 })
+        {
+            await _objectClient
+                .SetScanJobsSuspendedAsync(client, ns, reference.InstanceSelectorLabels, suspended, cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        if (!raw.Found)
+        {
+            _logger.WorkloadObjectNotFound(suspended ? SuspendOperation : ResumeOperation, reference.InstanceId);
+            return;
+        }
+
+        if (string.Equals(raw.Kind, "DaemonSet", StringComparison.Ordinal))
+        {
+            await _objectClient
+                .SetDaemonSetSuspendedAsync(client, ns, reference.InstanceSelectorLabels, suspended, reference.Inst8, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            await _objectClient
+                .ScaleDeploymentAsync(client, ns, reference.InstanceSelectorLabels, suspended ? 0 : 1, cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 

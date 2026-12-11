@@ -54,84 +54,78 @@ internal static partial class KubernetesStatusMapper
 
         if (raw.Jobs.Count > 0)
         {
-            var scanEvents = MapEvents(raw.Events);
-            var activeNodes = raw.Jobs.Count(j => j.Active >= 1);
-            if (activeNodes >= 1)
-            {
-                return new WorkloadStatus
-                {
-                    Phase = WorkloadProviderPhase.Running,
-                    ProviderReady = false,
-                    Message = string.Format(CultureInfo.InvariantCulture, "Scanning — {0} node(s) in progress.", activeNodes),
-                    ObservedImage = raw.ObservedImage,
-                    RecentEvents = scanEvents,
-                };
-            }
+            return MapScanRun(raw);
+        }
 
-            var completedNodes = raw.Jobs.Count(j => j.Succeeded >= 1);
-            var failedNodeNames = raw.Jobs
-                .Where(j => j.Failed >= 1 && j.Succeeded == 0)
-                .Select(j => string.IsNullOrWhiteSpace(j.NodeName) ? j.Name : j.NodeName)
-                .Where(name => !string.IsNullOrWhiteSpace(name))
-                .OrderBy(name => name, StringComparer.Ordinal)
-                .ToList();
-            var failedNodes = failedNodeNames.Count;
-            var scanRunTerminal = raw.Jobs.All(j => j.Succeeded >= 1 || j.Failed >= 1);
-            var heldNodes = raw.Jobs.Count(j => j.Suspended && j.Succeeded == 0 && j.Failed == 0);
+        return raw.Found
+            ? MapFoundWorkload(raw)
+            : WorkloadStatus.NotFound("No Kubernetes workload object matches the instance label selector.");
+    }
+
+    private static WorkloadStatus MapScanRun(KubernetesWorkloadRaw raw)
+    {
+        var scanEvents = MapEvents(raw.Events);
+        var activeNodes = raw.Jobs.Count(j => j.Active >= 1);
+        if (activeNodes >= 1)
+        {
             return new WorkloadStatus
             {
-                Phase = WorkloadProviderPhase.Ready,
-                ProviderReady = true,
-                ScanRunTerminal = scanRunTerminal,
-                ScanFailedNodeNames = failedNodeNames,
-                Message = heldNodes > 0
-                    ? string.Format(CultureInfo.InvariantCulture, "Scan suspended — {0} node(s) held.", heldNodes)
-                    : completedNodes > 0 || failedNodes > 0
-                        ? string.Format(CultureInfo.InvariantCulture, "Scan armed — last run: {0} node(s) completed, {1} failed.", completedNodes, failedNodes)
-                        : "Scan armed — ready to scan.",
+                Phase = WorkloadProviderPhase.Running,
+                ProviderReady = false,
+                Message = string.Format(CultureInfo.InvariantCulture, "Scanning — {0} node(s) in progress.", activeNodes),
                 ObservedImage = raw.ObservedImage,
                 RecentEvents = scanEvents,
             };
         }
 
-        if (!raw.Found)
+        var completedNodes = raw.Jobs.Count(j => j.Succeeded >= 1);
+        var failedNodeNames = raw.Jobs
+            .Where(j => j.Failed >= 1 && j.Succeeded == 0)
+            .Select(j => string.IsNullOrWhiteSpace(j.NodeName) ? j.Name : j.NodeName)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToList();
+        var scanRunTerminal = raw.Jobs.All(j => j.Succeeded >= 1 || j.Failed >= 1);
+        var heldNodes = raw.Jobs.Count(j => j.Suspended && j.Succeeded == 0 && j.Failed == 0);
+        return new WorkloadStatus
         {
-            return WorkloadStatus.NotFound("No Kubernetes workload object matches the instance label selector.");
+            Phase = WorkloadProviderPhase.Ready,
+            ProviderReady = true,
+            ScanRunTerminal = scanRunTerminal,
+            ScanFailedNodeNames = failedNodeNames,
+            Message = ScanArmedMessage(heldNodes, completedNodes, failedNodeNames.Count),
+            ObservedImage = raw.ObservedImage,
+            RecentEvents = scanEvents,
+        };
+    }
+
+    private static string ScanArmedMessage(int heldNodes, int completedNodes, int failedNodes)
+    {
+        if (heldNodes > 0)
+        {
+            return string.Format(CultureInfo.InvariantCulture, "Scan suspended — {0} node(s) held.", heldNodes);
         }
 
+        return completedNodes > 0 || failedNodes > 0
+            ? string.Format(CultureInfo.InvariantCulture, "Scan armed — last run: {0} node(s) completed, {1} failed.", completedNodes, failedNodes)
+            : "Scan armed — ready to scan.";
+    }
+
+    private static WorkloadStatus MapFoundWorkload(KubernetesWorkloadRaw raw)
+    {
         var events = MapEvents(raw.Events);
         var desired = raw.DesiredReplicas;
         var ready = raw.ReadyReplicas;
 
         if (raw.AnyPodFailed)
         {
-            return new WorkloadStatus
-            {
-                Phase = WorkloadProviderPhase.Failed,
-                ProviderReady = false,
-                RestartCount = raw.PodRestartCount,
-                Message = WithBlockReason(
-                    raw.PodRestartCount > 0
-                        ? string.Format(CultureInfo.InvariantCulture, "Pod failing (restarts: {0}).", raw.PodRestartCount)
-                        : "Pod failing.",
-                    raw.PodBlockReason),
-                ObservedImage = raw.ObservedImage,
-                RecentEvents = events,
-            };
+            return MapFailedPod(raw, events);
         }
 
         var meetsDesired = desired is { } d && d >= 1 && ready is { } r && r >= d;
         if (meetsDesired && raw.AllPodsRunning)
         {
-            return new WorkloadStatus
-            {
-                Phase = WorkloadProviderPhase.Ready,
-                ProviderReady = true,
-                RestartCount = raw.PodRestartCount,
-                Message = string.Format(CultureInfo.InvariantCulture, "{0}/{1} ready.", ready, desired),
-                ObservedImage = raw.ObservedImage,
-                RecentEvents = events,
-            };
+            return ReadyStatus(raw, events, ready, desired);
         }
 
         if (TryDetectAttachmentMissing(raw.Events) is { } attachmentMissing)
@@ -164,28 +158,9 @@ internal static partial class KubernetesStatusMapper
 
         if (!raw.PodsRead)
         {
-            if (meetsDesired)
-            {
-                return new WorkloadStatus
-                {
-                    Phase = WorkloadProviderPhase.Ready,
-                    ProviderReady = true,
-                    RestartCount = raw.PodRestartCount,
-                    Message = string.Format(CultureInfo.InvariantCulture, "{0}/{1} ready.", ready, desired),
-                    ObservedImage = raw.ObservedImage,
-                    RecentEvents = events,
-                };
-            }
-
-            return new WorkloadStatus
-            {
-                Phase = WorkloadProviderPhase.Unknown,
-                ProviderReady = false,
-                RestartCount = raw.PodRestartCount,
-                Message = "Workload object read, but pod status could not be read this pass — status is unknown.",
-                ObservedImage = raw.ObservedImage,
-                RecentEvents = events,
-            };
+            return meetsDesired
+                ? ReadyStatus(raw, events, ready, desired)
+                : PodsUnreadStatus(raw, events);
         }
 
         return new WorkloadStatus
@@ -200,6 +175,44 @@ internal static partial class KubernetesStatusMapper
             RecentEvents = events,
         };
     }
+
+    private static WorkloadStatus MapFailedPod(KubernetesWorkloadRaw raw, List<WorkloadProviderEvent> events)
+        => new()
+        {
+            Phase = WorkloadProviderPhase.Failed,
+            ProviderReady = false,
+            RestartCount = raw.PodRestartCount,
+            Message = WithBlockReason(
+                raw.PodRestartCount > 0
+                    ? string.Format(CultureInfo.InvariantCulture, "Pod failing (restarts: {0}).", raw.PodRestartCount)
+                    : "Pod failing.",
+                raw.PodBlockReason),
+            ObservedImage = raw.ObservedImage,
+            RecentEvents = events,
+        };
+
+    private static WorkloadStatus ReadyStatus(
+        KubernetesWorkloadRaw raw, List<WorkloadProviderEvent> events, int? ready, int? desired)
+        => new()
+        {
+            Phase = WorkloadProviderPhase.Ready,
+            ProviderReady = true,
+            RestartCount = raw.PodRestartCount,
+            Message = string.Format(CultureInfo.InvariantCulture, "{0}/{1} ready.", ready, desired),
+            ObservedImage = raw.ObservedImage,
+            RecentEvents = events,
+        };
+
+    private static WorkloadStatus PodsUnreadStatus(KubernetesWorkloadRaw raw, List<WorkloadProviderEvent> events)
+        => new()
+        {
+            Phase = WorkloadProviderPhase.Unknown,
+            ProviderReady = false,
+            RestartCount = raw.PodRestartCount,
+            Message = "Workload object read, but pod status could not be read this pass — status is unknown.",
+            ObservedImage = raw.ObservedImage,
+            RecentEvents = events,
+        };
 
     private static string WithBlockReason(string summary, string? blockReason)
         => blockReason is null ? summary : summary + " Pod not ready: " + blockReason;
