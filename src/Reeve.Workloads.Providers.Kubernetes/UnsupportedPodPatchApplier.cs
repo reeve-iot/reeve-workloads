@@ -239,40 +239,43 @@ internal sealed partial class UnsupportedPodPatchApplier
         {
             var token = tokens[i].Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal);
             var last = i == tokens.Length - 1;
-            switch (node)
+            node = node switch
             {
-                case JsonObject obj:
-                    if (token.Length == 0)
-                    {
-                        throw NotApplied($"'{pointer}' has an empty member name, which is not supported.");
-                    }
-
-                    node = obj.TryGetPropertyValue(token, out var child) ? child : null;
-                    break;
-                case JsonArray arr:
-                    if (token == "-")
-                    {
-                        if (!last || isFrom || op == "test")
-                        {
-                            throw NotApplied($"'{pointer}' uses '-', which names no element to {op}.");
-                        }
-
-                        node = null;
-                        break;
-                    }
-
-                    if (!IsCanonicalIndex(token))
-                    {
-                        throw NotApplied($"'{pointer}' has '{token}' where an array index belongs.");
-                    }
-
-                    node = int.TryParse(token, out var index) && index < arr.Count ? arr[index] : null;
-                    break;
-                default:
-                    node = null;
-                    break;
-            }
+                JsonObject obj => StepIntoObject(obj, token, pointer),
+                JsonArray arr => StepIntoArray(arr, token, pointer, op, last, isFrom),
+                _ => null,
+            };
         }
+    }
+
+    private static JsonNode? StepIntoObject(JsonObject obj, string token, string pointer)
+    {
+        if (token.Length == 0)
+        {
+            throw NotApplied($"'{pointer}' has an empty member name, which is not supported.");
+        }
+
+        return obj.TryGetPropertyValue(token, out var child) ? child : null;
+    }
+
+    private static JsonNode? StepIntoArray(JsonArray arr, string token, string pointer, string op, bool last, bool isFrom)
+    {
+        if (token == "-")
+        {
+            if (!last || isFrom || op == "test")
+            {
+                throw NotApplied($"'{pointer}' uses '-', which names no element to {op}.");
+            }
+
+            return null;
+        }
+
+        if (!IsCanonicalIndex(token))
+        {
+            throw NotApplied($"'{pointer}' has '{token}' where an array index belongs.");
+        }
+
+        return int.TryParse(token, out var index) && index < arr.Count ? arr[index] : null;
     }
 
     private static bool TryResolve(JsonNode target, string pointer, out JsonNode? value)

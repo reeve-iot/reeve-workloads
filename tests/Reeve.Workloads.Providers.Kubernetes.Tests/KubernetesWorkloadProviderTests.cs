@@ -920,6 +920,73 @@ public sealed class KubernetesWorkloadProviderTests
             "the API server's own reason must survive the mapping, or the state message says nothing actionable");
     }
 
+    [Theory]
+    [InlineData(WorkloadKind.SingleNode, nameof(KubernetesObjectKind.Service), "Secret,Deployment,Service")]
+    [InlineData(WorkloadKind.PerNode, nameof(KubernetesObjectKind.DaemonSet), "Secret,DaemonSet")]
+    [InlineData(WorkloadKind.ScanPerNode, nameof(KubernetesObjectKind.Job), "Secret,Job")]
+    public async Task Apply_returns_the_rejection_of_the_object_that_failed_and_applies_nothing_after_it(
+        WorkloadKind kind, string rejectedKind, string expectedAttempts)
+    {
+        var rejected = Enum.Parse<KubernetesObjectKind>(rejectedKind);
+        var objectClient = new FakeObjectClient { RejectOnKind = rejected };
+        var provider = Build(objectClient, new RecordingCredentialPort());
+        var scan = kind == WorkloadKind.ScanPerNode;
+
+        var result = await provider.ApplyAsync(
+            Spec(kind: kind, network: NetworkWithPorts(), pendingScanRunId: scan ? "run-1" : null,
+                scanReadyNodeNames: scan ? new[] { "node-a", "node-b" } : null),
+            progress: null);
+
+        result.Succeeded.Should().BeFalse();
+        result.Reason.Should().Be(WorkloadApplyReason.Rejected);
+        result.Message.Should().Contain("the API server refused the object");
+        objectClient.AppliedKinds.Should().NotContain(rejected);
+        string.Join(",", objectClient.ApplyAttempts.Select(a => a.Kind)).Should().Be(expectedAttempts);
+    }
+
+    [Fact]
+    public async Task Apply_returns_Error_when_resolving_the_workload_credentials_fails()
+    {
+        var objectClient = new FakeObjectClient();
+        var credentials = new RecordingCredentialPort
+        {
+            Answer = (_, _) => throw new InvalidOperationException("credential store offline"),
+        };
+        var provider = Build(objectClient, credentials);
+
+        var result = await provider.ApplyAsync(Spec(), progress: null);
+
+        result.Succeeded.Should().BeFalse();
+        result.Reason.Should().Be(WorkloadApplyReason.Error);
+        objectClient.AppliedKinds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Apply_returns_ProviderUnreachable_naming_the_claim_when_ensuring_a_pvc_fails()
+    {
+        var objectClient = new FakeObjectClient { ThrowOnPvcEnsure = new System.Net.Http.HttpRequestException("connection refused") };
+        var provider = Build(objectClient, new RecordingCredentialPort());
+
+        var result = await provider.ApplyAsync(Spec(volumes: new[] { Volume() }), progress: null);
+
+        result.Succeeded.Should().BeFalse();
+        result.Reason.Should().Be(WorkloadApplyReason.ProviderUnreachable);
+        result.Message.Should().Contain("reeve-wl-com-reeve-matter-matter-data-11111111");
+        objectClient.AppliedKinds.Should().Equal(KubernetesObjectKind.Secret);
+    }
+
+    [Fact]
+    public async Task Apply_rethrows_a_cancellation_that_hits_the_client_factory()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var provider = Build(new FakeObjectClient(), new RecordingCredentialPort(), clientFactory: new CancellingClientFactory());
+
+        var act = async () => await provider.ApplyAsync(Spec(), progress: null, cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
     [Fact]
     public async Task Apply_unreachable_returns_provider_unreachable_and_does_not_throw()
     {
@@ -1698,6 +1765,12 @@ public sealed class KubernetesWorkloadProviderTests
             Task.FromResult<IKubernetes>(null!);
     }
 
+    private sealed class CancellingClientFactory : IKubernetesClientFactory
+    {
+        public Task<IKubernetes> CreateClientAsync(CancellationToken cancellationToken = default) =>
+            throw new OperationCanceledException(cancellationToken);
+    }
+
     private sealed class ThrowingClientFactory : IKubernetesClientFactory
     {
         public Task<IKubernetes> CreateClientAsync(CancellationToken cancellationToken = default) =>
@@ -1763,6 +1836,8 @@ public sealed class KubernetesWorkloadProviderTests
     {
         public List<KubernetesObjectKind> AppliedKinds { get; } = new();
 
+        public List<(KubernetesObjectKind Kind, string Name)> ApplyAttempts { get; } = new();
+
         public List<(KubernetesObjectKind Kind, bool Force)> AppliedForce { get; } = new();
 
         public List<string> AppliedJobNames { get; } = new();
@@ -1786,6 +1861,8 @@ public sealed class KubernetesWorkloadProviderTests
         public List<(string Name, bool Adopted)> EnsuredPvcs { get; } = new();
 
         public bool ThrowOnAdoptedPvcEnsure { get; init; }
+
+        public Exception? ThrowOnPvcEnsure { get; init; }
 
         public HashSet<string> TerminatingPvcNames { get; } = new(StringComparer.Ordinal);
 
@@ -1822,6 +1899,7 @@ public sealed class KubernetesWorkloadProviderTests
             IKubernetes client, string @namespace, KubernetesObjectKind kind, string name, string manifestJson,
             string fieldManager, bool force, CancellationToken ct)
         {
+            ApplyAttempts.Add((kind, name));
             if (UnreachableOnAll)
             {
                 return Task.FromResult(KubernetesApplyOutcome.UnreachableOutcome("connection refused"));
@@ -1893,6 +1971,11 @@ public sealed class KubernetesWorkloadProviderTests
             var name = pvc.Metadata?.Name ?? "";
             EnsuredPvcNames.Add(name);
             EnsuredPvcs.Add((name, isAdoptedClaim));
+
+            if (ThrowOnPvcEnsure is { } ensureFailure)
+            {
+                throw ensureFailure;
+            }
 
             if (isAdoptedClaim && ThrowOnAdoptedPvcEnsure)
             {
