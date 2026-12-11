@@ -1,7 +1,8 @@
 # minimal-host
 
-A console host of `Reeve.Workloads` that is not Reeve. `Program.cs` and `HostPorts.cs` are short enough to read top to
-bottom. The sample composes the engine as
+A console host of `Reeve.Workloads` that is not Reeve. `Program.cs` holds the flow; `SampleHostComposition.cs`,
+`SampleInstall.cs` and `HostPorts.cs` hold the pieces it calls, and each is short enough to read top to bottom. The
+sample composes the engine as
 [host setup](../../docs/operations/host-setup.md#composing-the-engine) describes, starts it, installs one
 module and prints the rows as the engine deploys them. It only reads: nothing in it drives the engine.
 
@@ -149,10 +150,9 @@ a JSON file named by `MinimalHost:SettingsFile` (default `workload-settings.json
 The sample reads the file at startup and on each file change without telling the library. A host that wants the
 library to notice calls `IWorkloadOrchestratorSettingsChanges.ChangedAsync` after its document changes.
 
-`Program.cs` also adds data protection. Nothing else is required, because the host registers no Manual provider and
-so owes no `IWorkloadExternalLiveness`.
-`ValidateHostPorts()` fails the boot if that stops being true: delete a line from the callback in `Program.cs` and it
-names the port you removed.
+`SampleHostComposition.cs` also adds data protection. Nothing else is required, because the host registers no Manual
+provider and so owes no `IWorkloadExternalLiveness`. `ValidateHostPorts()` fails the boot if that stops being true:
+delete a line from the callback in `SampleHostComposition.cs` and it names the port you removed.
 
 Data protection here keeps its keys in memory, which suits a host whose settings store is a field in memory. A real
 host persists its keys where every replica can read them, because the orchestrator settings carry registry tokens and

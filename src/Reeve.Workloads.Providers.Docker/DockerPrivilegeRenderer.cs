@@ -40,57 +40,20 @@ internal sealed class DockerPrivilegeRenderer : IDockerPrivilegeRenderer
 
         hostConfig.Privileged = priv.Privileged;
 
-        List<string>? binds = null;
-        List<DeviceMapping>? devices = null;
-
-        if (!string.IsNullOrEmpty(priv.DbusHostPath))
-        {
-            (binds ??= new List<string>()).Add($"{priv.DbusHostPath}:{priv.DbusHostPath}:ro");
-        }
-
-        if (priv.NodeLocalState is { } nls && !string.IsNullOrEmpty(nls.HostPath))
-        {
-            (binds ??= new List<string>()).Add($"{nls.HostPath}:{nls.HostPath}");
-        }
-
-        if (priv.TunDevice)
-        {
-            (devices ??= new List<DeviceMapping>()).Add(Device("/dev/net/tun"));
-        }
-
-        for (var i = 0; i < priv.DevicePaths.Count; i++)
-        {
-            var path = priv.DevicePaths[i];
-            if (string.IsNullOrEmpty(path))
-            {
-                continue;
-            }
-
-            (devices ??= new List<DeviceMapping>()).Add(Device(path));
-        }
-
-        foreach (var hp in priv.HostPaths)
-        {
-            if (string.IsNullOrEmpty(hp.HostPath) || string.IsNullOrEmpty(hp.MountPath))
-            {
-                continue;
-            }
-
-            (binds ??= new List<string>()).Add($"{hp.HostPath}:{hp.MountPath}:ro");
-        }
-
         var groups = DockerSupplementaryGroups.For(priv);
         if (groups.Count > 0)
         {
             hostConfig.GroupAdd = groups.Select(g => g.ToString(CultureInfo.InvariantCulture)).ToList();
         }
 
-        if (binds is not null)
+        var binds = Binds(priv);
+        if (binds.Count > 0)
         {
             hostConfig.Binds = binds;
         }
 
-        if (devices is not null)
+        var devices = Devices(priv);
+        if (devices.Count > 0)
         {
             hostConfig.Devices = devices;
         }
@@ -116,6 +79,51 @@ internal sealed class DockerPrivilegeRenderer : IDockerPrivilegeRenderer
     /// container must run as a non-root user and <see cref="DockerImageUserPolicy"/> decides which one from the
     /// image.</summary>
     internal static string? ContainerUser(ResolvedPrivileges? priv) => priv?.RunAsRoot == true ? "0" : null;
+
+    private static List<string> Binds(ResolvedPrivileges priv)
+    {
+        var binds = new List<string>();
+
+        if (!string.IsNullOrEmpty(priv.DbusHostPath))
+        {
+            binds.Add($"{priv.DbusHostPath}:{priv.DbusHostPath}:ro");
+        }
+
+        if (priv.NodeLocalState is { } nls && !string.IsNullOrEmpty(nls.HostPath))
+        {
+            binds.Add($"{nls.HostPath}:{nls.HostPath}");
+        }
+
+        foreach (var hp in priv.HostPaths)
+        {
+            if (!string.IsNullOrEmpty(hp.HostPath) && !string.IsNullOrEmpty(hp.MountPath))
+            {
+                binds.Add($"{hp.HostPath}:{hp.MountPath}:ro");
+            }
+        }
+
+        return binds;
+    }
+
+    private static List<DeviceMapping> Devices(ResolvedPrivileges priv)
+    {
+        var devices = new List<DeviceMapping>();
+
+        if (priv.TunDevice)
+        {
+            devices.Add(Device("/dev/net/tun"));
+        }
+
+        foreach (var path in priv.DevicePaths)
+        {
+            if (!string.IsNullOrEmpty(path))
+            {
+                devices.Add(Device(path));
+            }
+        }
+
+        return devices;
+    }
 
     private static DeviceMapping Device(string path) => new()
     {

@@ -180,6 +180,22 @@ public sealed class DockerVolumeGroupOwnershipTests
         await client.Containers.DidNotReceiveWithAnyArgs().RemoveContainerAsync(default!, default!, default);
     }
 
+    [Fact]
+    public async Task A_daemon_that_answers_create_without_an_id_fails_the_apply_and_never_starts_a_helper()
+    {
+        var client = Substitute.For<IDockerClient>();
+        client.Containers.CreateContainerAsync(Arg.Any<CreateContainerParameters>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new CreateContainerResponse { ID = string.Empty }));
+
+        var result = await new DockerVolumeGroupOwnership().EnsureAsync(client, Spec(1000, Volume("data", "/data")), CancellationToken.None);
+
+        result.Succeeded.Should().BeFalse();
+        result.FailureKind.Should().Be(DockerFailureKind.Error);
+        result.Message.Should().Contain("could not be created");
+        await client.Containers.DidNotReceiveWithAnyArgs().StartContainerAsync(default!, default!, default);
+        await client.Containers.DidNotReceiveWithAnyArgs().RemoveContainerAsync(default!, default!, default);
+    }
+
     private static IDockerClient ClientWithVolumes(params string[] existing)
     {
         var client = Substitute.For<IDockerClient>();

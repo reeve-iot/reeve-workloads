@@ -333,37 +333,53 @@ public static class ReeveWorkloadsHostPortAudit
 
         foreach (var token in CallTokens(il))
         {
-            MethodBase? called;
-            try
+            var called = TryResolveCalled(method, token, typeArguments, methodArguments);
+            if (AuditedResolution(called, libraryAssemblies) is { } resolution)
             {
-                called = method.Module.ResolveMethod(token, typeArguments, methodArguments);
-            }
-            catch (Exception exception) when (exception is ArgumentException or BadImageFormatException
-                                                  or MissingMethodException or TypeLoadException
-                                                  or FileNotFoundException)
-            {
-                continue;
-            }
-
-            if (called is null || !called.IsGenericMethod || called.DeclaringType != typeof(ServiceProviderServiceExtensions))
-            {
-                continue;
-            }
-
-            var optional = called.Name == nameof(ServiceProviderServiceExtensions.GetService);
-            if (!optional && called.Name != nameof(ServiceProviderServiceExtensions.GetRequiredService))
-            {
-                continue;
-            }
-
-            var arguments = called.GetGenericArguments();
-            if (arguments.Length == 1
-                && arguments[0] is { IsGenericParameter: false } port
-                && IsAuditablePort(port, libraryAssemblies))
-            {
-                yield return (port, optional);
+                yield return resolution;
             }
         }
+    }
+
+    [RequiresUnreferencedCode(TrimWarning)]
+    private static MethodBase? TryResolveCalled(
+        MethodBase method, int token, Type[]? typeArguments, Type[]? methodArguments)
+    {
+        try
+        {
+            return method.Module.ResolveMethod(token, typeArguments, methodArguments);
+        }
+        catch (Exception exception) when (exception is ArgumentException or BadImageFormatException
+                                              or MissingMethodException or TypeLoadException
+                                              or FileNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private static (Type Port, bool IsOptional)? AuditedResolution(
+        MethodBase? called, IReadOnlyCollection<Assembly> libraryAssemblies)
+    {
+        if (called is null || !called.IsGenericMethod || called.DeclaringType != typeof(ServiceProviderServiceExtensions))
+        {
+            return null;
+        }
+
+        var optional = called.Name == nameof(ServiceProviderServiceExtensions.GetService);
+        if (!optional && called.Name != nameof(ServiceProviderServiceExtensions.GetRequiredService))
+        {
+            return null;
+        }
+
+        var arguments = called.GetGenericArguments();
+        if (arguments.Length == 1
+            && arguments[0] is { IsGenericParameter: false } port
+            && IsAuditablePort(port, libraryAssemblies))
+        {
+            return (port, optional);
+        }
+
+        return null;
     }
 
     private static bool IsAuditablePort(Type candidate, IReadOnlyCollection<Assembly> libraryAssemblies)

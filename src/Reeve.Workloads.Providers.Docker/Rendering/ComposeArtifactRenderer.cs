@@ -329,80 +329,102 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
             "The image is pinned by digest (ref@digest); Reeve cannot verify your out-of-band pull path — ensure the digest is reachable from this host.",
         };
 
+        notes.AddRange(SecretPlaceholderNotes(env));
+        notes.AddRange(NamedVolumeNotes(spec));
+        notes.AddRange(FsGroupNotes(spec));
+        notes.AddRange(HostNetworkPortNotes(spec.Network));
+        notes.AddRange(AttachmentNotes(spec.Network));
+        notes.AddRange(UnwiredNetworkFeatureNotes(spec.Network));
+        notes.AddRange(ResourceConstraintNotes(spec.Resources));
+
+        return notes;
+    }
+
+    private static IEnumerable<string> SecretPlaceholderNotes(IReadOnlyList<WorkloadEnvRendering.RenderedEnvEntry> env)
+    {
         var placeholders = env.Where(e => e.IsSecretPlaceholder).Select(e => e.Name).ToList();
         if (placeholders.Count > 0)
         {
-            notes.Add(
-                "Set these secret values yourself before `docker compose up`: " + string.Join(", ", placeholders) + ".");
+            yield return "Set these secret values yourself before `docker compose up`: " + string.Join(", ", placeholders) + ".";
         }
+    }
 
+    private static IEnumerable<string> NamedVolumeNotes(WorkloadDesiredSpec spec)
+    {
         if (spec.Volumes.Count > 0)
         {
-            notes.Add(
-                "Named volumes use the Reeve docker naming scheme (reeve-{pluginTypeId}-{volumeId}-{inst8}); "
-                + "a later docker-provider adoption reuses the same volumes in place.");
+            yield return "Named volumes use the Reeve docker naming scheme (reeve-{pluginTypeId}-{volumeId}-{inst8}); "
+                + "a later docker-provider adoption reuses the same volumes in place.";
         }
+    }
 
+    private static IEnumerable<string> FsGroupNotes(WorkloadDesiredSpec spec)
+    {
         if (spec.Privileges?.FsGroup is { } fsGroup && spec.Volumes.Count > 0)
         {
-            notes.Add(
-                "Compose cannot hand a volume to a group. Make each named volume's root group-owned by gid "
+            yield return "Compose cannot hand a volume to a group. Make each named volume's root group-owned by gid "
                 + fsGroup.ToString(CultureInfo.InvariantCulture)
-                + " with g+rwx and the setgid bit (a docker-provider install does this before every start); group_add gives the service that gid.");
+                + " with g+rwx and the setgid bit (a docker-provider install does this before every start); group_add gives the service that gid.";
         }
+    }
 
-        var netForPorts = spec.Network;
-        if (netForPorts is { HostNetwork: true } && netForPorts.Ports.Any(p => p.HostPort is not null))
+    private static IEnumerable<string> HostNetworkPortNotes(ResolvedNetwork? network)
+    {
+        if (network is { HostNetwork: true } && network.Ports.Any(p => p.HostPort is not null))
         {
-            var hostPorts = netForPorts.Ports
+            var hostPorts = network.Ports
                 .Where(p => p.HostPort is not null)
                 .Select(p => p.HostPort!.Value.ToString(CultureInfo.InvariantCulture))
                 .OrderBy(p => p, StringComparer.Ordinal);
-            notes.Add(
-                "Under host networking the published ports (" + string.Join(", ", hostPorts) + ") are exposed "
+            yield return "Under host networking the published ports (" + string.Join(", ", hostPorts) + ") are exposed "
                 + "implicitly on the host — no `ports:` block is emitted because Docker rejects publishing ports on a "
-                + "`network_mode: host` container (conflicting options: port publishing and the container network mode).");
+                + "`network_mode: host` container (conflicting options: port publishing and the container network mode).";
         }
+    }
 
-        var attachments = ResolveAttachments(spec.Network);
+    private static IEnumerable<string> AttachmentNotes(ResolvedNetwork? network)
+    {
+        var attachments = ResolveAttachments(network);
         if (attachments.Count > 0)
         {
-            notes.Add(ManualArtifactNetworkNotes.Disclosure(attachments));
-            notes.Add(
-                "Each attached network is declared `external: true`, so it MUST already exist on this host under "
+            yield return ManualArtifactNetworkNotes.Disclosure(attachments);
+            yield return "Each attached network is declared `external: true`, so it MUST already exist on this host under "
                 + "exactly that name before `docker compose up` — compose will refuse to start rather than invent a "
                 + "look-alike network without your parent-interface/VLAN configuration. The Reeve shared network `"
                 + DockerProviderConstants.DefaultNetworkName + "` is retained alongside the attachment(s): that is "
-                + "how the sidecar reaches its host's endpoints, so do not remove it from the service.");
+                + "how the sidecar reaches its host's endpoints, so do not remove it from the service.";
         }
+    }
 
-        var net = spec.Network;
+    private static IEnumerable<string> UnwiredNetworkFeatureNotes(ResolvedNetwork? net)
+    {
         if (net is not null && !net.HostNetwork && (net.Mdns || net.Ipv6Required))
         {
             var needs = new List<string>();
             if (net.Mdns) needs.Add("mDNS discovery");
             if (net.Ipv6Required) needs.Add("IPv6");
-            notes.Add(
-                "This workload requests " + string.Join(" and ", needs)
+            yield return "This workload requests " + string.Join(" and ", needs)
                 + " but is not host-networked — full macvlan/IPv6 compose config is out of scope; "
-                + "wire a macvlan/IPv6-enabled network yourself if the sidecar needs it.");
+                + "wire a macvlan/IPv6-enabled network yourself if the sidecar needs it.";
         }
-
-        if (spec.Resources is { } r
-            && (!string.IsNullOrWhiteSpace(r.RequestsCpu) || !string.IsNullOrWhiteSpace(r.RequestsMemory)
-                || !string.IsNullOrWhiteSpace(r.LimitsCpu) || !string.IsNullOrWhiteSpace(r.LimitsMemory)))
-        {
-            var parts = new List<string>();
-            if (!string.IsNullOrWhiteSpace(r.RequestsCpu)) parts.Add($"cpu request {r.RequestsCpu}");
-            if (!string.IsNullOrWhiteSpace(r.RequestsMemory)) parts.Add($"memory request {r.RequestsMemory}");
-            if (!string.IsNullOrWhiteSpace(r.LimitsCpu)) parts.Add($"cpu limit {r.LimitsCpu}");
-            if (!string.IsNullOrWhiteSpace(r.LimitsMemory)) parts.Add($"memory limit {r.LimitsMemory}");
-            notes.Add(
-                "Declared resource constraints (" + string.Join(", ", parts) + ") are NOT emitted — compose resource "
-                + "syntax is version-sensitive; add `mem_limit`/`cpus` or a `deploy.resources` block to match.");
-        }
-
-        return notes;
     }
 
+    private static IEnumerable<string> ResourceConstraintNotes(ResolvedResources? r)
+    {
+        if (r is null)
+        {
+            yield break;
+        }
+
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(r.RequestsCpu)) parts.Add($"cpu request {r.RequestsCpu}");
+        if (!string.IsNullOrWhiteSpace(r.RequestsMemory)) parts.Add($"memory request {r.RequestsMemory}");
+        if (!string.IsNullOrWhiteSpace(r.LimitsCpu)) parts.Add($"cpu limit {r.LimitsCpu}");
+        if (!string.IsNullOrWhiteSpace(r.LimitsMemory)) parts.Add($"memory limit {r.LimitsMemory}");
+        if (parts.Count > 0)
+        {
+            yield return "Declared resource constraints (" + string.Join(", ", parts) + ") are NOT emitted — compose resource "
+                + "syntax is version-sensitive; add `mem_limit`/`cpus` or a `deploy.resources` block to match.";
+        }
+    }
 }

@@ -29,6 +29,10 @@ All notable changes to this project are documented in this file. The format foll
 - The reconcile engine, the workload lifecycle service and the workload operations service split their longest methods
   (the apply gates, the status classification, restore claims, teardown and the scan trigger) into smaller private
   methods. The order of side effects, the outcomes, the log lines and the public API are unchanged.
+- The Docker provider's apply, the Docker event watch, the volume-ownership helper, the privilege and compose renderers, the
+  PostgreSQL leadership probe, the host-port audit, the update document mapper and the minimal-host sample hand each step
+  to a method or internal class of its own, so no method exceeds a cognitive complexity of 15. Behaviour, log lines and the
+  public API are unchanged.
 
 ## 1.6.5 - 2026-12-11
 

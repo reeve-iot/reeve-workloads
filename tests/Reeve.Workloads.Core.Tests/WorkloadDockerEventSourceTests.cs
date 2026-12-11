@@ -7,7 +7,7 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using Docker.DotNet.Models;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Core.Watch;
 using Reeve.Workloads.Providers.Docker;
@@ -221,6 +221,22 @@ public sealed class WorkloadDockerEventSourceTests
         h.Sink.DirtyInstances.Count.Should().Be(dirtyAfterStop);
     }
 
+    [Fact]
+    public async Task Stop_during_the_reconnect_backoff_ends_the_loop_cleanly_instead_of_faulting_it()
+    {
+        var h = new Harness();
+        var source = await h.StartAsync();
+        var attempt = await h.Stream.NextAttemptAsync(Timeout);
+        attempt.FaultStream(new InvalidOperationException("the daemon went away"));
+        await h.ReconnectDelay.WaitForRequestAsync(Timeout);
+
+        await source.DisposeAsync();
+
+        h.Logger.Messages.Should().NotContain(
+            message => message.Contains("completed with an exception on stop", StringComparison.Ordinal),
+            "the cancelled backoff is the loop's own way out, not a failure of the loop");
+    }
+
     private static Message ContainerEvent(string action, string labelKey, string labelValue) => new()
     {
         Type = "container",
@@ -239,6 +255,7 @@ public sealed class WorkloadDockerEventSourceTests
         public ManualDelay ReconnectDelay { get; } = new();
         public ManualDelay SocketPollDelay { get; } = new();
         public ManualDelay ConnectSettleDelay { get; } = new();
+        public RecordingLogger Logger { get; } = new();
         public string? SocketUri { get; set; }
 
         public async Task<SourceHandle> StartAsync()
@@ -249,10 +266,26 @@ public sealed class WorkloadDockerEventSourceTests
                 reconnectDelay: ReconnectDelay.Delay,
                 socketPollDelay: SocketPollDelay.Delay,
                 connectSettleDelay: ConnectSettleDelay.Delay,
-                NullLogger<WorkloadDockerEventSource>.Instance);
+                Logger);
             await source.StartAsync(Sink, CancellationToken.None);
             return new SourceHandle(source);
         }
+    }
+
+    private sealed class RecordingLogger : ILogger<WorkloadDockerEventSource>
+    {
+        private readonly ConcurrentQueue<string> _messages = new();
+
+        public IReadOnlyList<string> Messages => _messages.ToList();
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => _messages.Enqueue(formatter(state, exception));
     }
 
     private sealed class SourceHandle(WorkloadDockerEventSource source) : IAsyncDisposable
