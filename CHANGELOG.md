@@ -6,6 +6,14 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.6.5 - 2026-12-11
+
+### Changed
+
+- The Kubernetes provider's object client hands each kind of work (apply, volume claims, status reads, teardown,
+  patches, listings, the watch) to an internal class of its own. The requests sent to the API server, their order, the
+  log lines and the outcomes are unchanged, and the public API is unchanged.
+
 ## 1.6.4 - 2026-12-10
 
 ### Changed
