@@ -19,19 +19,27 @@ public static partial class WorkloadParameterResolver
         WorkloadManifest workload,
         IReadOnlyDictionary<string, string?> operatorValues,
         WorkloadProviderDescriptor provider)
-        => ResolveCore(workload, operatorValues, provider, enforcePolicies: true);
+        => ResolveCore(workload, operatorValues, provider, enforcePolicies: true, passwordNames: null);
+
+    internal static IReadOnlyDictionary<string, string?> Resolve(
+        WorkloadManifest workload,
+        IReadOnlyDictionary<string, string?> operatorValues,
+        WorkloadProviderDescriptor provider,
+        IReadOnlySet<string> passwordNames)
+        => ResolveCore(workload, operatorValues, provider, enforcePolicies: true, passwordNames);
 
     internal static IReadOnlyDictionary<string, string?> ResolveForStoredSpec(
         WorkloadManifest workload,
         IReadOnlyDictionary<string, string?> operatorValues,
         WorkloadProviderDescriptor provider)
-        => ResolveCore(workload, operatorValues, provider, enforcePolicies: false);
+        => ResolveCore(workload, operatorValues, provider, enforcePolicies: false, passwordNames: null);
 
     private static Dictionary<string, string?> ResolveCore(
         WorkloadManifest workload,
         IReadOnlyDictionary<string, string?> operatorValues,
         WorkloadProviderDescriptor provider,
-        bool enforcePolicies)
+        bool enforcePolicies,
+        IReadOnlySet<string>? passwordNames)
     {
         ArgumentNullException.ThrowIfNull(workload);
         ArgumentNullException.ThrowIfNull(operatorValues);
@@ -49,6 +57,25 @@ public static partial class WorkloadParameterResolver
 
         if (enforcePolicies)
         {
+            EnforceWithoutPasswordValues(
+                workload, resolved, provider,
+                passwordNames ?? workload.Parameters
+                    .Where(p => p.Type == WorkloadParameterType.Password)
+                    .Select(p => p.Name)
+                    .ToHashSet(StringComparer.Ordinal));
+        }
+
+        return resolved;
+    }
+
+    private static void EnforceWithoutPasswordValues(
+        WorkloadManifest workload,
+        Dictionary<string, string?> resolved,
+        WorkloadProviderDescriptor provider,
+        IReadOnlySet<string> passwordNames)
+    {
+        try
+        {
             EnforcePathPolicies(workload, resolved);
 
             EnforceNetworkAttachmentGrammar(workload, resolved, provider);
@@ -57,8 +84,18 @@ public static partial class WorkloadParameterResolver
             EnforceHostPorts(workload, resolved);
             EnforceConfigMapNames(workload, resolved);
         }
+        catch (WorkloadParameterResolutionException ex) when (IsPasswordKey(passwordNames, ex.ParameterName))
+        {
+            throw new WorkloadParameterResolutionException(
+                ex.ParameterName,
+                "the value of this password parameter violates the policy of the slot it feeds; the value is not shown.");
+        }
+    }
 
-        return resolved;
+    private static bool IsPasswordKey(IReadOnlySet<string> passwordNames, string key)
+    {
+        var indexStart = key.IndexOf('[', StringComparison.Ordinal);
+        return passwordNames.Contains(key) || (indexStart > 0 && passwordNames.Contains(key[..indexStart]));
     }
 
     private static HashSet<string> ResolveDeclared(

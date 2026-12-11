@@ -66,14 +66,14 @@ public static class WorkloadParameterReferenceResolutionHelper
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(referenceResolver);
 
+        var passwordNames = WorkloadPasswordNames.For(workload, passwordParameterNames);
         var resolvedParameters = validateNonPasswordParameters
-            ? WorkloadParameterResolver.Resolve(workload, operatorValues, provider)
+            ? WorkloadParameterResolver.Resolve(workload, operatorValues, provider, passwordNames)
             : WorkloadParameterResolver.ResolveForStoredSpec(workload, operatorValues, provider);
         var values = resolvedParameters
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         var references = new Dictionary<string, string?>(StringComparer.Ordinal);
         var unpinnedReferences = new Dictionary<string, string?>(StringComparer.Ordinal);
-        var passwordNames = WorkloadPasswordNames.For(workload, passwordParameterNames);
         foreach (var name in passwordNames)
             if (!values.ContainsKey(name) && operatorValues.TryGetValue(name, out var submittedValue))
                 values[name] = submittedValue;

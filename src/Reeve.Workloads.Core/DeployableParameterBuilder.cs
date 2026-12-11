@@ -106,7 +106,7 @@ internal sealed class DeployableParameterBuilder(
     {
         try
         {
-            _ = WorkloadParameterResolver.Resolve(schema, deployValues, provider);
+            _ = WorkloadParameterResolver.Resolve(schema, deployValues, provider, passwordNames);
             return null;
         }
         catch (WorkloadParameterResolutionException ex) when (!passwordNames.Contains(ex.ParameterName))
