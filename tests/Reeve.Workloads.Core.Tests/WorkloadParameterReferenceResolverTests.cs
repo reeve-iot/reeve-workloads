@@ -167,4 +167,119 @@ public sealed class WorkloadParameterReferenceResolverTests
         });
         await resolver.DidNotReceive().ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task A_resolver_that_throws_makes_the_reference_unavailable_with_its_message()
+    {
+        var resolver = Substitute.For<IWorkloadParameterReferenceResolver>();
+        resolver.ResolveAsync("ref:down", Arg.Any<CancellationToken>())
+            .Returns<ValueTask<WorkloadReferenceResolution>>(_ => throw new InvalidOperationException("vault is down"));
+
+        var act = async () => await ResolvePasswordAsync(resolver, "ref:down");
+
+        var error = await act.Should().ThrowAsync<WorkloadParameterReferenceResolutionException>();
+        error.Which.FailureKind.Should().Be(WorkloadReferenceFailureKind.Unavailable);
+        error.Which.FailureReason.Should().Be("vault is down");
+        error.Which.Reference.Should().Be("ref:down");
+    }
+
+    [Fact]
+    public async Task A_resolver_cancelled_by_the_callers_token_propagates_the_cancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        var resolver = Substitute.For<IWorkloadParameterReferenceResolver>();
+        resolver.ResolveAsync("ref:slow", Arg.Any<CancellationToken>())
+            .Returns<ValueTask<WorkloadReferenceResolution>>(_ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+
+        var act = async () => await ResolvePasswordAsync(resolver, "ref:slow", cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task A_resolver_that_throws_a_cancellation_nobody_asked_for_makes_the_reference_unavailable()
+    {
+        var resolver = Substitute.For<IWorkloadParameterReferenceResolver>();
+        resolver.ResolveAsync("ref:timeout", Arg.Any<CancellationToken>())
+            .Returns<ValueTask<WorkloadReferenceResolution>>(_ => throw new OperationCanceledException("upstream timeout"));
+
+        var act = async () => await ResolvePasswordAsync(resolver, "ref:timeout");
+
+        (await act.Should().ThrowAsync<WorkloadParameterReferenceResolutionException>())
+            .Which.FailureKind.Should().Be(WorkloadReferenceFailureKind.Unavailable);
+    }
+
+    [Fact]
+    public async Task A_token_cancelled_before_resolution_stops_before_the_resolver_is_asked()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var resolver = Substitute.For<IWorkloadParameterReferenceResolver>();
+
+        var act = async () => await ResolvePasswordAsync(resolver, "ref:any", cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        await resolver.DidNotReceive().ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task An_outcome_that_is_neither_success_nor_failure_makes_the_reference_unavailable()
+    {
+        var resolver = Substitute.For<IWorkloadParameterReferenceResolver>();
+        resolver.ResolveAsync("ref:odd", Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<WorkloadReferenceResolution>(result: null!));
+
+        var act = async () => await ResolvePasswordAsync(resolver, "ref:odd");
+
+        var error = await act.Should().ThrowAsync<WorkloadParameterReferenceResolutionException>();
+        error.Which.FailureKind.Should().Be(WorkloadReferenceFailureKind.Unavailable);
+        error.Which.FailureReason.Should().Be("The resolver returned an invalid outcome.");
+    }
+
+    [Fact]
+    public async Task A_password_the_operator_did_not_submit_but_the_caller_names_is_taken_from_the_submitted_values()
+    {
+        var resolver = Substitute.For<IWorkloadParameterReferenceResolver>();
+        resolver.ResolveAsync("ref:extra", Arg.Any<CancellationToken>())
+            .Returns(new WorkloadReferenceResolution.Success("extra-secret"));
+        var workload = DeploymentManifestBuilder.Workload();
+
+        var result = await WorkloadParameterReferenceResolutionHelper.ResolveAsync(
+            workload, new Dictionary<string, string?> { ["undeclared"] = "ref:extra" },
+            KubernetesProvider.Descriptor, resolver, passwordParameterNames: ["undeclared"], cancellationToken: CancellationToken.None);
+
+        result.Values["undeclared"].Should().Be("extra-secret");
+        result.ReferencesForHash["undeclared"].Should().Be("ref:extra");
+    }
+
+    [Fact]
+    public async Task The_stored_spec_variant_resolves_references_the_same_way()
+    {
+        var resolver = Substitute.For<IWorkloadParameterReferenceResolver>();
+        resolver.ResolveAsync("ref:secrets:app#password", Arg.Any<CancellationToken>())
+            .Returns(new WorkloadReferenceResolution.Success("resolved-secret"));
+        var workload = DeploymentManifestBuilder.Workload(
+            parameters: [DeploymentManifestBuilder.Param("dbPassword", required: true, type: WorkloadParameterType.Password)]);
+
+        var result = await WorkloadParameterReferenceResolutionHelper.ResolveForStoredSpecAsync(
+            workload, new Dictionary<string, string?> { ["dbPassword"] = "ref:secrets:app#password" },
+            KubernetesProvider.Descriptor, resolver);
+
+        result.Values["dbPassword"].Should().Be("resolved-secret");
+        result.UnpinnedReferences.Should().ContainKey("dbPassword");
+    }
+
+    private static async Task ResolvePasswordAsync(
+        IWorkloadParameterReferenceResolver resolver, string reference, CancellationToken cancellationToken = default)
+    {
+        var workload = DeploymentManifestBuilder.Workload(
+            parameters: [DeploymentManifestBuilder.Param("dbPassword", required: true, type: WorkloadParameterType.Password)]);
+        _ = await WorkloadParameterReferenceResolutionHelper.ResolveAsync(
+            workload, new Dictionary<string, string?> { ["dbPassword"] = reference },
+            KubernetesProvider.Descriptor, resolver, cancellationToken: cancellationToken);
+    }
 }

@@ -46,49 +46,55 @@ public static class WorkloadVersionOrder
             return false;
         }
 
-        var trimmed = value.Trim();
-        if (trimmed[0] is 'v' or 'V')
+        var core = SplitPrerelease(WithoutBuildMetadata(WithoutLeadingV(value.Trim())), out var prerelease);
+        return TryParseNumbers(core, prerelease, out version);
+    }
+
+    private static string WithoutLeadingV(string value)
+        => value[0] is 'v' or 'V' ? value[1..] : value;
+
+    private static string WithoutBuildMetadata(string value)
+    {
+        var plus = value.IndexOf('+', StringComparison.Ordinal);
+        return plus >= 0 ? value[..plus] : value;
+    }
+
+    private static string SplitPrerelease(string value, out string? prerelease)
+    {
+        prerelease = null;
+        var dash = value.IndexOf('-', StringComparison.Ordinal);
+        if (dash < 0)
         {
-            trimmed = trimmed[1..];
+            return value;
         }
 
-        var plus = trimmed.IndexOf('+', StringComparison.Ordinal);
-        if (plus >= 0)
-        {
-            trimmed = trimmed[..plus];
-        }
+        var tail = value[(dash + 1)..];
+        prerelease = tail.Length == 0 ? null : tail;
+        return value[..dash];
+    }
 
-        string? prerelease = null;
-        var dash = trimmed.IndexOf('-', StringComparison.Ordinal);
-        if (dash >= 0)
-        {
-            prerelease = trimmed[(dash + 1)..];
-            trimmed = trimmed[..dash];
-            if (prerelease.Length == 0)
-            {
-                prerelease = null;
-            }
-        }
-
-        var parts = trimmed.Split('.');
+    private static bool TryParseNumbers(string core, string? prerelease, out SemanticVersion version)
+    {
+        version = default;
+        var parts = core.Split('.');
         if (parts.Length is 0 or > 3)
         {
             return false;
         }
 
-        if (!int.TryParse(parts[0], out var major) || major < 0)
+        if (!TryReadNumber(parts[0], out var major))
         {
             return false;
         }
 
         var minor = 0;
-        if (parts.Length >= 2 && (!int.TryParse(parts[1], out minor) || minor < 0))
+        if (parts.Length >= 2 && !TryReadNumber(parts[1], out minor))
         {
             return false;
         }
 
         var patch = 0;
-        if (parts.Length >= 3 && (!int.TryParse(parts[2], out patch) || patch < 0))
+        if (parts.Length >= 3 && !TryReadNumber(parts[2], out patch))
         {
             return false;
         }
@@ -96,6 +102,9 @@ public static class WorkloadVersionOrder
         version = new SemanticVersion(major, minor, patch, prerelease);
         return true;
     }
+
+    private static bool TryReadNumber(string part, out int number)
+        => int.TryParse(part, out number) && number >= 0;
 
     private readonly record struct SemanticVersion(int Major, int Minor, int Patch, string? Prerelease)
         : IComparable<SemanticVersion>

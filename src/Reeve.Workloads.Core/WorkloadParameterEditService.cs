@@ -150,26 +150,9 @@ internal sealed class WorkloadParameterEditService : IWorkloadParameterEditServi
             return WorkloadParameterEditResult.NotFound();
         }
 
-        if (instance.IsOwnershipReleased(providerRegistry) && !instance.IsHeldByHost)
+        if (RefuseUneditableInstance(instance) is { } uneditable)
         {
-            logger.ParameterEditRejectedOwnershipReleased(instance.Id, instance.State);
-            return WorkloadParameterEditResult.ValidationFailed(
-                $"Reeve released ownership of the workload instance ({instance.State}) and its install-time parameters cannot be " +
-                "edited. Re-adopt a disowned or mid-switch instance first.");
-        }
-
-        if (instance.IsHeldByHost)
-        {
-            logger.ParameterEditRejectedHeldByHost(instance.Id);
-            return WorkloadParameterEditResult.ValidationFailed(
-                "The host holds the workload instance suspended; its install-time parameters cannot be edited until the host resumes it.");
-        }
-
-        if (!instance.CanMutate)
-        {
-            logger.ParameterEditRejectedInstanceNotMutable(instance.Id, instance.State);
-            return WorkloadParameterEditResult.ValidationFailed(
-                $"The workload instance is {instance.State} and its install-time parameters cannot be edited.");
+            return uneditable;
         }
 
         var answer = await inputsProvider.GetInputsAsync(instance, cancellationToken).ConfigureAwait(false);
@@ -195,6 +178,114 @@ internal sealed class WorkloadParameterEditService : IWorkloadParameterEditServi
             return WorkloadParameterEditResult.Conflict(intentId);
         }
 
+        if (RefuseReservedParameters(instance, newValues, manifest) is { } reserved)
+        {
+            return reserved;
+        }
+
+        var stored = instance.GetResolvedParameters();
+        var merged = WorkloadParameterEditMerge.Merge(stored, newValues);
+
+        IReadOnlyDictionary<string, string?> newResolved;
+        try
+        {
+            newResolved = WorkloadParameterResolver.Resolve(manifest, merged, provider);
+        }
+        catch (WorkloadParameterResolutionException ex)
+        {
+            return WorkloadParameterEditResult.ValidationFailed(ex.Message);
+        }
+
+        try
+        {
+            WorkloadParameterAcceptList.ThrowIfUndeclared(instance.WorkloadId, newValues.Keys, newResolved);
+        }
+        catch (WorkloadParameterValidationException ex)
+        {
+            logger.LogWarning(
+                "workloads.parameter_edit: instance={InstanceId} rejected — undeclared parameter name(s) submitted; install and the day-2 edit share one accept-list (fail-closed; no state mutated). {Message}",
+                instance.Id, ex.Message);
+            return WorkloadParameterEditResult.ValidationFailed(ex.Message);
+        }
+
+        if (RefuseInvalidPlacement(instance, manifest, newValues) is { } placementRefusal)
+        {
+            return placementRefusal;
+        }
+
+        if (precondition.AttachmentPins.Keys.Any(id => !string.Equals(id, instance.WorkloadId, StringComparison.Ordinal)))
+        {
+            return WorkloadParameterEditResult.PreconditionFailed(
+                $"A parameter edit of workload '{instance.WorkloadId}' pins only that workload; nothing was written.");
+        }
+
+        var fingerprint = WorkloadRequirementsFacts.Fingerprint(
+            WorkloadRequirementsFacts.ForWorkload(instance.WorkloadId, manifest, newResolved, provider));
+        if (!string.Equals(fingerprint, precondition.RequirementsFingerprint, StringComparison.Ordinal))
+        {
+            logger.ParameterEditRejectedRequirementsChanged(instance.Id);
+            return WorkloadParameterEditResult.PreconditionFailed(
+                $"The requirements of workload '{instance.WorkloadId}' changed since they were judged; nothing was written.");
+        }
+
+        merged = await deviceGroupIdWriter
+            .ApplyAsync(manifest, merged, newResolved, cancellationToken)
+            .ConfigureAwait(false);
+
+        var now = clock.UtcNow;
+        var restarted = WorkloadPasswordParameterChanges.HasChanged(manifest, stored, merged, parameterSecrets);
+        instance.SetResolvedParameters(parameterSecrets.ProtectAgainstStored(manifest, merged, stored), now);
+        instance.SetAppliedSpecHash(null, now);
+        if (restarted)
+        {
+            instance.MarkRestart(now);
+        }
+
+        if (precondition.AttachmentPins.TryGetValue(instance.WorkloadId, out var pin))
+        {
+            instance.PinAttachment(pin, now);
+        }
+
+        instance.BeginOperatorRedeploy("Applying operator parameter edit.", now);
+
+        await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
+        await NudgeReconcileAsync(instance.Id, cancellationToken).ConfigureAwait(false);
+
+        logger.ParameterEditApplied(instance.Id, actorUserId, instance.State, restarted);
+
+        return WorkloadParameterEditResult.Success();
+    }
+
+    private WorkloadParameterEditResult? RefuseUneditableInstance(WorkloadInstance instance)
+    {
+        if (instance.IsOwnershipReleased(providerRegistry) && !instance.IsHeldByHost)
+        {
+            logger.ParameterEditRejectedOwnershipReleased(instance.Id, instance.State);
+            return WorkloadParameterEditResult.ValidationFailed(
+                $"Reeve released ownership of the workload instance ({instance.State}) and its install-time parameters cannot be " +
+                "edited. Re-adopt a disowned or mid-switch instance first.");
+        }
+
+        if (instance.IsHeldByHost)
+        {
+            logger.ParameterEditRejectedHeldByHost(instance.Id);
+            return WorkloadParameterEditResult.ValidationFailed(
+                "The host holds the workload instance suspended; its install-time parameters cannot be edited until the host resumes it.");
+        }
+
+        if (!instance.CanMutate)
+        {
+            logger.ParameterEditRejectedInstanceNotMutable(instance.Id, instance.State);
+            return WorkloadParameterEditResult.ValidationFailed(
+                $"The workload instance is {instance.State} and its install-time parameters cannot be edited.");
+        }
+
+        return null;
+    }
+
+    private WorkloadParameterEditResult? RefuseReservedParameters(
+        WorkloadInstance instance, IReadOnlyDictionary<string, string?> newValues, WorkloadManifest manifest)
+    {
         var rejectedRestoreBindings = newValues.Keys
             .Where(k => k.StartsWith("existingClaim.", StringComparison.Ordinal))
             .OrderBy(k => k, StringComparer.Ordinal)
@@ -240,31 +331,12 @@ internal sealed class WorkloadParameterEditService : IWorkloadParameterEditServi
                 "are reserved — change them through the host's resources operation, not a parameter edit.");
         }
 
-        var stored = instance.GetResolvedParameters();
-        var merged = WorkloadParameterEditMerge.Merge(stored, newValues);
+        return null;
+    }
 
-        IReadOnlyDictionary<string, string?> newResolved;
-        try
-        {
-            newResolved = WorkloadParameterResolver.Resolve(manifest, merged, provider);
-        }
-        catch (WorkloadParameterResolutionException ex)
-        {
-            return WorkloadParameterEditResult.ValidationFailed(ex.Message);
-        }
-
-        try
-        {
-            WorkloadParameterAcceptList.ThrowIfUndeclared(instance.WorkloadId, newValues.Keys, newResolved);
-        }
-        catch (WorkloadParameterValidationException ex)
-        {
-            logger.LogWarning(
-                "workloads.parameter_edit: instance={InstanceId} rejected — undeclared parameter name(s) submitted; install and the day-2 edit share one accept-list (fail-closed; no state mutated). {Message}",
-                instance.Id, ex.Message);
-            return WorkloadParameterEditResult.ValidationFailed(ex.Message);
-        }
-
+    private WorkloadParameterEditResult? RefuseInvalidPlacement(
+        WorkloadInstance instance, WorkloadManifest manifest, IReadOnlyDictionary<string, string?> newValues)
+    {
         var invalidPlacement = new List<string>();
         foreach (var name in WorkloadDesiredSpecFactory.NodeSelectorParameterNames(manifest))
         {
@@ -286,47 +358,7 @@ internal sealed class WorkloadParameterEditService : IWorkloadParameterEditServi
             return WorkloadParameterEditResult.ValidationFailed(placementRefusal);
         }
 
-        if (precondition.AttachmentPins.Keys.Any(id => !string.Equals(id, instance.WorkloadId, StringComparison.Ordinal)))
-        {
-            return WorkloadParameterEditResult.PreconditionFailed(
-                $"A parameter edit of workload '{instance.WorkloadId}' pins only that workload; nothing was written.");
-        }
-
-        var fingerprint = WorkloadRequirementsFacts.Fingerprint(
-            WorkloadRequirementsFacts.ForWorkload(instance.WorkloadId, manifest, newResolved, provider));
-        if (!string.Equals(fingerprint, precondition.RequirementsFingerprint, StringComparison.Ordinal))
-        {
-            logger.ParameterEditRejectedRequirementsChanged(instance.Id);
-            return WorkloadParameterEditResult.PreconditionFailed(
-                $"The requirements of workload '{instance.WorkloadId}' changed since they were judged; nothing was written.");
-        }
-
-        merged = await deviceGroupIdWriter
-            .ApplyAsync(manifest, merged, newResolved, cancellationToken)
-            .ConfigureAwait(false);
-
-        var now = clock.UtcNow;
-        var restarted = WorkloadPasswordParameterChanges.HasChanged(manifest, stored, merged, parameterSecrets);
-        instance.SetResolvedParameters(parameterSecrets.ProtectAgainstStored(manifest, merged, stored), now);
-        instance.SetAppliedSpecHash(null, now);
-        if (restarted)
-        {
-            instance.MarkRestart(now);
-        }
-
-        if (precondition.AttachmentPins.TryGetValue(instance.WorkloadId, out var pin))
-        {
-            instance.PinAttachment(pin, now);
-        }
-
-        instance.BeginOperatorRedeploy("Applying operator parameter edit.", now);
-
-        await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
-        await NudgeReconcileAsync(instance.Id, cancellationToken).ConfigureAwait(false);
-
-        logger.ParameterEditApplied(instance.Id, actorUserId, instance.State, restarted);
-
-        return WorkloadParameterEditResult.Success();
+        return null;
     }
 
     private Task NudgeReconcileAsync(Guid instanceId, CancellationToken cancellationToken)

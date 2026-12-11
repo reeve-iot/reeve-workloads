@@ -51,35 +51,12 @@ internal sealed class DeployableParameterBuilder(
         var deployValues = submitted is null || submitted.Count == 0
             ? deployStored
             : Update.WorkloadUpdateCandidateParameters.Merge(schema, deployStored, submitted, ambiguousKeys);
-        if (submitted is not null && passwordParameterNames is { Count: > 0 })
-        {
-            var declared = schema.Parameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal);
-            Dictionary<string, string?>? extended = null;
-            foreach (var name in passwordParameterNames)
-            {
-                if (declared.Contains(name) || ambiguousKeys?.Contains(name) == true || !submitted.TryGetValue(name, out var value)
-                    || value == "***") continue;
-                extended ??= new Dictionary<string, string?>(deployValues, StringComparer.Ordinal);
-                extended[name] = value;
-            }
-            if (extended is not null) deployValues = extended;
-        }
+        deployValues = WithSubmittedUndeclaredPasswords(schema, deployValues, submitted, ambiguousKeys, passwordParameterNames);
         var passwordNames = WorkloadPasswordNames.For(schema, passwordParameterNames);
-        var validatesNonPasswordPolicies = context is DeployableParameterApplyContext.Reconcile
-            or DeployableParameterApplyContext.UpdateCandidate
-            or DeployableParameterApplyContext.RollbackTargetRender;
-        string? fallbackParameter = null;
-        if (!validatesNonPasswordPolicies)
-        {
-            try
-            {
-                _ = WorkloadParameterResolver.Resolve(schema, deployValues, provider);
-            }
-            catch (WorkloadParameterResolutionException ex) when (!passwordNames.Contains(ex.ParameterName))
-            {
-                fallbackParameter = ex.ParameterName;
-            }
-        }
+        var validatesNonPasswordPolicies = ValidatesNonPasswordPolicies(context);
+        var fallbackParameter = validatesNonPasswordPolicies
+            ? null
+            : FindStoredSpecPolicyFallback(schema, deployValues, provider, passwordNames);
         var resolved = validatesNonPasswordPolicies
             ? await WorkloadParameterReferenceResolutionHelper.ResolveAsync(
                 schema, deployValues, provider, references, passwordNames, referenceScope, cancellationToken).ConfigureAwait(false)
@@ -89,6 +66,53 @@ internal sealed class DeployableParameterBuilder(
         {
             StoredSpecPolicyFallbackParameter = fallbackParameter,
         };
+    }
+
+    private static bool ValidatesNonPasswordPolicies(DeployableParameterApplyContext context)
+        => context is DeployableParameterApplyContext.Reconcile
+            or DeployableParameterApplyContext.UpdateCandidate
+            or DeployableParameterApplyContext.RollbackTargetRender;
+
+    private static IReadOnlyDictionary<string, string?> WithSubmittedUndeclaredPasswords(
+        WorkloadManifest schema,
+        IReadOnlyDictionary<string, string?> deployValues,
+        IReadOnlyDictionary<string, string?>? submitted,
+        IReadOnlySet<string>? ambiguousKeys,
+        IReadOnlyCollection<string>? passwordParameterNames)
+    {
+        if (submitted is null || passwordParameterNames is not { Count: > 0 })
+        {
+            return deployValues;
+        }
+
+        var declared = schema.Parameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal);
+        Dictionary<string, string?>? extended = null;
+        foreach (var name in passwordParameterNames)
+        {
+            if (declared.Contains(name) || ambiguousKeys?.Contains(name) == true || !submitted.TryGetValue(name, out var value)
+                || value == "***") continue;
+            extended ??= new Dictionary<string, string?>(deployValues, StringComparer.Ordinal);
+            extended[name] = value;
+        }
+
+        return extended ?? deployValues;
+    }
+
+    private static string? FindStoredSpecPolicyFallback(
+        WorkloadManifest schema,
+        IReadOnlyDictionary<string, string?> deployValues,
+        WorkloadProviderDescriptor provider,
+        IReadOnlySet<string> passwordNames)
+    {
+        try
+        {
+            _ = WorkloadParameterResolver.Resolve(schema, deployValues, provider);
+            return null;
+        }
+        catch (WorkloadParameterResolutionException ex) when (!passwordNames.Contains(ex.ParameterName))
+        {
+            return ex.ParameterName;
+        }
     }
 
     internal static WorkloadParameterReferenceContext Scope(Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance instance)

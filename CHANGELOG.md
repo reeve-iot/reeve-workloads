@@ -22,6 +22,10 @@ All notable changes to this project are documented in this file. The format foll
   `WorkloadDeploymentParameterScope` do each step of their work in a private method of its own. Every spec hash,
   resolved parameter, reserved name, parameter scope, requirement comparison and glob match is unchanged, and the
   public API is unchanged.
+- The password-reference resolution, the day-2 parameter edit, the deployable-parameter builder, the unpinned-reference
+  rollout guard, the device group-id writer, the health-gate evaluator, the patch danger scan and the version order
+  parse in smaller internal steps. Their results, errors and the order of their effects are unchanged, and the public
+  API is unchanged.
 
 ## 1.6.5 - 2026-12-11
 

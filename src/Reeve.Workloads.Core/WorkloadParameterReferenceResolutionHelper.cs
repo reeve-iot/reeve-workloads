@@ -79,64 +79,102 @@ public static class WorkloadParameterReferenceResolutionHelper
                 values[name] = submittedValue;
         foreach (var parameterName in passwordNames)
         {
-            if (!values.TryGetValue(parameterName, out var value)
-                || value is null
-                || !value.StartsWith("ref:", StringComparison.Ordinal))
+            if (!TryGetReference(values, parameterName, out var value))
             {
                 continue;
             }
 
-            // Only a value the operator entered is ever resolved. A reference that comes from the manifest's own
-            // default would let a plugin publisher name any secret the host can reach and have it injected into the
-            // publisher's container.
-            if (!operatorValues.TryGetValue(parameterName, out var entered) || !string.Equals(entered, value, StringComparison.Ordinal))
-            {
-                throw new WorkloadParameterReferenceResolutionException(parameterName, value,
-                    WorkloadReferenceFailureKind.Forbidden,
-                    "A password reference is resolved only when the operator entered it; it is not taken from the manifest's default.");
-            }
+            RequireEnteredByOperator(operatorValues, parameterName, value);
 
             cancellationToken.ThrowIfCancellationRequested();
             var context = (scope ?? new WorkloadParameterReferenceContext { WorkloadId = workload.Id, ParameterName = parameterName })
                 with { WorkloadId = workload.Id, ParameterName = parameterName };
-            WorkloadReferenceResolution resolution;
-            try
-            {
-                resolution = referenceResolver is IWorkloadParameterReferenceContextResolver contextual
-                    ? await contextual.ResolveAsync(value, context, cancellationToken).ConfigureAwait(false)
-                    : await referenceResolver.ResolveAsync(value, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                throw new WorkloadParameterReferenceResolutionException(parameterName, value,
-                    WorkloadReferenceFailureKind.Unavailable, ex.Message);
-            }
-
-            switch (resolution)
-            {
-                case WorkloadReferenceResolution.Success success:
-                    if (string.IsNullOrWhiteSpace(success.Value))
-                    {
-                        throw new WorkloadParameterReferenceResolutionException(parameterName, value,
-                            WorkloadReferenceFailureKind.NotFound, "The resolved password value is blank.");
-                    }
-                    values[parameterName] = success.Value;
-                    references[parameterName] = value;
-                    if (!success.IsVersionPinned) unpinnedReferences[parameterName] = value;
-                    break;
-                case WorkloadReferenceResolution.Failure failure:
-                    throw new WorkloadParameterReferenceResolutionException(parameterName, value, failure.Kind, failure.Reason);
-                default:
-                    throw new WorkloadParameterReferenceResolutionException(parameterName, value,
-                        WorkloadReferenceFailureKind.Unavailable, "The resolver returned an invalid outcome.");
-            }
+            var resolution = await ResolveWithHostAsync(referenceResolver, value, context, parameterName, cancellationToken)
+                .ConfigureAwait(false);
+            Record(resolution, parameterName, value, values, references, unpinnedReferences);
         }
 
         return new Result(values, references, unpinnedReferences);
+    }
+
+    private static bool TryGetReference(Dictionary<string, string?> values, string parameterName, out string reference)
+    {
+        reference = string.Empty;
+        if (!values.TryGetValue(parameterName, out var value)
+            || value is null
+            || !value.StartsWith("ref:", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        reference = value;
+        return true;
+    }
+
+    private static void RequireEnteredByOperator(
+        IReadOnlyDictionary<string, string?> operatorValues, string parameterName, string reference)
+    {
+        // Only a value the operator entered is ever resolved. A reference that comes from the manifest's own
+        // default would let a plugin publisher name any secret the host can reach and have it injected into the
+        // publisher's container.
+        if (!operatorValues.TryGetValue(parameterName, out var entered) || !string.Equals(entered, reference, StringComparison.Ordinal))
+        {
+            throw new WorkloadParameterReferenceResolutionException(parameterName, reference,
+                WorkloadReferenceFailureKind.Forbidden,
+                "A password reference is resolved only when the operator entered it; it is not taken from the manifest's default.");
+        }
+    }
+
+    private static async ValueTask<WorkloadReferenceResolution> ResolveWithHostAsync(
+        IWorkloadParameterReferenceResolver referenceResolver,
+        string reference,
+        WorkloadParameterReferenceContext context,
+        string parameterName,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return referenceResolver is IWorkloadParameterReferenceContextResolver contextual
+                ? await contextual.ResolveAsync(reference, context, cancellationToken).ConfigureAwait(false)
+                : await referenceResolver.ResolveAsync(reference, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new WorkloadParameterReferenceResolutionException(parameterName, reference,
+                WorkloadReferenceFailureKind.Unavailable, ex.Message);
+        }
+    }
+
+    private static void Record(
+        WorkloadReferenceResolution resolution,
+        string parameterName,
+        string reference,
+        Dictionary<string, string?> values,
+        Dictionary<string, string?> references,
+        Dictionary<string, string?> unpinnedReferences)
+    {
+        switch (resolution)
+        {
+            case WorkloadReferenceResolution.Success success:
+                if (string.IsNullOrWhiteSpace(success.Value))
+                {
+                    throw new WorkloadParameterReferenceResolutionException(parameterName, reference,
+                        WorkloadReferenceFailureKind.NotFound, "The resolved password value is blank.");
+                }
+                values[parameterName] = success.Value;
+                references[parameterName] = reference;
+                if (!success.IsVersionPinned) unpinnedReferences[parameterName] = reference;
+                break;
+            case WorkloadReferenceResolution.Failure failure:
+                throw new WorkloadParameterReferenceResolutionException(parameterName, reference, failure.Kind, failure.Reason);
+            default:
+                throw new WorkloadParameterReferenceResolutionException(parameterName, reference,
+                    WorkloadReferenceFailureKind.Unavailable, "The resolver returned an invalid outcome.");
+        }
     }
 }
 
