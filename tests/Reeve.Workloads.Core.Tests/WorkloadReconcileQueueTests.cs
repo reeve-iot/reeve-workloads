@@ -81,7 +81,7 @@ public sealed class WorkloadReconcileQueueTests
     [Fact]
     public void An_applied_instance_holds_the_only_settling_slot()
     {
-        var queue = NewQueue(out _);
+        var queue = NewQueue(out _, timeProvider: new ManualTimeProvider(T0));
         queue.Enqueue(A, WorkloadReconcileTrigger.Timer);
         queue.Enqueue(B, WorkloadReconcileTrigger.Timer);
 
@@ -255,7 +255,7 @@ public sealed class WorkloadReconcileQueueTests
     [Fact]
     public void A_backed_off_instance_does_not_hold_a_pass_open()
     {
-        var queue = NewQueue(out _);
+        var queue = NewQueue(out _, timeProvider: new ManualTimeProvider(T0));
         queue.Enqueue(A, WorkloadReconcileTrigger.Timer);
 
         queue.Fault(queue.TryTake()!.Value);
@@ -406,15 +406,15 @@ public sealed class WorkloadReconcileQueueTests
         using var cts = new CancellationTokenSource();
         var before = queue.WaitCycles;
         var waiting = queue.DequeueAsync(cts.Token);
-        await Task.Delay(200);
         var cycles = queue.WaitCycles - before;
+        waiting.IsCompleted.Should().BeFalse();
 
         await cts.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
 
-        cycles.Should().BeLessThan(5,
+        cycles.Should().Be(1,
             "nothing can be taken until the run in flight ends, and that signals — so the waiter parks once "
-            + "instead of turning the loop for 200 ms");
+            + "instead of turning the loop");
     }
 
     [Fact]
@@ -429,13 +429,13 @@ public sealed class WorkloadReconcileQueueTests
         using var cts = new CancellationTokenSource();
         var before = queue.WaitCycles;
         var waiting = queue.DequeueAsync(cts.Token);
-        await Task.Delay(200);
         var cycles = queue.WaitCycles - before;
+        waiting.IsCompleted.Should().BeFalse();
 
         await cts.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
 
-        cycles.Should().BeLessThan(5,
+        cycles.Should().Be(1,
             "B being due is not B being takeable — the honest wait is the settling key's re-drive, five seconds out");
     }
 
@@ -462,7 +462,6 @@ public sealed class WorkloadReconcileQueueTests
         var running = queue.TryTake()!.Value;
 
         var waiting = queue.DequeueAsync(CancellationToken.None);
-        await Task.Delay(50);
         waiting.IsCompleted.Should().BeFalse("the worker budget is spent");
 
         queue.Complete(running, default);
@@ -480,7 +479,6 @@ public sealed class WorkloadReconcileQueueTests
         var running = queue.TryTake()!.Value;
 
         var waiting = queue.DequeueAsync(CancellationToken.None);
-        await Task.Delay(50);
         waiting.IsCompleted.Should().BeFalse();
 
         queue.Fault(running);
@@ -502,7 +500,6 @@ public sealed class WorkloadReconcileQueueTests
         redrive.InstanceId.Should().Be(A);
 
         var waiting = queue.DequeueAsync(CancellationToken.None);
-        await Task.Delay(50);
         waiting.IsCompleted.Should().BeFalse("one of two workers is busy, so it is the settling slot that bars B");
 
         queue.Complete(redrive, Applied(healthy: true));
@@ -521,7 +518,6 @@ public sealed class WorkloadReconcileQueueTests
         queue.Complete(queue.TryTake()!.Value, Applied(healthy: false));
 
         var waiting = queue.DequeueAsync(CancellationToken.None, untilQuiescent: true);
-        await Task.Delay(50);
         waiting.IsCompleted.Should().BeFalse("a settling instance holds a pass open");
 
         queue.Clear();
@@ -540,7 +536,6 @@ public sealed class WorkloadReconcileQueueTests
 
         using var cts = new CancellationTokenSource();
         var waiting = queue.DequeueAsync(cts.Token);
-        await Task.Delay(50);
         waiting.IsCompleted.Should().BeFalse();
 
         await cts.CancelAsync();

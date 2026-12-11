@@ -496,7 +496,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
                 WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired)
             ? (WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired)
             : (WorkloadInstanceState.Failed, WorkloadStateReason.DesiredSpecComputeFailed);
-        TransitionSafely(instance, target, reason, message, clock.UtcNow);
+        RecordHold(instance, target, reason, message, clock.UtcNow);
         await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
         return new WorkloadReconcileOutcome
         {
@@ -513,8 +513,6 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
     private async Task<WorkloadReconcileOutcome> ClassifyComputeFailureAsync(
         WorkloadInstance instance, Exception exception, CancellationToken cancellationToken)
     {
-        var now = clock.UtcNow;
-
         if (exception is WorkloadParameterReferenceResolutionException { FailureKind: WorkloadReferenceFailureKind.Unavailable })
         {
             logger.LogWarning(exception,
@@ -525,43 +523,43 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
                 instance.Id, WorkloadReconcileReason.ParameterReferenceUnavailable, instance.State, exception.Message);
         }
 
-        var isConfigProblem = exception is WorkloadParameterResolutionException;
+        return await HoldOnComputeFailureAsync(instance, exception, cancellationToken).ConfigureAwait(false);
+    }
 
+    private async Task<WorkloadReconcileOutcome> HoldOnComputeFailureAsync(
+        WorkloadInstance instance, Exception exception, CancellationToken cancellationToken)
+    {
+        var isConfigProblem = exception is WorkloadParameterResolutionException;
+        var (target, stateReason, reason, message) = isConfigProblem
+            ? (WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired,
+                WorkloadReconcileReason.ConfigurationRequired,
+                $"Desired spec cannot be computed — fix the configuration: {exception.Message}")
+            : (WorkloadInstanceState.Failed, WorkloadStateReason.DesiredSpecComputeFailed,
+                WorkloadReconcileReason.DesiredSpecComputeFailed,
+                $"Desired spec compute failed: {exception.Message}");
+        var before = instance.State;
+        RecordHold(instance, target, stateReason, message, clock.UtcNow);
         if (isConfigProblem)
         {
             logger.LogWarning(exception,
-                "Desired-spec compute failed for workload {InstanceId} on a resolvable config problem — holding PendingConfiguration.",
-                instance.Id);
-            TransitionSafely(instance, WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired,
-                $"Desired spec cannot be computed — fix the configuration: {exception.Message}", now);
-            await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
-            return new WorkloadReconcileOutcome
-            {
-                InstanceId = instance.Id,
-                Action = instance.State == WorkloadInstanceState.PendingConfiguration
-                    ? WorkloadReconcileAction.NoOp
-                    : WorkloadReconcileAction.Transitioned,
-                Reason = WorkloadReconcileReason.ConfigurationRequired,
-                ResultingState = instance.State,
-                Message = $"Desired spec cannot be computed — fix the configuration: {exception.Message}",
-            };
+                "Desired-spec compute failed for workload {InstanceId} on a resolvable config problem — the instance is {State}.",
+                instance.Id, instance.State);
+        }
+        else
+        {
+            logger.LogError(exception,
+                "Desired-spec compute failed for workload {InstanceId} — the instance is {State} (not a crash, not a teardown).",
+                instance.Id, instance.State);
         }
 
-        logger.LogError(exception,
-            "Desired-spec compute failed for workload {InstanceId} — marking Failed (not a crash, not a teardown).",
-            instance.Id);
-        TransitionSafely(instance, WorkloadInstanceState.Failed, WorkloadStateReason.DesiredSpecComputeFailed,
-            $"Desired spec compute failed: {exception.Message}", now);
         await repository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
         return new WorkloadReconcileOutcome
         {
             InstanceId = instance.Id,
-            Action = instance.State == WorkloadInstanceState.Failed
-                ? WorkloadReconcileAction.NoOp
-                : WorkloadReconcileAction.Transitioned,
-            Reason = WorkloadReconcileReason.DesiredSpecComputeFailed,
+            Action = instance.State == before ? WorkloadReconcileAction.NoOp : WorkloadReconcileAction.Transitioned,
+            Reason = reason,
             ResultingState = instance.State,
-            Message = $"Desired spec compute failed: {exception.Message}",
+            Message = message,
         };
     }
 
@@ -1939,6 +1937,29 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             },
             cancellationToken);
 
+    private void RecordHold(
+        WorkloadInstance instance,
+        WorkloadInstanceState target,
+        WorkloadStateReason reason,
+        string message,
+        DateTimeOffset now)
+    {
+        if (!instance.IsLegalTransition(target, reason))
+        {
+            if (instance.State is WorkloadInstanceState.Suspended or WorkloadInstanceState.Switching)
+            {
+                logger.SkippingIllegalTransition(instance.State, target, instance.Id);
+                return;
+            }
+
+            logger.HoldRecordedOnCurrentState(instance.State, target, instance.Id);
+            target = instance.State;
+            reason = instance.StateReason;
+        }
+
+        TransitionSafely(instance, target, reason, message, now, observed: true);
+    }
+
     private void TransitionSafely(
         WorkloadInstance instance,
         WorkloadInstanceState target,
@@ -2071,6 +2092,12 @@ internal static partial class WorkloadReconcileEngineLog
         Message = "VersionSkew active-intent check faulted for workload {InstanceId} — skipping skew classification.")]
     internal static partial void VersionSkewActiveIntentCheckFaulted(
         this ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(
+        Level = LogLevel.Debug,
+        Message = "{From} cannot move to {To} for workload {InstanceId}: the cause is recorded on the current state instead.")]
+    internal static partial void HoldRecordedOnCurrentState(
+        this ILogger logger, WorkloadInstanceState from, WorkloadInstanceState to, Guid instanceId);
 
     [LoggerMessage(
         Level = LogLevel.Debug,
