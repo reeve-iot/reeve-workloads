@@ -36,32 +36,41 @@ internal static class WorkloadReservedParameters
             Add(WorkloadParameterResolver.AppArmorProfileParameterName, WorkloadParameterType.Text);
 
         if (workload.Network is { } network)
-        {
-            if (provider is null || provider.PublishesHostPorts)
-            {
-                foreach (var port in network.Ports)
-                {
-                    if (!string.IsNullOrEmpty(port.Name))
-                        Add(HostPortParameter(port.Name), WorkloadParameterType.Integer);
-                }
-            }
+            AddNetworkNames(names, network, provider);
 
-            if (network.HostNetwork || network.Attachments.Count > 0)
+        AddVolumeNames(names, workload);
+
+        return names;
+    }
+
+    private static void AddNetworkNames(
+        List<KeyValuePair<string, WorkloadParameterType>> names, WorkloadNetwork network, WorkloadProviderDescriptor? provider)
+    {
+        if (provider is null || provider.PublishesHostPorts)
+        {
+            foreach (var port in network.Ports)
             {
-                Add(WorkloadNetworkAttachmentGrammar.NetworkModeParameter, WorkloadParameterType.Enum);
-                Add(WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter, WorkloadParameterType.NetworkAttachment);
+                if (!string.IsNullOrEmpty(port.Name))
+                    names.Add(new(HostPortParameter(port.Name), WorkloadParameterType.Integer));
             }
         }
 
+        if (network.HostNetwork || network.Attachments.Count > 0)
+        {
+            names.Add(new(WorkloadNetworkAttachmentGrammar.NetworkModeParameter, WorkloadParameterType.Enum));
+            names.Add(new(WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter, WorkloadParameterType.NetworkAttachment));
+        }
+    }
+
+    private static void AddVolumeNames(List<KeyValuePair<string, WorkloadParameterType>> names, WorkloadManifest workload)
+    {
         foreach (var volume in workload.Volumes)
         {
             if (string.IsNullOrEmpty(volume.Id))
                 continue;
-            Add(ExistingClaimParameter(volume.Id), WorkloadParameterType.Text);
-            Add($"{WorkloadDesiredSpecFactory.VolumeSizeOverrideParameterPrefix}{volume.Id}", WorkloadParameterType.StorageSize);
+            names.Add(new(ExistingClaimParameter(volume.Id), WorkloadParameterType.Text));
+            names.Add(new($"{WorkloadDesiredSpecFactory.VolumeSizeOverrideParameterPrefix}{volume.Id}", WorkloadParameterType.StorageSize));
         }
-
-        return names;
     }
 
     /// <summary>The value a reserved name resolves to when neither the author nor the operator sets it.</summary>

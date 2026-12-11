@@ -94,6 +94,36 @@ public sealed class WorkloadDeploymentParameterScopeTests
         scoped.Should().BeEmpty();
     }
 
+    [Fact]
+    public void The_indexed_keys_of_a_multi_slot_device_are_kept_and_a_single_slot_device_adds_none()
+    {
+        var workload = Workload() with
+        {
+            Privileges = new WorkloadPrivileges
+            {
+                Devices =
+                [
+                    new WorkloadDevice { Parameter = "radios", MaxCount = 2 },
+                    new WorkloadDevice { Parameter = "single", MaxCount = 1 },
+                    new WorkloadDevice { Parameter = "", MaxCount = 3 },
+                ],
+            },
+        };
+
+        var scoped = WorkloadDeploymentParameterScope.ForWorkload(
+            workload,
+            new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["radios[0]"] = "/dev/a",
+                ["radios[1]"] = "/dev/b",
+                ["radios[2]"] = "/dev/c",
+                ["single[0]"] = "/dev/d",
+                ["[0]"] = "/dev/e",
+            });
+
+        scoped.Keys.Should().BeEquivalentTo("radios[0]", "radios[1]");
+    }
+
     private static DeploymentManifest Deployment(params WorkloadManifest[] workloads) =>
         new() { SchemaVersion = 1, Workloads = workloads };
 

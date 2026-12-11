@@ -43,27 +43,10 @@ public static class WorkloadPrivilegeRequirementsPolicy
                     $"{nameof(WorkloadPrivilegeRequirements.FsGroup)}: desired {wantedGroup} != covered {DescribeGroup(profile.FsGroup)}.");
             }
 
-            foreach (var cap in desired.Capabilities.OrderBy(c => c, StringComparer.Ordinal))
-            {
-                if (!profile.Capabilities.Contains(cap))
-                    reasons.Add($"{nameof(WorkloadPrivilegeRequirements.Capabilities)}: desired '{cap}' is not covered.");
-            }
-
-            foreach (var path in desired.DevicePaths.OrderBy(p => p, StringComparer.Ordinal))
-            {
-                if (!PathCovered(profile.DevicePaths, path))
-                    reasons.Add($"{nameof(WorkloadPrivilegeRequirements.DevicePaths)}: desired '{path}' matches no covered path or glob.");
-            }
-            foreach (var path in desired.DbusPaths.OrderBy(p => p, StringComparer.Ordinal))
-            {
-                if (!PathCovered(profile.DbusPaths, path))
-                    reasons.Add($"{nameof(WorkloadPrivilegeRequirements.DbusPaths)}: desired '{path}' matches no covered path or glob.");
-            }
-            foreach (var path in desired.HostPaths.OrderBy(p => p, StringComparer.Ordinal))
-            {
-                if (!PathCovered(profile.HostPaths, path))
-                    reasons.Add($"{nameof(WorkloadPrivilegeRequirements.HostPaths)}: desired '{path}' matches no covered path or glob.");
-            }
+            CheckCapabilities(reasons, desired.Capabilities, profile.Capabilities);
+            CheckPaths(reasons, nameof(WorkloadPrivilegeRequirements.DevicePaths), desired.DevicePaths, profile.DevicePaths);
+            CheckPaths(reasons, nameof(WorkloadPrivilegeRequirements.DbusPaths), desired.DbusPaths, profile.DbusPaths);
+            CheckPaths(reasons, nameof(WorkloadPrivilegeRequirements.HostPaths), desired.HostPaths, profile.HostPaths);
 
             if (desired.NodeLocalState is not null && profile.NodeLocalState is null)
             {
@@ -170,15 +153,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
             if (old.Kind != @new.Kind)
                 escalated.Add($"{nameof(WorkloadPrivilegeRequirements.Kind)}: '{ToWire(old.Kind)}' → '{ToWire(@new.Kind)}'");
 
-            var modeChanged = old.NetworkMode != @new.NetworkMode;
-            if (modeChanged)
-            {
-                var entry = $"{nameof(WorkloadPrivilegeRequirements.NetworkMode)}: '{ToWire(old.NetworkMode)}' → '{ToWire(@new.NetworkMode)}'";
-                if (@new.NetworkMode == WorkloadNetworkMode.Cluster)
-                    narrowed.Add(entry);
-                else
-                    escalated.Add(entry);
-            }
+            var modeChanged = DiffNetworkMode(escalated, narrowed, old.NetworkMode, @new.NetworkMode);
 
             if (!modeChanged)
                 DiffBool(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.HostNetwork), old.HostNetwork, @new.HostNetwork);
@@ -191,14 +166,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
             DiffBool(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.JoinsDeviceGroups), old.JoinsDeviceGroups, @new.JoinsDeviceGroups);
             DiffBool(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.CallsBackendRest), old.CallsBackendRest, @new.CallsBackendRest);
 
-            if (old.FsGroup != @new.FsGroup)
-            {
-                var entry = $"{nameof(WorkloadPrivilegeRequirements.FsGroup)}: {DescribeGroup(old.FsGroup)} → {DescribeGroup(@new.FsGroup)}";
-                if (@new.FsGroup is null)
-                    narrowed.Add(entry);
-                else
-                    escalated.Add(entry);
-            }
+            DiffFsGroup(escalated, narrowed, old.FsGroup, @new.FsGroup);
 
             DiffSet(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.Capabilities), old.Capabilities, @new.Capabilities);
             DiffSet(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.DevicePaths), old.DevicePaths, @new.DevicePaths);
@@ -270,57 +238,10 @@ public static class WorkloadPrivilegeRequirementsPolicy
             var network = workload.Network;
             var privileges = workload.Privileges;
 
-            var devicePaths = new HashSet<string>(StringComparer.Ordinal);
-            var joinsDeviceGroups = false;
-            if (privileges is not null)
-            {
-                foreach (var device in privileges.Devices)
-                {
-                    if (string.IsNullOrEmpty(device.Parameter))
-                        continue;
-
-                    IEnumerable<string> keys = device.MaxCount > 1
-                        ? Enumerable.Range(0, device.MaxCount).Select(i => WorkloadParameterResolver.DeviceIndexKey(device.Parameter, i))
-                        : new[] { device.Parameter };
-
-                    foreach (var key in keys)
-                    {
-                        if (!resolvedParameters.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
-                            continue;
-
-                        devicePaths.Add(value.Trim());
-
-                        if (device.Group == WorkloadDeviceGroup.Auto)
-                            joinsDeviceGroups = true;
-                    }
-                }
-            }
-
-            var hostPaths = new HashSet<string>(StringComparer.Ordinal);
-            if (privileges is not null)
-            {
-                foreach (var hp in privileges.HostPaths)
-                {
-                    if (resolvedParameters.TryGetValue(hp.Parameter, out var value) && !string.IsNullOrWhiteSpace(value))
-                        hostPaths.Add(value.Trim());
-                }
-            }
-
-            var dbusPaths = new HashSet<string>(StringComparer.Ordinal);
-            if (privileges?.HostDbus == true)
-            {
-                var dbusPath = resolvedParameters.TryGetValue(WorkloadPrivilegeRequirements.DbusHostPathParameter, out var value) && !string.IsNullOrWhiteSpace(value)
-                    ? value.Trim()
-                    : WorkloadPrivilegeRequirements.DefaultDbusHostPath;
-                dbusPaths.Add(dbusPath);
-            }
-
-            var capabilities = new HashSet<string>(StringComparer.Ordinal);
-            if (privileges is not null)
-            {
-                foreach (var cap in privileges.Capabilities)
-                    capabilities.Add(ToWire(cap));
-            }
+            var devicePaths = CollectDevicePaths(privileges, resolvedParameters, out var joinsDeviceGroups);
+            var hostPaths = CollectHostPaths(privileges, resolvedParameters);
+            var dbusPaths = CollectDbusPaths(privileges, resolvedParameters);
+            var capabilities = CollectCapabilities(privileges);
 
             NodeLocalStateRequirement? nodeLocalState = privileges?.NodeLocalState is { } nls
                 ? new NodeLocalStateRequirement { Criticality = nls.Criticality }
@@ -451,6 +372,127 @@ public static class WorkloadPrivilegeRequirementsPolicy
         reasons.Add(
             $"{nameof(WorkloadPrivilegeRequirements.NetworkMode)}: desired '{ToWire(desired)}' is not covered by '{ToWire(covered)}' "
             + $"(only '{WorkloadNetworkAttachmentGrammar.ClusterMode}' narrows; every other move escalates).");
+    }
+
+    private static void CheckCapabilities(
+        List<string> reasons, IReadOnlySet<string> desiredCapabilities, IReadOnlySet<string> coveredCapabilities)
+    {
+        foreach (var cap in desiredCapabilities.OrderBy(c => c, StringComparer.Ordinal))
+        {
+            if (!coveredCapabilities.Contains(cap))
+                reasons.Add($"{nameof(WorkloadPrivilegeRequirements.Capabilities)}: desired '{cap}' is not covered.");
+        }
+    }
+
+    private static void CheckPaths(
+        List<string> reasons, string field, IReadOnlySet<string> desiredPaths, IReadOnlySet<string> coveredPaths)
+    {
+        foreach (var path in desiredPaths.OrderBy(p => p, StringComparer.Ordinal))
+        {
+            if (!PathCovered(coveredPaths, path))
+                reasons.Add($"{field}: desired '{path}' matches no covered path or glob.");
+        }
+    }
+
+    private static bool DiffNetworkMode(
+        List<string> escalated, List<string> narrowed, WorkloadNetworkMode old, WorkloadNetworkMode @new)
+    {
+        if (old == @new)
+            return false;
+
+        var entry = $"{nameof(WorkloadPrivilegeRequirements.NetworkMode)}: '{ToWire(old)}' → '{ToWire(@new)}'";
+        if (@new == WorkloadNetworkMode.Cluster)
+            narrowed.Add(entry);
+        else
+            escalated.Add(entry);
+        return true;
+    }
+
+    private static void DiffFsGroup(List<string> escalated, List<string> narrowed, int? old, int? @new)
+    {
+        if (old == @new)
+            return;
+
+        var entry = $"{nameof(WorkloadPrivilegeRequirements.FsGroup)}: {DescribeGroup(old)} → {DescribeGroup(@new)}";
+        if (@new is null)
+            narrowed.Add(entry);
+        else
+            escalated.Add(entry);
+    }
+
+    private static HashSet<string> CollectDevicePaths(
+        WorkloadPrivileges? privileges, IReadOnlyDictionary<string, string> resolvedParameters, out bool joinsDeviceGroups)
+    {
+        var devicePaths = new HashSet<string>(StringComparer.Ordinal);
+        joinsDeviceGroups = false;
+        if (privileges is null)
+            return devicePaths;
+
+        foreach (var device in privileges.Devices)
+        {
+            if (string.IsNullOrEmpty(device.Parameter))
+                continue;
+
+            IEnumerable<string> keys = device.MaxCount > 1
+                ? Enumerable.Range(0, device.MaxCount).Select(i => WorkloadParameterResolver.DeviceIndexKey(device.Parameter, i))
+                : new[] { device.Parameter };
+
+            foreach (var key in keys)
+            {
+                if (!resolvedParameters.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
+                    continue;
+
+                devicePaths.Add(value.Trim());
+
+                if (device.Group == WorkloadDeviceGroup.Auto)
+                    joinsDeviceGroups = true;
+            }
+        }
+
+        return devicePaths;
+    }
+
+    private static HashSet<string> CollectHostPaths(
+        WorkloadPrivileges? privileges, IReadOnlyDictionary<string, string> resolvedParameters)
+    {
+        var hostPaths = new HashSet<string>(StringComparer.Ordinal);
+        if (privileges is null)
+            return hostPaths;
+
+        foreach (var hp in privileges.HostPaths)
+        {
+            if (resolvedParameters.TryGetValue(hp.Parameter, out var value) && !string.IsNullOrWhiteSpace(value))
+                hostPaths.Add(value.Trim());
+        }
+
+        return hostPaths;
+    }
+
+    private static HashSet<string> CollectDbusPaths(
+        WorkloadPrivileges? privileges, IReadOnlyDictionary<string, string> resolvedParameters)
+    {
+        var dbusPaths = new HashSet<string>(StringComparer.Ordinal);
+        if (privileges?.HostDbus == true)
+        {
+            var dbusPath = resolvedParameters.TryGetValue(WorkloadPrivilegeRequirements.DbusHostPathParameter, out var value) && !string.IsNullOrWhiteSpace(value)
+                ? value.Trim()
+                : WorkloadPrivilegeRequirements.DefaultDbusHostPath;
+            dbusPaths.Add(dbusPath);
+        }
+
+        return dbusPaths;
+    }
+
+    private static HashSet<string> CollectCapabilities(WorkloadPrivileges? privileges)
+    {
+        var capabilities = new HashSet<string>(StringComparer.Ordinal);
+        if (privileges is not null)
+        {
+            foreach (var cap in privileges.Capabilities)
+                capabilities.Add(ToWire(cap));
+        }
+
+        return capabilities;
     }
 
     private static void CheckBool(List<string> reasons, string field, bool desired, bool covered)

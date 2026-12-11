@@ -24,6 +24,28 @@ public static class WorkloadDeploymentParameterScope
         ArgumentNullException.ThrowIfNull(workload);
         ArgumentNullException.ThrowIfNull(allParameters);
 
+        var declaredNames = DeclaredNames(workload);
+        var existingClaimNames = ExistingClaimNames(workload);
+
+        var filtered = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var kv in allParameters)
+        {
+            if (ambiguousExistingClaimKeys?.Contains(kv.Key) == true)
+            {
+                continue;
+            }
+
+            if (declaredNames.Contains(kv.Key) || existingClaimNames.Contains(kv.Key))
+            {
+                filtered[kv.Key] = kv.Value;
+            }
+        }
+
+        return filtered;
+    }
+
+    private static HashSet<string> DeclaredNames(WorkloadManifest workload)
+    {
         var declaredNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var parameter in workload.Parameters)
         {
@@ -41,6 +63,32 @@ public static class WorkloadDeploymentParameterScope
         declaredNames.Add(WorkloadParameterResolver.UserNamespaceParameterName);
         declaredNames.Add(WorkloadParameterResolver.AppArmorProfileParameterName);
 
+        if (workload.Privileges is { } privileges)
+        {
+            AddDeviceIndexKeys(declaredNames, privileges);
+        }
+
+        return declaredNames;
+    }
+
+    private static void AddDeviceIndexKeys(HashSet<string> declaredNames, WorkloadPrivileges privileges)
+    {
+        foreach (var device in privileges.Devices)
+        {
+            if (string.IsNullOrEmpty(device.Parameter) || device.MaxCount <= 1)
+            {
+                continue;
+            }
+
+            for (var i = 0; i < device.MaxCount; i++)
+            {
+                declaredNames.Add(WorkloadParameterResolver.DeviceIndexKey(device.Parameter, i));
+            }
+        }
+    }
+
+    private static HashSet<string> ExistingClaimNames(WorkloadManifest workload)
+    {
         var existingClaimNames = new HashSet<string>(StringComparer.Ordinal);
         foreach (var volume in workload.Volumes)
         {
@@ -50,37 +98,7 @@ public static class WorkloadDeploymentParameterScope
             }
         }
 
-        if (workload.Privileges is { } privileges)
-        {
-            foreach (var device in privileges.Devices)
-            {
-                if (string.IsNullOrEmpty(device.Parameter) || device.MaxCount <= 1)
-                {
-                    continue;
-                }
-
-                for (var i = 0; i < device.MaxCount; i++)
-                {
-                    declaredNames.Add(WorkloadParameterResolver.DeviceIndexKey(device.Parameter, i));
-                }
-            }
-        }
-
-        var filtered = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (var kv in allParameters)
-        {
-            if (ambiguousExistingClaimKeys?.Contains(kv.Key) == true)
-            {
-                continue;
-            }
-
-            if (declaredNames.Contains(kv.Key) || existingClaimNames.Contains(kv.Key))
-            {
-                filtered[kv.Key] = kv.Value;
-            }
-        }
-
-        return filtered;
+        return existingClaimNames;
     }
 
     /// <summary>The reserved <c>existingClaim.{volumeId}</c> keys that are AMBIGUOUS — a volume id declared by

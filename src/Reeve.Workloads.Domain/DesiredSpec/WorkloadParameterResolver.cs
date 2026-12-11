@@ -38,58 +38,14 @@ public static partial class WorkloadParameterResolver
 
         var resolved = new Dictionary<string, string?>(StringComparer.Ordinal);
 
-        var declaredNames = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var p in workload.Parameters)
-        {
-            if (string.IsNullOrEmpty(p.Name))
-                continue;
-            declaredNames.Add(p.Name);
-            resolved[p.Name] = ResolveOne(p.Name, p.Default, operatorValues);
-        }
-
-        foreach (var (name, _) in WorkloadReservedParameters.For(workload, provider))
-        {
-            if (!declaredNames.Contains(name))
-                resolved[name] = ResolveOne(name, WorkloadReservedParameters.SynthesizedDefault(workload, name), operatorValues);
-        }
+        var declaredNames = ResolveDeclared(workload, operatorValues, resolved);
+        ResolveReserved(workload, provider, operatorValues, declaredNames, resolved);
 
         if (workload.Privileges is { } priv)
-        {
-            foreach (var device in priv.Devices)
-            {
-                if (string.IsNullOrEmpty(device.Parameter) || device.MaxCount <= 1)
-                    continue;
-
-                var declaredDefault = workload.Parameters
-                    .FirstOrDefault(p => string.Equals(p.Name, device.Parameter, StringComparison.Ordinal))?.Default;
-
-                for (var i = 0; i < device.MaxCount; i++)
-                {
-                    var key = DeviceIndexKey(device.Parameter, i);
-                    resolved[key] = ResolveOne(key, i == 0 ? declaredDefault : null, operatorValues);
-                }
-            }
-        }
+            ResolveDeviceIndexed(workload, priv, operatorValues, resolved);
 
         if (workload.Privileges is { } gidPriv)
-        {
-            foreach (var device in gidPriv.Devices)
-            {
-                if (string.IsNullOrEmpty(device.Parameter) || device.Group != WorkloadDeviceGroup.Auto)
-                    continue;
-
-                IEnumerable<string> keys = device.MaxCount > 1
-                    ? Enumerable.Range(0, device.MaxCount).Select(i => DeviceIndexKey(device.Parameter, i))
-                    : new[] { device.Parameter };
-
-                foreach (var key in keys)
-                {
-                    var gidKey = DeviceGroupIdKey(key);
-                    resolved[gidKey] = ResolveOne(gidKey, defaultValue: null, operatorValues);
-                }
-            }
-        }
+            ResolveDeviceGroupIds(gidPriv, operatorValues, resolved);
 
         if (enforcePolicies)
         {
@@ -103,6 +59,82 @@ public static partial class WorkloadParameterResolver
         }
 
         return resolved;
+    }
+
+    private static HashSet<string> ResolveDeclared(
+        WorkloadManifest workload,
+        IReadOnlyDictionary<string, string?> operatorValues,
+        Dictionary<string, string?> resolved)
+    {
+        var declaredNames = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var p in workload.Parameters)
+        {
+            if (string.IsNullOrEmpty(p.Name))
+                continue;
+            declaredNames.Add(p.Name);
+            resolved[p.Name] = ResolveOne(p.Name, p.Default, operatorValues);
+        }
+
+        return declaredNames;
+    }
+
+    private static void ResolveReserved(
+        WorkloadManifest workload,
+        WorkloadProviderDescriptor provider,
+        IReadOnlyDictionary<string, string?> operatorValues,
+        HashSet<string> declaredNames,
+        Dictionary<string, string?> resolved)
+    {
+        foreach (var (name, _) in WorkloadReservedParameters.For(workload, provider))
+        {
+            if (!declaredNames.Contains(name))
+                resolved[name] = ResolveOne(name, WorkloadReservedParameters.SynthesizedDefault(workload, name), operatorValues);
+        }
+    }
+
+    private static void ResolveDeviceIndexed(
+        WorkloadManifest workload,
+        WorkloadPrivileges priv,
+        IReadOnlyDictionary<string, string?> operatorValues,
+        Dictionary<string, string?> resolved)
+    {
+        foreach (var device in priv.Devices)
+        {
+            if (string.IsNullOrEmpty(device.Parameter) || device.MaxCount <= 1)
+                continue;
+
+            var declaredDefault = workload.Parameters
+                .FirstOrDefault(p => string.Equals(p.Name, device.Parameter, StringComparison.Ordinal))?.Default;
+
+            for (var i = 0; i < device.MaxCount; i++)
+            {
+                var key = DeviceIndexKey(device.Parameter, i);
+                resolved[key] = ResolveOne(key, i == 0 ? declaredDefault : null, operatorValues);
+            }
+        }
+    }
+
+    private static void ResolveDeviceGroupIds(
+        WorkloadPrivileges gidPriv,
+        IReadOnlyDictionary<string, string?> operatorValues,
+        Dictionary<string, string?> resolved)
+    {
+        foreach (var device in gidPriv.Devices)
+        {
+            if (string.IsNullOrEmpty(device.Parameter) || device.Group != WorkloadDeviceGroup.Auto)
+                continue;
+
+            IEnumerable<string> keys = device.MaxCount > 1
+                ? Enumerable.Range(0, device.MaxCount).Select(i => DeviceIndexKey(device.Parameter, i))
+                : new[] { device.Parameter };
+
+            foreach (var key in keys)
+            {
+                var gidKey = DeviceGroupIdKey(key);
+                resolved[gidKey] = ResolveOne(gidKey, defaultValue: null, operatorValues);
+            }
+        }
     }
 
     /// <summary>The synthesized resolution key for index <paramref name="index"/> of a multi-device slot.</summary>
@@ -185,6 +217,13 @@ public static partial class WorkloadParameterResolver
         if (priv is null)
             return;
 
+        EnforceDevicePaths(priv, resolved);
+        EnforceHostPaths(priv, resolved);
+        EnforceDbusPath(priv, resolved);
+    }
+
+    private static void EnforceDevicePaths(WorkloadPrivileges priv, Dictionary<string, string?> resolved)
+    {
         foreach (var device in priv.Devices)
         {
             if (string.IsNullOrEmpty(device.Parameter))
@@ -204,7 +243,10 @@ public static partial class WorkloadParameterResolver
                 }
             }
         }
+    }
 
+    private static void EnforceHostPaths(WorkloadPrivileges priv, Dictionary<string, string?> resolved)
+    {
         foreach (var hp in priv.HostPaths)
         {
             if (string.IsNullOrEmpty(hp.Parameter))
@@ -218,7 +260,10 @@ public static partial class WorkloadParameterResolver
                         $"host path '{hpValue}' must be under /sys/**, /proc/**, /run/**, /var/run/**, /dev/serial, or /dev/dri, {WorkloadHostPathRefusal.Display} (a resolved value cannot widen the mount).");
             }
         }
+    }
 
+    private static void EnforceDbusPath(WorkloadPrivileges priv, Dictionary<string, string?> resolved)
+    {
         if (priv.HostDbus
             && resolved.TryGetValue(WorkloadPrivilegeRequirements.DbusHostPathParameter, out var dbus)
             && !string.IsNullOrWhiteSpace(dbus)

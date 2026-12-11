@@ -44,16 +44,7 @@ public static class SpecHasher
         {
             w.WriteStartObject();
 
-            if (parameterReferencesForHash is { Count: > 0 })
-            {
-                w.WritePropertyName("parameterReferences");
-                w.WriteStartObject();
-                foreach (var reference in parameterReferencesForHash.OrderBy(pair => pair.Key, StringComparer.Ordinal))
-                {
-                    w.WriteString(reference.Key, reference.Value);
-                }
-                w.WriteEndObject();
-            }
+            WriteParameterReferences(w, parameterReferencesForHash);
 
             w.WriteNumber("securityBaseline", SecurityBaseline);
             w.WriteString(GroupIdCanonicalKey, spec.GroupId);
@@ -66,92 +57,16 @@ public static class SpecHasher
 
             w.WriteString("kind", KindWire(spec.Kind));
 
-            w.WriteStartObject("nodeSelector");
-            foreach (var kv in spec.NodeSelector.OrderBy(kv => kv.Key, StringComparer.Ordinal))
-                w.WriteString(kv.Key, kv.Value);
-            w.WriteEndObject();
+            WriteNodeSelector(w, spec);
 
-            if (spec.Resources is { } r)
-            {
-                w.WriteStartObject("resources");
-                WriteNullableString(w, "requestsCpu", r.RequestsCpu);
-                WriteNullableString(w, "requestsMemory", r.RequestsMemory);
-                WriteNullableString(w, "limitsCpu", r.LimitsCpu);
-                WriteNullableString(w, "limitsMemory", r.LimitsMemory);
-                w.WriteEndObject();
-            }
+            if (spec.Resources is { } resources)
+                WriteResources(w, resources);
 
-            if (spec.Network is { } net)
-            {
-                w.WriteStartObject("network");
-                w.WriteBoolean("hostNetwork", net.HostNetwork);
-                w.WriteBoolean("mdns", net.Mdns);
-                w.WriteBoolean("ipv6Required", net.Ipv6Required);
+            if (spec.Network is { } network)
+                WriteNetwork(w, network);
 
-                if (net.Attachments.Count > 0)
-                {
-                    w.WriteStartArray("attachments");
-                    foreach (var attachment in net.Attachments)
-                        w.WriteStringValue(attachment);
-                    w.WriteEndArray();
-                }
-
-                w.WriteStartArray("ports");
-                foreach (var p in net.Ports.OrderBy(p => p.Name, StringComparer.Ordinal))
-                {
-                    w.WriteStartObject();
-                    w.WriteString("name", p.Name);
-                    w.WriteNumber("port", p.Port);
-                    w.WriteString("protocol", p.Protocol);
-                    if (p.HostPort is { } hp)
-                        w.WriteNumber("hostPort", hp);
-                    w.WriteEndObject();
-                }
-                w.WriteEndArray();
-                w.WriteEndObject();
-            }
-
-            if (spec.Privileges is { } priv)
-            {
-                w.WriteStartObject("privileges");
-                WriteSortedStringArray(w, "capabilities", priv.Capabilities);
-                w.WriteBoolean("privileged", priv.Privileged);
-                if (priv.DevicePassthroughPrivileged)
-                    w.WriteBoolean("devicePassthroughPrivileged", true);
-                w.WriteBoolean("runAsRoot", priv.RunAsRoot);
-                if (priv.FsGroup is { } fsGroup)
-                    w.WriteNumber("fsGroup", fsGroup);
-                w.WriteBoolean("tunDevice", priv.TunDevice);
-                WriteNullableString(w, "dbusHostPath", priv.DbusHostPath);
-                WriteSortedStringArray(w, "devicePaths", priv.DevicePaths);
-                if (priv.DeviceGroupIds.Count > 0)
-                {
-                    w.WriteStartArray("deviceGroupIds");
-                    foreach (var gid in priv.DeviceGroupIds.OrderBy(g => g))
-                        w.WriteNumberValue(gid);
-                    w.WriteEndArray();
-                }
-                if (priv.HostPaths.Count > 0)
-                {
-                    w.WriteStartArray("hostPaths");
-                    foreach (var hp in priv.HostPaths.OrderBy(h => h.MountPath, StringComparer.Ordinal).ThenBy(h => h.HostPath, StringComparer.Ordinal))
-                    {
-                        w.WriteStartObject();
-                        w.WriteString("hostPath", hp.HostPath);
-                        w.WriteString("mountPath", hp.MountPath);
-                        w.WriteEndObject();
-                    }
-                    w.WriteEndArray();
-                }
-                if (priv.NodeLocalState is { } nls)
-                {
-                    w.WriteStartObject("nodeLocalState");
-                    w.WriteString("hostPath", nls.HostPath);
-                    w.WriteString("criticality", CriticalityWire(nls.Criticality));
-                    w.WriteEndObject();
-                }
-                w.WriteEndObject();
-            }
+            if (spec.Privileges is { } privileges)
+                WritePrivileges(w, privileges);
 
             if (spec.UserNamespace)
                 w.WriteBoolean("userNamespace", true);
@@ -159,80 +74,14 @@ public static class SpecHasher
             if (spec.AppArmorProfile is { } appArmorProfile)
                 w.WriteString("appArmorProfile", appArmorProfile);
 
-            w.WriteStartArray("volumes");
-            foreach (var v in spec.Volumes.OrderBy(v => v.Id, StringComparer.Ordinal))
-            {
-                w.WriteStartObject();
-                w.WriteString("id", v.Id);
-                w.WriteString("mountPath", v.MountPath);
-                w.WriteString("size", v.Size);
-                w.WriteString("criticality", CriticalityWire(v.Criticality));
-                w.WriteString("accessMode", v.AccessMode);
-                w.WriteEndObject();
-            }
-            w.WriteEndArray();
-
-            w.WriteStartArray("configMapMounts");
-            foreach (var cm in spec.ConfigMapMounts.OrderBy(c => c.MountPath, StringComparer.Ordinal))
-            {
-                w.WriteStartObject();
-                w.WriteString("mountPath", cm.MountPath);
-                w.WriteString("configMapName", cm.ConfigMapName);
-                w.WriteEndObject();
-            }
-            w.WriteEndArray();
-
-            w.WriteStartObject("health");
-            w.WriteString("mode", spec.Health.Mode.Value);
-            w.WriteNumber("heartbeatSeconds", spec.Health.HeartbeatSeconds);
-            if (spec.Health.Http is { } http)
-            {
-                w.WriteStartObject("http");
-                w.WriteNumber("port", http.Port);
-                WriteNullableString(w, "livenessPath", http.LivenessPath);
-                WriteNullableString(w, "readinessPath", http.ReadinessPath);
-                w.WriteEndObject();
-            }
-            w.WriteEndObject();
+            WriteVolumes(w, spec);
+            WriteConfigMapMounts(w, spec);
+            WriteHealth(w, spec.Health);
 
             if (spec.Observability?.Metrics is { } metrics)
-            {
-                w.WriteStartObject("observability");
-                w.WriteStartObject("metrics");
-                w.WriteNumber("port", metrics.Port);
-                w.WriteString("path", metrics.Path);
-                w.WriteEndObject();
-                w.WriteEndObject();
-            }
+                WriteObservability(w, metrics);
 
-            w.WriteStartArray("env");
-            foreach (var e in spec.Env.OrderBy(e => e.Name, StringComparer.Ordinal))
-            {
-                if (string.Equals(e.Name, WorkloadDesiredSpecFactory.AppVersionEnv, StringComparison.Ordinal))
-                    continue;
-
-                if (e.ExcludedFromSpecHash)
-                    continue;
-
-                w.WriteStartObject();
-                w.WriteString("name", e.Name);
-                switch (e.Kind)
-                {
-                    case ResolvedEnvKind.Literal:
-                        w.WriteString("kind", "literal");
-                        WriteNullableString(w, "value", e.Value);
-                        break;
-                    case ResolvedEnvKind.SecretRef:
-                        w.WriteString("kind", "secretRef");
-                        WriteNullableString(w, "secretRef", e.SecretRef);
-                        break;
-                    case ResolvedEnvKind.SpecHash:
-                        w.WriteString("kind", "specHash");
-                        break;
-                }
-                w.WriteEndObject();
-            }
-            w.WriteEndArray();
+            WriteEnv(w, spec);
 
             if (spec.UnsupportedPodPatch is { } patch)
             {
@@ -272,6 +121,208 @@ public static class SpecHasher
         }
 
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    private static void WriteParameterReferences(Utf8JsonWriter w, IReadOnlyDictionary<string, string?>? parameterReferencesForHash)
+    {
+        if (parameterReferencesForHash is not { Count: > 0 })
+            return;
+
+        w.WritePropertyName("parameterReferences");
+        w.WriteStartObject();
+        foreach (var reference in parameterReferencesForHash.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            w.WriteString(reference.Key, reference.Value);
+        }
+        w.WriteEndObject();
+    }
+
+    private static void WriteNodeSelector(Utf8JsonWriter w, WorkloadDesiredSpec spec)
+    {
+        w.WriteStartObject("nodeSelector");
+        foreach (var kv in spec.NodeSelector.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            w.WriteString(kv.Key, kv.Value);
+        w.WriteEndObject();
+    }
+
+    private static void WriteResources(Utf8JsonWriter w, ResolvedResources resources)
+    {
+        w.WriteStartObject("resources");
+        WriteNullableString(w, "requestsCpu", resources.RequestsCpu);
+        WriteNullableString(w, "requestsMemory", resources.RequestsMemory);
+        WriteNullableString(w, "limitsCpu", resources.LimitsCpu);
+        WriteNullableString(w, "limitsMemory", resources.LimitsMemory);
+        w.WriteEndObject();
+    }
+
+    private static void WriteNetwork(Utf8JsonWriter w, ResolvedNetwork net)
+    {
+        w.WriteStartObject("network");
+        w.WriteBoolean("hostNetwork", net.HostNetwork);
+        w.WriteBoolean("mdns", net.Mdns);
+        w.WriteBoolean("ipv6Required", net.Ipv6Required);
+
+        if (net.Attachments.Count > 0)
+        {
+            w.WriteStartArray("attachments");
+            foreach (var attachment in net.Attachments)
+                w.WriteStringValue(attachment);
+            w.WriteEndArray();
+        }
+
+        w.WriteStartArray("ports");
+        foreach (var port in net.Ports.OrderBy(port => port.Name, StringComparer.Ordinal))
+            WritePort(w, port);
+        w.WriteEndArray();
+        w.WriteEndObject();
+    }
+
+    private static void WritePort(Utf8JsonWriter w, ResolvedPort port)
+    {
+        w.WriteStartObject();
+        w.WriteString("name", port.Name);
+        w.WriteNumber("port", port.Port);
+        w.WriteString("protocol", port.Protocol);
+        if (port.HostPort is { } hostPort)
+            w.WriteNumber("hostPort", hostPort);
+        w.WriteEndObject();
+    }
+
+    private static void WritePrivileges(Utf8JsonWriter w, ResolvedPrivileges priv)
+    {
+        w.WriteStartObject("privileges");
+        WriteSortedStringArray(w, "capabilities", priv.Capabilities);
+        w.WriteBoolean("privileged", priv.Privileged);
+        if (priv.DevicePassthroughPrivileged)
+            w.WriteBoolean("devicePassthroughPrivileged", true);
+        w.WriteBoolean("runAsRoot", priv.RunAsRoot);
+        if (priv.FsGroup is { } fsGroup)
+            w.WriteNumber("fsGroup", fsGroup);
+        w.WriteBoolean("tunDevice", priv.TunDevice);
+        WriteNullableString(w, "dbusHostPath", priv.DbusHostPath);
+        WriteSortedStringArray(w, "devicePaths", priv.DevicePaths);
+        if (priv.DeviceGroupIds.Count > 0)
+        {
+            w.WriteStartArray("deviceGroupIds");
+            foreach (var gid in priv.DeviceGroupIds.OrderBy(g => g))
+                w.WriteNumberValue(gid);
+            w.WriteEndArray();
+        }
+        if (priv.HostPaths.Count > 0)
+            WriteHostPaths(w, priv);
+        if (priv.NodeLocalState is { } nls)
+        {
+            w.WriteStartObject("nodeLocalState");
+            w.WriteString("hostPath", nls.HostPath);
+            w.WriteString("criticality", CriticalityWire(nls.Criticality));
+            w.WriteEndObject();
+        }
+        w.WriteEndObject();
+    }
+
+    private static void WriteHostPaths(Utf8JsonWriter w, ResolvedPrivileges priv)
+    {
+        w.WriteStartArray("hostPaths");
+        foreach (var hp in priv.HostPaths.OrderBy(h => h.MountPath, StringComparer.Ordinal).ThenBy(h => h.HostPath, StringComparer.Ordinal))
+        {
+            w.WriteStartObject();
+            w.WriteString("hostPath", hp.HostPath);
+            w.WriteString("mountPath", hp.MountPath);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    private static void WriteVolumes(Utf8JsonWriter w, WorkloadDesiredSpec spec)
+    {
+        w.WriteStartArray("volumes");
+        foreach (var v in spec.Volumes.OrderBy(v => v.Id, StringComparer.Ordinal))
+        {
+            w.WriteStartObject();
+            w.WriteString("id", v.Id);
+            w.WriteString("mountPath", v.MountPath);
+            w.WriteString("size", v.Size);
+            w.WriteString("criticality", CriticalityWire(v.Criticality));
+            w.WriteString("accessMode", v.AccessMode);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    private static void WriteConfigMapMounts(Utf8JsonWriter w, WorkloadDesiredSpec spec)
+    {
+        w.WriteStartArray("configMapMounts");
+        foreach (var cm in spec.ConfigMapMounts.OrderBy(c => c.MountPath, StringComparer.Ordinal))
+        {
+            w.WriteStartObject();
+            w.WriteString("mountPath", cm.MountPath);
+            w.WriteString("configMapName", cm.ConfigMapName);
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+    }
+
+    private static void WriteHealth(Utf8JsonWriter w, WorkloadHealth health)
+    {
+        w.WriteStartObject("health");
+        w.WriteString("mode", health.Mode.Value);
+        w.WriteNumber("heartbeatSeconds", health.HeartbeatSeconds);
+        if (health.Http is { } http)
+        {
+            w.WriteStartObject("http");
+            w.WriteNumber("port", http.Port);
+            WriteNullableString(w, "livenessPath", http.LivenessPath);
+            WriteNullableString(w, "readinessPath", http.ReadinessPath);
+            w.WriteEndObject();
+        }
+        w.WriteEndObject();
+    }
+
+    private static void WriteObservability(Utf8JsonWriter w, WorkloadMetrics metrics)
+    {
+        w.WriteStartObject("observability");
+        w.WriteStartObject("metrics");
+        w.WriteNumber("port", metrics.Port);
+        w.WriteString("path", metrics.Path);
+        w.WriteEndObject();
+        w.WriteEndObject();
+    }
+
+    private static void WriteEnv(Utf8JsonWriter w, WorkloadDesiredSpec spec)
+    {
+        w.WriteStartArray("env");
+        foreach (var e in spec.Env.OrderBy(e => e.Name, StringComparer.Ordinal))
+        {
+            if (string.Equals(e.Name, WorkloadDesiredSpecFactory.AppVersionEnv, StringComparison.Ordinal))
+                continue;
+
+            if (e.ExcludedFromSpecHash)
+                continue;
+
+            WriteEnvVar(w, e);
+        }
+        w.WriteEndArray();
+    }
+
+    private static void WriteEnvVar(Utf8JsonWriter w, ResolvedEnvVar e)
+    {
+        w.WriteStartObject();
+        w.WriteString("name", e.Name);
+        switch (e.Kind)
+        {
+            case ResolvedEnvKind.Literal:
+                w.WriteString("kind", "literal");
+                WriteNullableString(w, "value", e.Value);
+                break;
+            case ResolvedEnvKind.SecretRef:
+                w.WriteString("kind", "secretRef");
+                WriteNullableString(w, "secretRef", e.SecretRef);
+                break;
+            case ResolvedEnvKind.SpecHash:
+                w.WriteString("kind", "specHash");
+                break;
+        }
+        w.WriteEndObject();
     }
 
     private static void WriteSortedStringArray(Utf8JsonWriter w, string name, IReadOnlyList<string> values)
