@@ -64,6 +64,25 @@ public sealed class WorkloadReconcileEngineTests
         harness.Provider.IsTracked(instance.Id).Should().BeFalse("nothing is applied on a provider nobody chose");
     }
 
+    [Theory]
+    [InlineData(WorkloadStateReason.OperatorPaused)]
+    [InlineData(WorkloadStateReason.SuspendedByHost)]
+    public async Task A_provider_binding_conflict_leaves_the_message_of_a_held_instance_alone(WorkloadStateReason heldBy)
+    {
+        var instance = NewInstance(WorkloadInstanceState.Suspended);
+        instance.TransitionTo(WorkloadInstanceState.Suspended, heldBy, "held until the operator resumes", DateTimeOffset.UtcNow);
+        var harness = new Harness { ProviderBindingConflict = "bound to different providers (docker, manual)" };
+        var engine = harness.Build();
+
+        var outcome = await engine.ReconcileInstanceAsync(instance);
+
+        instance.State.Should().Be(WorkloadInstanceState.Suspended);
+        instance.StateReason.Should().Be(heldBy);
+        instance.StateMessage.Should().Be("held until the operator resumes", "the hold is what the operator must keep seeing");
+        outcome.Action.Should().Be(WorkloadReconcileAction.NoOp);
+        outcome.ResultingState.Should().Be(WorkloadInstanceState.Suspended);
+    }
+
     [Fact]
     public async Task A_host_refusal_is_a_HostRefusedBootstrap_no_op_that_changes_and_saves_nothing()
     {
@@ -781,6 +800,31 @@ public sealed class WorkloadReconcileEngineTests
         instance.StateMessage.Should().Be("paused by the operator", "the pause is what the operator must keep seeing");
         outcome.Action.Should().Be(WorkloadReconcileAction.NoOp);
         outcome.ResultingState.Should().Be(WorkloadInstanceState.Suspended);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_compute_throw_leaves_the_message_of_a_switching_instance_alone(bool configProblem)
+    {
+        var instance = NewInstance(WorkloadInstanceState.Healthy);
+        instance.TransitionTo(WorkloadInstanceState.Switching, WorkloadStateReason.HealthObserved, "handing over to the operator", DateTimeOffset.UtcNow);
+        var harness = new Harness
+        {
+            ResolverThrows = true,
+            ResolverException = configProblem
+                ? new WorkloadParameterResolutionException("devicePath", "device path must be under /dev/**")
+                : new InvalidOperationException("unexpected derivation fault"),
+        }.WithDesiredHash("hash-live");
+        var engine = harness.Build();
+
+        var outcome = await engine.ReconcileInstanceAsync(instance);
+
+        instance.State.Should().Be(WorkloadInstanceState.Switching);
+        instance.StateReason.Should().Be(WorkloadStateReason.HealthObserved);
+        instance.StateMessage.Should().Be("handing over to the operator", "the switch is what the operator must keep seeing");
+        outcome.Action.Should().Be(WorkloadReconcileAction.NoOp);
+        outcome.ResultingState.Should().Be(WorkloadInstanceState.Switching);
     }
 
     [Fact]
