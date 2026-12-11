@@ -45,6 +45,8 @@ public sealed class WorkloadReconcileEngineTests
     [InlineData(WorkloadInstanceState.PendingConfiguration, WorkloadInstanceState.PendingConfiguration)]
     [InlineData(WorkloadInstanceState.Deploying, WorkloadInstanceState.PendingConfiguration)]
     [InlineData(WorkloadInstanceState.Failed, WorkloadInstanceState.Failed)]
+    [InlineData(WorkloadInstanceState.Suspended, WorkloadInstanceState.Suspended)]
+    [InlineData(WorkloadInstanceState.ExternallyManaged, WorkloadInstanceState.ExternallyManaged)]
     public async Task A_provider_binding_conflict_holds_the_instance_with_the_reason_as_its_state_message(
         WorkloadInstanceState from, WorkloadInstanceState held)
     {
@@ -707,6 +709,74 @@ public sealed class WorkloadReconcileEngineTests
 
         outcome.Reason.Should().Be(WorkloadReconcileReason.DesiredSpecComputeFailed);
         instance.State.Should().Be(WorkloadInstanceState.Failed, "Failed is re-evaluated every pass — not a crash");
+    }
+
+    [Theory]
+    [InlineData(WorkloadInstanceState.PendingConfiguration)]
+    [InlineData(WorkloadInstanceState.ExternallyManaged)]
+    [InlineData(WorkloadInstanceState.Suspended)]
+    public async Task A_non_config_compute_throw_where_Failed_is_illegal_records_the_cause_on_the_current_state(
+        WorkloadInstanceState state)
+    {
+        var instance = NewInstance(state);
+        var reasonBefore = instance.StateReason;
+        var harness = new Harness
+        {
+            ResolverThrows = true,
+            ResolverException = new InvalidOperationException("unexpected derivation fault"),
+        }.WithDesiredHash("hash-live");
+        var engine = harness.Build();
+
+        var outcome = await engine.ReconcileInstanceAsync(instance);
+
+        instance.State.Should().Be(state, "the state machine has no move to Failed from here");
+        instance.StateReason.Should().Be(reasonBefore);
+        instance.StateMessage.Should().Contain("unexpected derivation fault",
+            "the operator must see why the desired spec cannot be computed, not only a log line");
+        outcome.Action.Should().Be(WorkloadReconcileAction.NoOp, "no state change happened, so no transition is claimed");
+        outcome.Reason.Should().Be(WorkloadReconcileReason.DesiredSpecComputeFailed);
+        outcome.ResultingState.Should().Be(state);
+        harness.Repository.SavedCount.Should().BeGreaterThan(0);
+    }
+
+    [Theory]
+    [InlineData(WorkloadInstanceState.Failed)]
+    [InlineData(WorkloadInstanceState.ExternallyManaged)]
+    [InlineData(WorkloadInstanceState.Suspended)]
+    public async Task A_config_compute_throw_where_PendingConfiguration_is_illegal_records_the_cause_on_the_current_state(
+        WorkloadInstanceState state)
+    {
+        var instance = NewInstance(state);
+        var reasonBefore = instance.StateReason;
+        var harness = new Harness { ResolverThrows = true }.WithDesiredHash("hash-live");
+        var engine = harness.Build();
+
+        var outcome = await engine.ReconcileInstanceAsync(instance);
+
+        instance.State.Should().Be(state, "the state machine has no move to PendingConfiguration from here");
+        instance.StateReason.Should().Be(reasonBefore);
+        instance.StateMessage.Should().Contain("device path must be under /dev/**");
+        outcome.Action.Should().Be(WorkloadReconcileAction.NoOp);
+        outcome.Reason.Should().Be(WorkloadReconcileReason.ConfigurationRequired);
+        outcome.ResultingState.Should().Be(state);
+    }
+
+    [Fact]
+    public async Task A_non_config_compute_throw_marks_Failed_and_reports_the_transition()
+    {
+        var instance = NewInstance(state: WorkloadInstanceState.Deploying);
+        var harness = new Harness
+        {
+            ResolverThrows = true,
+            ResolverException = new InvalidOperationException("unexpected derivation fault"),
+        }.WithDesiredHash("hash-live");
+        var engine = harness.Build();
+
+        var outcome = await engine.ReconcileInstanceAsync(instance);
+
+        outcome.Action.Should().Be(WorkloadReconcileAction.Transitioned);
+        outcome.ResultingState.Should().Be(WorkloadInstanceState.Failed);
+        instance.StateMessage.Should().Contain("unexpected derivation fault");
     }
 
     [Fact]
@@ -2636,6 +2706,12 @@ public sealed class WorkloadReconcileEngineTests
             case WorkloadInstanceState.Suspended:
                 instance.TransitionTo(WorkloadInstanceState.Deploying, WorkloadStateReason.Provisioning, null, now);
                 instance.TransitionTo(WorkloadInstanceState.Suspended, WorkloadStateReason.OperatorPaused, null, now);
+                return;
+            case WorkloadInstanceState.ExternallyManaged:
+                instance.TransitionTo(WorkloadInstanceState.Deploying, WorkloadStateReason.Provisioning, null, now);
+                instance.TransitionTo(WorkloadInstanceState.Healthy, WorkloadStateReason.HealthObserved, null, now);
+                instance.TransitionTo(WorkloadInstanceState.Switching, WorkloadStateReason.HealthObserved, null, now);
+                instance.TransitionTo(WorkloadInstanceState.ExternallyManaged, WorkloadStateReason.ExternalHealthObserved, null, now);
                 return;
             default:
                 throw new InvalidOperationException($"Test helper cannot drive to {target}.");
