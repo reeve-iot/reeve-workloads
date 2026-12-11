@@ -17,6 +17,8 @@ publishes them. Build them on their own.
 Warnings do not fail the build, but keep `src` free of them. The exception is a package marked `IsAotCompatible`,
 which every package is: there the trim and AOT analyzer warnings listed in `ReeveAotAnalyzerErrors`
 (`Directory.Build.props`) are errors. Code in `src` awaits with `ConfigureAwait(false)` (`CA2007`).
+No method may exceed a cognitive complexity of 15 (S3776). The rule is on in SonarQube Cloud and reports on the pull
+request; split the method rather than raising the limit.
 
 An options class bound from configuration uses `set` accessors, not `init`: the configuration-binding source
 generator, which binds every `Workloads:*` section, skips `init` properties and leaves them at their defaults. Its
@@ -52,7 +54,6 @@ projects.
 | S2699 test without an assertion | Tests prove behaviour through awaited signals and shared helpers that the rule does not recognise. |
 | S3236 caller information passed explicitly | A guard on a member of an argument passes the argument's name, so `ParamName` names a parameter, as S3928 asks. |
 | S6667 exception not passed to the log call | An expected condition, such as a timeout the code waits for or a lost race, is logged as a sentence; its stack trace says nothing. |
-| S3776 cognitive complexity | Engine and reconcile loops keep one decision in one method on purpose. Splitting it to meet a fixed threshold, which only the quality profile can change, scatters that decision across helpers. |
 | S107 too many parameters | Constructors take their injected dependencies, and internal helpers take the state they work on explicitly. A parameter object made only to lower the count adds a type without making the code clearer. |
 
 The rules turned off in the other languages:
@@ -60,7 +61,6 @@ The rules turned off in the other languages:
 | Rule | Where | Why it is off |
 |---|---|---|
 | S3358 nested conditional | Python | Style only, as in C#. |
-| S3776 cognitive complexity | Python | As in C#: a script keeps one decision in one function rather than splitting it to meet a fixed threshold. |
 | S107 too many parameters | Python | As in C#. |
 
 A rule is turned off here, with its reason in this table, never in the SonarQube Cloud quality profile. A single

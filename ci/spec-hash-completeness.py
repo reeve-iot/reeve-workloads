@@ -24,10 +24,7 @@ def _skip_literal(text, i):
     verbatim = '@' in text[start:i]
 
     if text[i] == "'":
-        i += 1
-        while i < n and text[i] != "'":
-            i += 2 if text[i] == '\\' else 1
-        return min(i + 1, n)
+        return _skip_char_literal(text, i)
 
     fence = i
     while fence < n and text[fence] == '"':
@@ -35,54 +32,78 @@ def _skip_literal(text, i):
     quotes = fence - i
 
     if quotes >= 3:
-        marker = '"' * quotes
-        j = fence
-        while j < n:
-            k = text.find(marker, j)
-            if k < 0:
-                return n
-            end = k
-            while end < n and text[end] == '"':
-                end += 1
-            if end - k == quotes:
-                return end
-            j = end
-        return n
+        return _skip_raw_string(text, fence, quotes)
     if quotes == 2:
         return i + 2
+    return _skip_string_body(text, i + 1, interpolated, verbatim)
 
+
+def _skip_char_literal(text, i):
+    n = len(text)
     i += 1
+    while i < n and text[i] != "'":
+        i += 2 if text[i] == '\\' else 1
+    return min(i + 1, n)
+
+
+def _skip_raw_string(text, fence, quotes):
+    n = len(text)
+    marker = '"' * quotes
+    j = fence
+    while j < n:
+        k = text.find(marker, j)
+        if k < 0:
+            return n
+        end = k
+        while end < n and text[end] == '"':
+            end += 1
+        if end - k == quotes:
+            return end
+        j = end
+    return n
+
+
+def _skip_string_body(text, i, interpolated, verbatim):
+    n = len(text)
     depth = 0
     while i < n:
-        c = text[i]
-        if interpolated and c == '{':
-            if i + 1 < n and text[i + 1] == '{':
-                i += 2
-                continue
-            depth += 1
-            i += 1
-            continue
-        if interpolated and depth > 0:
-            if c == '}':
-                depth -= 1
-                i += 1
-                continue
-            nested = _skip_literal(text, i)
-            if nested is not None and nested > i:
-                i = nested
-                continue
-            i += 1
-            continue
-        if c == '\\' and not verbatim:
-            i += 2
-            continue
-        if c == '"':
-            if verbatim and i + 1 < n and text[i + 1] == '"':
-                i += 2
-                continue
-            return i + 1
-        i += 1
+        i, depth, closed = _string_step(text, i, depth, interpolated, verbatim)
+        if closed:
+            return i
     return n
+
+
+def _string_step(text, i, depth, interpolated, verbatim):
+    c = text[i]
+    if interpolated and c == '{':
+        if text[i + 1:i + 2] == '{':
+            return i + 2, depth, False
+        return i + 1, depth + 1, False
+    if interpolated and depth > 0:
+        i, depth = _skip_interpolation_char(text, i, depth)
+        return i, depth, False
+    if c == '\\' and not verbatim:
+        return i + 2, depth, False
+    if c == '"':
+        if verbatim and text[i + 1:i + 2] == '"':
+            return i + 2, depth, False
+        return i + 1, depth, True
+    return i + 1, depth, False
+
+
+def _skip_interpolation_char(text, i, depth):
+    if text[i] == '}':
+        return i + 1, depth - 1
+    nested = _skip_literal(text, i)
+    if nested is not None and nested > i:
+        return nested, depth
+    return i + 1, depth
+
+
+def _blank(out, start, stop):
+    for k in range(start, min(stop, len(out))):
+        if out[k] != '\n':
+            out[k] = ' '
 
 
 def blank_bodies(text):
@@ -90,42 +111,48 @@ def blank_bodies(text):
     n = len(text)
     unterminated = []
 
-    def blank(a, b):
-        for k in range(a, min(b, n)):
-            if out[k] != '\n':
-                out[k] = ' '
-
     for match in re.finditer(r'^[ \t]*#[^\n]*', text, re.M):
-        blank(match.start(), match.end())
+        _blank(out, match.start(), match.end())
     text = ''.join(out)
 
     i = 0
     while i < n:
-        if text.startswith('//', i):
-            end = text.find('\n', i)
-            end = n if end < 0 else end
-            blank(i, end)
-            i = end
-        elif text.startswith('/*', i):
-            end = text.find('*/', i)
-            if end < 0:
-                unterminated.append(text.count('\n', 0, i) + 1)
-                blank(i, n)
-                break
-            blank(i, end + 2)
-            i = end + 2
-        elif text[i] in '"\'$@':
-            end = _skip_literal(text, i)
-            if end is None:
-                i += 1
-                continue
-            if end >= n and not text[n - 1:n].endswith(('"', "'")):
-                unterminated.append(text.count('\n', 0, i) + 1)
-            blank(i, end)
-            i = max(end, i + 1)
-        else:
-            i += 1
+        i = _blank_step(text, out, i, unterminated)
     return ''.join(out), unterminated
+
+
+def _blank_step(text, out, i, unterminated):
+    if text.startswith('//', i):
+        end = text.find('\n', i)
+        end = len(text) if end < 0 else end
+        _blank(out, i, end)
+        return end
+    if text.startswith('/*', i):
+        return _blank_block_comment(text, out, i, unterminated)
+    if text[i] in '"\'$@':
+        return _blank_literal(text, out, i, unterminated)
+    return i + 1
+
+
+def _blank_block_comment(text, out, i, unterminated):
+    end = text.find('*/', i)
+    if end < 0:
+        unterminated.append(text.count('\n', 0, i) + 1)
+        _blank(out, i, len(text))
+        return len(text)
+    _blank(out, i, end + 2)
+    return end + 2
+
+
+def _blank_literal(text, out, i, unterminated):
+    n = len(text)
+    end = _skip_literal(text, i)
+    if end is None:
+        return i + 1
+    if end >= n and not text[n - 1:n].endswith(('"', "'")):
+        unterminated.append(text.count('\n', 0, i) + 1)
+    _blank(out, i, end)
+    return max(end, i + 1)
 
 
 RECORD_DECL = re.compile(r'\brecord\s+(?P<name>[A-Z]\w*)\s*(?P<tail>[({;])')
@@ -235,65 +262,90 @@ def walk(records, type_name, segments):
         current = unwrap(record['props'][segment])
 
 
-def parse_hasher(text, records):
-    blanked, unterminated = blank_bodies(text)
-    bindings, reads, unresolved = {}, set(), []
+BINDING_PATTERNS = ((IS_PATTERN, False), (FOREACH_PATTERN, True))
 
+
+def _resolve(records, bindings, reads, lhs, leading=False):
+    found = (LEADING_PATH if leading else TRAILING_PATH).search(lhs.strip())
+    if found is None:
+        return None
+    segments = [s.strip() for s in path_without_whitespace(found.group('path')).split('.')]
+    head, rest = segments[0], segments[1:]
+    current = bindings.get(head)
+    if current is None:
+        return None
+    for owner, prop in walk(records, current, rest):
+        reads.add((owner, prop))
+        current = unwrap(records[owner]['props'][prop])
+    return current
+
+
+def _declared_bindings(records, blanked):
+    bindings = {}
     for name in records:
         for match in re.finditer(rf'\b{name}\??\s+(?P<var>[a-z_]\w*)\s*[,)=;]', blanked):
             bindings.setdefault(match.group('var'), name)
+    return bindings
 
-    if ROOT_TYPE not in records:
-        unresolved.append((0, f"the root type {ROOT_TYPE} is not declared in the scanned tree"))
 
-    def resolve(lhs, leading=False):
-        found = (LEADING_PATH if leading else TRAILING_PATH).search(lhs.strip())
-        if found is None:
-            return None
-        path = found.group('path')
-        segments = [s.strip() for s in path_without_whitespace(path).split('.')]
-        head, rest = segments[0], segments[1:]
-        start = bindings.get(head)
-        if start is None:
-            return None
-        current = start
-        for owner, prop in walk(records, current, rest):
-            reads.add((owner, prop))
-            current = unwrap(records[owner]['props'][prop])
-        return current
-
+def _infer_bindings(records, blanked, bindings, reads):
     for _ in range(2):
-        for pattern, is_element in ((IS_PATTERN, False), (FOREACH_PATTERN, True)):
+        for pattern, is_element in BINDING_PATTERNS:
             for match in pattern.finditer(blanked):
-                resolved = resolve(match.group('lhs'), leading=is_element)
+                resolved = _resolve(records, bindings, reads, match.group('lhs'), leading=is_element)
                 if resolved is None:
                     continue
                 bindings.setdefault(match.group('name'), unwrap(resolved) if is_element else resolved)
 
-    for pattern, is_element in ((IS_PATTERN, False), (FOREACH_PATTERN, True)):
+
+def _unresolved_bindings(records, text, blanked, bindings, reads):
+    unresolved = []
+    for pattern, is_element in BINDING_PATTERNS:
         for match in pattern.finditer(blanked):
-            if resolve(match.group('lhs'), leading=is_element) is None:
+            if _resolve(records, bindings, reads, match.group('lhs'), leading=is_element) is None:
                 line = text.count('\n', 0, match.start()) + 1
                 unresolved.append((line, match.group('lhs').strip()))
+    return unresolved
 
+
+def _direct_reads(records, blanked, bindings, reads):
     for name, type_name in bindings.items():
         for match in re.finditer(rf'\b{name}((?:\s*\??\.\s*[A-Za-z_]\w*)+)', blanked):
             segments = [s for s in path_without_whitespace(match.group(1)).split('.') if s]
             for owner, prop in walk(records, type_name, segments):
                 reads.add((owner, prop))
 
+
+def parse_hasher(text, records):
+    blanked, unterminated = blank_bodies(text)
+    reads, unresolved = set(), []
+    bindings = _declared_bindings(records, blanked)
+
+    if ROOT_TYPE not in records:
+        unresolved.append((0, f"the root type {ROOT_TYPE} is not declared in the scanned tree"))
+
+    _infer_bindings(records, blanked, bindings, reads)
+    unresolved.extend(_unresolved_bindings(records, text, blanked, bindings, reads))
+    _direct_reads(records, blanked, bindings, reads)
+
     for line in unterminated:
         unresolved.append((line, 'a literal or block comment that never closes'))
     return bindings, reads, unresolved
 
 
-def analyze(records, hasher_text):
-    exclusions, unreasoned, loose = parse_exclusions(hasher_text)
-    _bindings, reads, unresolved = parse_hasher(hasher_text, records)
+def _classify_properties(records, reads, exclusions, type_name, props, missing, hashed, queue):
+    for prop, prop_type in sorted(props.items()):
+        key = (type_name, prop)
+        if key in reads:
+            hashed.append(key)
+            leaf = unwrap(prop_type)
+            if leaf in records:
+                queue.append(leaf)
+        elif key not in exclusions:
+            missing.append(key)
 
-    if loose != len(exclusions) + len(unreasoned):
-        unresolved.append((0, f"{loose} spec-hash-excluded markers, {len(exclusions) + len(unreasoned)} parsed"))
 
+def _walk_graph(records, reads, exclusions):
     missing, hashed, unreadable, seen = [], [], [], set()
     queue = [ROOT_TYPE] if ROOT_TYPE in records else []
     while queue:
@@ -305,29 +357,41 @@ def analyze(records, hasher_text):
         if record['positional']:
             unreadable.append(type_name)
             continue
-        for prop, prop_type in sorted(record['props'].items()):
-            key = (type_name, prop)
-            if key in reads:
-                hashed.append(key)
-                leaf = unwrap(prop_type)
-                if leaf in records:
-                    queue.append(leaf)
-            elif key in exclusions:
-                continue
-            else:
-                missing.append(key)
+        _classify_properties(records, reads, exclusions, type_name, record['props'], missing, hashed, queue)
+    return missing, hashed, unreadable, seen
 
+
+def _stale_reason(records, reads, seen, type_name, prop):
+    record = records.get(type_name)
+    if record is None:
+        return 'no such type'
+    if prop not in record['props']:
+        return 'no such property'
+    if (type_name, prop) in reads:
+        return 'the hasher DOES write it'
+    if type_name not in seen:
+        return 'nothing hashed reaches this type'
+    return None
+
+
+def _stale_exclusions(records, reads, seen, exclusions):
     stale = []
     for (type_name, prop), (_reason, line) in sorted(exclusions.items()):
-        record = records.get(type_name)
-        if record is None:
-            stale.append((line, type_name, prop, 'no such type'))
-        elif prop not in record['props']:
-            stale.append((line, type_name, prop, 'no such property'))
-        elif (type_name, prop) in reads:
-            stale.append((line, type_name, prop, 'the hasher DOES write it'))
-        elif type_name not in seen:
-            stale.append((line, type_name, prop, 'nothing hashed reaches this type'))
+        why = _stale_reason(records, reads, seen, type_name, prop)
+        if why is not None:
+            stale.append((line, type_name, prop, why))
+    return stale
+
+
+def analyze(records, hasher_text):
+    exclusions, unreasoned, loose = parse_exclusions(hasher_text)
+    _bindings, reads, unresolved = parse_hasher(hasher_text, records)
+
+    if loose != len(exclusions) + len(unreasoned):
+        unresolved.append((0, f"{loose} spec-hash-excluded markers, {len(exclusions) + len(unreasoned)} parsed"))
+
+    missing, hashed, unreadable, seen = _walk_graph(records, reads, exclusions)
+    stale = _stale_exclusions(records, reads, seen, exclusions)
 
     return {
         'missing': sorted(missing), 'hashed': sorted(set(hashed)), 'exclusions': exclusions,
@@ -502,40 +566,50 @@ SELF_TEST_UNREASONED = {
 }
 
 
+def _missing_failures(label, case):
+    records, hasher, wanted = case
+    result = _fixture(records, hasher)
+    failures = []
+    if set(result['missing']) != wanted:
+        failures.append(f"MISSING  {label}: got {sorted(result['missing'])}, wanted {sorted(wanted)}")
+    if result['unresolved']:
+        failures.append(f"UNRESOLVED {label}: {result['unresolved']}")
+    return failures
+
+
+def _clean_failures(label, case):
+    records, hasher = case
+    result = _fixture(records, hasher)
+    noise = result['missing'] + result['stale'] + result['unresolved'] + result['unreasoned']
+    return [f"FLAGGED  {label}: {noise}"] if noise else []
+
+
+def _expects(key, title):
+    def failures(label, case):
+        records, hasher = case
+        return [] if _fixture(records, hasher)[key] else [f"{title}  {label}"]
+    return failures
+
+
+SELF_TEST_GROUPS = (
+    (SELF_TEST_MISSING, _missing_failures),
+    (SELF_TEST_CLEAN, _clean_failures),
+    (SELF_TEST_STALE, _expects('stale', 'NOT STALE')),
+    (SELF_TEST_UNREADABLE, _expects('unreadable', 'NOT UNREADABLE')),
+    (SELF_TEST_UNRESOLVED, _expects('unresolved', 'NOT UNRESOLVED')),
+    (SELF_TEST_UNREASONED, _expects('unreasoned', 'NOT UNREASONED')),
+)
+
+
 def self_test():
     failures = []
-    for label, (records, hasher, wanted) in SELF_TEST_MISSING.items():
-        result = _fixture(records, hasher)
-        if set(result['missing']) != wanted:
-            failures.append(f"MISSING  {label}: got {sorted(result['missing'])}, wanted {sorted(wanted)}")
-        if result['unresolved']:
-            failures.append(f"UNRESOLVED {label}: {result['unresolved']}")
-    for label, (records, hasher) in SELF_TEST_CLEAN.items():
-        result = _fixture(records, hasher)
-        noise = result['missing'] + result['stale'] + result['unresolved'] + result['unreasoned']
-        if noise:
-            failures.append(f"FLAGGED  {label}: {noise}")
-    for label, (records, hasher) in SELF_TEST_STALE.items():
-        result = _fixture(records, hasher)
-        if not result['stale']:
-            failures.append(f"NOT STALE  {label}")
-    for label, (records, hasher) in SELF_TEST_UNREADABLE.items():
-        result = _fixture(records, hasher)
-        if not result['unreadable']:
-            failures.append(f"NOT UNREADABLE  {label}")
-    for label, (records, hasher) in SELF_TEST_UNRESOLVED.items():
-        result = _fixture(records, hasher)
-        if not result['unresolved']:
-            failures.append(f"NOT UNRESOLVED  {label}")
-    for label, (records, hasher) in SELF_TEST_UNREASONED.items():
-        result = _fixture(records, hasher)
-        if not result['unreasoned']:
-            failures.append(f"NOT UNREASONED  {label}")
+    for cases, check in SELF_TEST_GROUPS:
+        for label, case in cases.items():
+            failures.extend(check(label, case))
 
     for failure in failures:
         print(f"  {failure}")
-    total = (len(SELF_TEST_MISSING) + len(SELF_TEST_CLEAN) + len(SELF_TEST_STALE) + len(SELF_TEST_UNREADABLE)
-             + len(SELF_TEST_UNRESOLVED) + len(SELF_TEST_UNREASONED))
+    total = sum(len(cases) for cases, _check in SELF_TEST_GROUPS)
     print(f"SELF-TEST {total - len(failures)}/{total}")
     return 1 if failures else 0
 
@@ -549,11 +623,7 @@ def cs_files(root):
                 yield os.path.join(base, name)
 
 
-def main():
-    check = '--check' in sys.argv[1:]
-    if '--self-test' in sys.argv[1:]:
-        return self_test()
-
+def _load_records():
     records, duplicates, unreadable_sources = {}, [], []
     for tree in RECORD_ROOTS:
         for path in cs_files(tree):
@@ -565,16 +635,10 @@ def main():
                     if name in records and records[name] != record:
                         duplicates.append(name)
                     records[name] = record
+    return records, duplicates, unreadable_sources
 
-    hasher_path = os.path.join(ROOT, HASHER)
-    with open(hasher_path, encoding='utf-8', errors='replace') as handle:
-        hasher_text = handle.read()
 
-    if f'Compute({ROOT_TYPE} ' not in hasher_text:
-        print(f"FAIL: {HASHER} has no `Compute({ROOT_TYPE} ...)` -- ROOT_TYPE is stale.")
-        return 1
-
-    result = analyze(records, hasher_text)
+def _print_summary(result, records):
     print(f"HASHED={len(result['hashed'])}  EXCLUDED={len(result['exclusions'])}  MISSING={len(result['missing'])}"
           f"  TYPES={len(result['types'])}  DECLARED RECORDS={len(records)}")
     print()
@@ -583,12 +647,27 @@ def main():
         excluded = [p for t, p in result['exclusions'] if t == type_name]
         print(f"  {type_name:<28} hashed {len(hashed):>2}   excluded {len(excluded):>2}")
 
-    if duplicates:
-        print()
-        for name in sorted(set(duplicates)):
-            print(f"  FAIL: two different records are both called {name}; the graph cannot be walked by name.")
-        return 1
 
+def _print_unresolved(unresolved):
+    print()
+    for line, subject in unresolved:
+        print(f"  NOTE: {HASHER}:{line}: could not resolve `{subject}`.")
+    print("  Not a failure: an unwalked binding loses READS, so it can only over-report. It is printed")
+    print("  because a MISSING line below may be its shadow rather than a real hole.")
+
+
+def _print_missing(missing):
+    print()
+    for type_name, prop in missing:
+        print(f"  {type_name}.{prop}")
+    print()
+    print("FAIL: each property above is reachable from the desired spec, is NOT written into the")
+    print("canonical form, and is NOT declared excluded. Either canonicalize it, or add")
+    print("`// spec-hash-excluded: Type.Property -- why` beside the code that decided not to.")
+    print("Until then the engine cannot see drift on it, and nothing else will say so.")
+
+
+def _print_source_problems(result, unreadable_sources):
     problems = False
     for path, line in unreadable_sources:
         print(f"\n  FAIL: {path}:{line}: a literal or block comment never closes.")
@@ -597,17 +676,17 @@ def main():
         problems = True
 
     if result['unresolved']:
-        print()
-        for line, subject in result['unresolved']:
-            print(f"  NOTE: {HASHER}:{line}: could not resolve `{subject}`.")
-        print("  Not a failure: an unwalked binding loses READS, so it can only over-report. It is printed")
-        print("  because a MISSING line below may be its shadow rather than a real hole.")
+        _print_unresolved(result['unresolved'])
 
     for name in result['unreadable']:
         print(f"\n  FAIL: {name} is a POSITIONAL record; its properties are in a parameter list this scan")
         print("  does not read, so it would be graded as having none.")
         problems = True
+    return problems
 
+
+def _print_exclusion_problems(result):
+    problems = False
     for line, subject, reason in result['unreasoned']:
         print(f"\n  FAIL: {HASHER}:{line}: the exclusion for {subject} gives no reason ({reason!r}).")
         print(f"  An exclusion is a decision; write down why, in at least {MIN_REASON} characters.")
@@ -618,15 +697,37 @@ def main():
         problems = True
 
     if result['missing']:
-        print()
-        for type_name, prop in result['missing']:
-            print(f"  {type_name}.{prop}")
-        print()
-        print("FAIL: each property above is reachable from the desired spec, is NOT written into the")
-        print("canonical form, and is NOT declared excluded. Either canonicalize it, or add")
-        print("`// spec-hash-excluded: Type.Property -- why` beside the code that decided not to.")
-        print("Until then the engine cannot see drift on it, and nothing else will say so.")
+        _print_missing(result['missing'])
         problems = True
+    return problems
+
+
+def main():
+    check = '--check' in sys.argv[1:]
+    if '--self-test' in sys.argv[1:]:
+        return self_test()
+
+    records, duplicates, unreadable_sources = _load_records()
+
+    hasher_path = os.path.join(ROOT, HASHER)
+    with open(hasher_path, encoding='utf-8', errors='replace') as handle:
+        hasher_text = handle.read()
+
+    if f'Compute({ROOT_TYPE} ' not in hasher_text:
+        print(f"FAIL: {HASHER} has no `Compute({ROOT_TYPE} ...)` -- ROOT_TYPE is stale.")
+        return 1
+
+    result = analyze(records, hasher_text)
+    _print_summary(result, records)
+
+    if duplicates:
+        print()
+        for name in sorted(set(duplicates)):
+            print(f"  FAIL: two different records are both called {name}; the graph cannot be walked by name.")
+        return 1
+
+    problems = _print_source_problems(result, unreadable_sources)
+    problems = _print_exclusion_problems(result) or problems
 
     return 1 if (check and problems) else 0
 

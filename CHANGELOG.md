@@ -8,6 +8,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Changed
 
+- SonarQube Cloud reports cognitive complexity (S3776) above 15 on pull requests, in C# and in the Python scripts. The
+  spec-hash completeness script is split into smaller functions and reports the same results.
 - Six Kubernetes provider classes (the Helm values renderer, the relocate, adoption and volume resize services, the
   workload watch source and the preflight checker) hand their long methods' steps to private methods. Behaviour, log
   lines and the public API are unchanged.
