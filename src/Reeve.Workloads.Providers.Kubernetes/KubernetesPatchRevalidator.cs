@@ -919,7 +919,6 @@ internal sealed class KubernetesPatchRevalidator
             var actual = sc.RunAsNonRoot is null ? "absent (non-root not enforced)" : "false";
             violations.Add($"patch leaves container '{name}' securityContext.runAsNonRoot {actual} — the hardened baseline sets it true; removing it reverts to the runtime default, so the container may run as root.");
         }
-
     }
 
     private static void ValidateContainerCapabilitiesAndSyscalls(

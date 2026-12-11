@@ -921,11 +921,11 @@ public sealed class KubernetesWorkloadProviderTests
     }
 
     [Theory]
-    [InlineData(WorkloadKind.SingleNode, nameof(KubernetesObjectKind.Service))]
-    [InlineData(WorkloadKind.PerNode, nameof(KubernetesObjectKind.DaemonSet))]
-    [InlineData(WorkloadKind.ScanPerNode, nameof(KubernetesObjectKind.Job))]
+    [InlineData(WorkloadKind.SingleNode, nameof(KubernetesObjectKind.Service), "Secret,Deployment,Service")]
+    [InlineData(WorkloadKind.PerNode, nameof(KubernetesObjectKind.DaemonSet), "Secret,DaemonSet")]
+    [InlineData(WorkloadKind.ScanPerNode, nameof(KubernetesObjectKind.Job), "Secret,Job")]
     public async Task Apply_returns_the_rejection_of_the_object_that_failed_and_applies_nothing_after_it(
-        WorkloadKind kind, string rejectedKind)
+        WorkloadKind kind, string rejectedKind, string expectedAttempts)
     {
         var rejected = Enum.Parse<KubernetesObjectKind>(rejectedKind);
         var objectClient = new FakeObjectClient { RejectOnKind = rejected };
@@ -941,7 +941,7 @@ public sealed class KubernetesWorkloadProviderTests
         result.Reason.Should().Be(WorkloadApplyReason.Rejected);
         result.Message.Should().Contain("the API server refused the object");
         objectClient.AppliedKinds.Should().NotContain(rejected);
-        objectClient.AppliedKinds.Should().StartWith(KubernetesObjectKind.Secret);
+        string.Join(",", objectClient.ApplyAttempts.Select(a => a.Kind)).Should().Be(expectedAttempts);
     }
 
     [Fact]
@@ -1836,6 +1836,8 @@ public sealed class KubernetesWorkloadProviderTests
     {
         public List<KubernetesObjectKind> AppliedKinds { get; } = new();
 
+        public List<(KubernetesObjectKind Kind, string Name)> ApplyAttempts { get; } = new();
+
         public List<(KubernetesObjectKind Kind, bool Force)> AppliedForce { get; } = new();
 
         public List<string> AppliedJobNames { get; } = new();
@@ -1897,6 +1899,7 @@ public sealed class KubernetesWorkloadProviderTests
             IKubernetes client, string @namespace, KubernetesObjectKind kind, string name, string manifestJson,
             string fieldManager, bool force, CancellationToken ct)
         {
+            ApplyAttempts.Add((kind, name));
             if (UnreachableOnAll)
             {
                 return Task.FromResult(KubernetesApplyOutcome.UnreachableOutcome("connection refused"));
