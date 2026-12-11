@@ -11,7 +11,7 @@ All notable changes to this project are documented in this file. The format foll
 - Six Kubernetes provider classes (the Helm values renderer, the relocate, adoption and volume resize services, the
   workload watch source and the preflight checker) hand their long methods' steps to private methods. Behaviour, log
   lines and the public API are unchanged.
-- The update walk's orchestrator, the single and cohort initiators, the sidecar stage, the abandon service and the group
+- The update walk's orchestrator, the cohort initiator, the sidecar stage, the abandon service and the group
   manifest planner each hand their steps to private methods of their own. The updates they advance, the order of their
   writes, the log lines and the outcomes are unchanged, and the public API is unchanged.
 

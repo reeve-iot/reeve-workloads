@@ -94,7 +94,7 @@ internal sealed class SidecarStage(
         if (instance is not null && candidate is not null
             && await BlockOnChangedReferenceAsync(
                 instance, plan.CandidateUnpinnedReferences, plan.CandidateResolvedParameters, item.WorkloadId,
-                CandidateNames(intent, candidate), now, cancellationToken).ConfigureAwait(false) is { } blocked)
+                CandidateNames(intent, candidate), () => now, cancellationToken).ConfigureAwait(false) is { } blocked)
         {
             return blocked;
         }
@@ -151,7 +151,7 @@ internal sealed class SidecarStage(
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, string?>> resolvedByWorkload,
         string workloadId,
         IReadOnlySet<string> passwordNames,
-        DateTimeOffset now,
+        Func<DateTimeOffset> now,
         CancellationToken cancellationToken)
     {
         var check = _rolloutGuard.Check(
@@ -162,7 +162,7 @@ internal sealed class SidecarStage(
         }
 
         var message = $"Password parameter '{changed}' reference value changed; roll out to apply.";
-        instance.TransitionTo(WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired, message, now);
+        instance.TransitionTo(WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired, message, now());
         await _instanceRepository.UpdateAsync(instance, cancellationToken).ConfigureAwait(false);
         return StageOutcome.Working(message);
     }
@@ -242,7 +242,7 @@ internal sealed class SidecarStage(
         if (instance is not null && previousWorkload is not null
             && await BlockOnChangedReferenceAsync(
                 instance, plan.PreviousUnpinnedReferences, plan.PreviousResolvedParameters, item.WorkloadId,
-                PreviousNames(intent, previousWorkload), _clock.UtcNow, cancellationToken).ConfigureAwait(false) is { } blocked)
+                PreviousNames(intent, previousWorkload), () => _clock.UtcNow, cancellationToken).ConfigureAwait(false) is { } blocked)
         {
             return blocked;
         }
