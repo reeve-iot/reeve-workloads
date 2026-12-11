@@ -88,17 +88,57 @@ public sealed class SpecHasherEveryFieldTests
         SpecHasher.Compute(spec with { Health = spec.Health with { Http = null } }).Should().NotBe(EveryFieldGoldenHash);
     }
 
+    [Theory]
+    [InlineData("SECRET")]
+    [InlineData("LITERAL")]
+    [InlineData("NULL_LITERAL")]
+    [InlineData("HASH")]
+    public void Changing_an_env_of_each_kind_moves_the_hash(string name)
+    {
+        var spec = EveryField();
+        var changed = spec with
+        {
+            Env = [.. spec.Env.Select(e => e.Name == name ? Altered(e) : e)],
+        };
+
+        SpecHasher.Compute(changed).Should().NotBe(EveryFieldGoldenHash);
+    }
+
     [Fact]
-    public void Every_resolved_env_kind_is_hashed_and_the_app_version_env_and_flagged_envs_are_not()
+    public void Dropping_an_env_of_each_kind_moves_the_hash()
+    {
+        var spec = EveryField();
+
+        foreach (var name in new[] { "SECRET", "LITERAL", "NULL_LITERAL", "HASH" })
+        {
+            var dropped = spec with { Env = [.. spec.Env.Where(e => e.Name != name)] };
+            SpecHasher.Compute(dropped).Should().NotBe(EveryFieldGoldenHash, name);
+        }
+    }
+
+    [Fact]
+    public void The_app_version_env_and_flagged_envs_are_left_out_of_the_hash()
     {
         var spec = EveryField();
         var withoutExcluded = spec with
         {
             Env = [.. spec.Env.Where(e => e.Name is not "REEVE_APP_VERSION" and not "FLAGGED")],
         };
+        var changedExcluded = spec with
+        {
+            Env = [.. spec.Env.Select(e => e.Name is "REEVE_APP_VERSION" or "FLAGGED" ? e with { Value = "other" } : e)],
+        };
 
         SpecHasher.Compute(withoutExcluded).Should().Be(EveryFieldGoldenHash);
+        SpecHasher.Compute(changedExcluded).Should().Be(EveryFieldGoldenHash);
     }
+
+    private static ResolvedEnvVar Altered(ResolvedEnvVar env) => env.Kind switch
+    {
+        ResolvedEnvKind.SecretRef => env with { SecretRef = "another-secret" },
+        ResolvedEnvKind.Literal => env with { Value = (env.Value ?? string.Empty) + "-changed" },
+        _ => env with { Kind = ResolvedEnvKind.Literal, Value = "now-a-literal" },
+    };
 
     private static WorkloadDesiredSpec EveryField() => new()
     {

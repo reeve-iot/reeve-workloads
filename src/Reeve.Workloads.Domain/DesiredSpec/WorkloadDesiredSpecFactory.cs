@@ -391,7 +391,7 @@ public static class WorkloadDesiredSpecFactory
         var dbusPath = priv.HostDbus ? ResolveDbusHostPath(resolved) : null;
         var devices = ResolveDevices(priv, resolved);
         var hostPaths = ResolveHostPaths(priv, resolved);
-        var nls = ResolveNodeLocalState(priv, workload, provider, pluginTypeId);
+        var nls = ResolveNodeLocalStateWithoutSubdir(priv, workload, provider, pluginTypeId);
 
         return new ResolvedPrivileges
         {
@@ -478,17 +478,12 @@ public static class WorkloadDesiredSpecFactory
         return hostPaths;
     }
 
-    private static ResolvedNodeLocalState? ResolveNodeLocalState(
+    private static ResolvedNodeLocalState? ResolveNodeLocalStateWithoutSubdir(
         WorkloadPrivileges priv, WorkloadManifest workload, WorkloadProviderDescriptor provider, string pluginTypeId)
     {
         if (priv.NodeLocalState is not { } declared)
             return null;
 
-        // Only the fixed per-workload directory is bind-mounted. The publisher-controlled subdir is never
-        // part of the host path: a bind source follows symlinks on the node, so a subdir that walks through a
-        // link the container planted earlier would mount an arbitrary host directory without a consent change.
-        // The directory is mounted at the same path inside the container, so "{HostPath}/{subdir}" is still
-        // where the workload finds its state, now resolved inside the container's own mount namespace.
         var root = provider.NodeStateRoot;
         var hostPath = $"{TrimTrailingSlash(root)}/{pluginTypeId}/{workload.Id}";
         return new ResolvedNodeLocalState { HostPath = hostPath, Criticality = declared.Criticality };

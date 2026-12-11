@@ -20,6 +20,11 @@ All notable changes to this project are documented in this file. The format foll
 - The desired-spec factory, `SpecHasher`, the parameter resolver, the privilege requirements policy and the path glob
   matcher in `Reeve.Workloads.Domain` do each step of their work in a private method of its own. Every spec hash,
   resolved parameter, requirement comparison and glob match is unchanged, and the public API is unchanged.
+- In `Reeve.Workloads.Domain`, `WorkloadDesiredSpecFactory`, `SpecHasher`, `WorkloadParameterResolver`,
+  `WorkloadPrivilegeRequirementsPolicy`, `WorkloadPathGlob`, `WorkloadReservedParameters` and
+  `WorkloadDeploymentParameterScope` do each step of their work in a private method of its own. Every spec hash,
+  resolved parameter, reserved name, parameter scope, requirement comparison and glob match is unchanged, and the
+  public API is unchanged.
 
 ## 1.6.5 - 2026-12-11
 
