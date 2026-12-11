@@ -45,7 +45,6 @@ public sealed class WorkloadReconcileEngineTests
     [InlineData(WorkloadInstanceState.PendingConfiguration, WorkloadInstanceState.PendingConfiguration)]
     [InlineData(WorkloadInstanceState.Deploying, WorkloadInstanceState.PendingConfiguration)]
     [InlineData(WorkloadInstanceState.Failed, WorkloadInstanceState.Failed)]
-    [InlineData(WorkloadInstanceState.Suspended, WorkloadInstanceState.Suspended)]
     [InlineData(WorkloadInstanceState.ExternallyManaged, WorkloadInstanceState.ExternallyManaged)]
     public async Task A_provider_binding_conflict_holds_the_instance_with_the_reason_as_its_state_message(
         WorkloadInstanceState from, WorkloadInstanceState held)
@@ -714,7 +713,6 @@ public sealed class WorkloadReconcileEngineTests
     [Theory]
     [InlineData(WorkloadInstanceState.PendingConfiguration)]
     [InlineData(WorkloadInstanceState.ExternallyManaged)]
-    [InlineData(WorkloadInstanceState.Suspended)]
     public async Task A_non_config_compute_throw_where_Failed_is_illegal_records_the_cause_on_the_current_state(
         WorkloadInstanceState state)
     {
@@ -742,7 +740,6 @@ public sealed class WorkloadReconcileEngineTests
     [Theory]
     [InlineData(WorkloadInstanceState.Failed)]
     [InlineData(WorkloadInstanceState.ExternallyManaged)]
-    [InlineData(WorkloadInstanceState.Suspended)]
     public async Task A_config_compute_throw_where_PendingConfiguration_is_illegal_records_the_cause_on_the_current_state(
         WorkloadInstanceState state)
     {
@@ -759,6 +756,31 @@ public sealed class WorkloadReconcileEngineTests
         outcome.Action.Should().Be(WorkloadReconcileAction.NoOp);
         outcome.Reason.Should().Be(WorkloadReconcileReason.ConfigurationRequired);
         outcome.ResultingState.Should().Be(state);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_compute_throw_leaves_the_message_of_a_paused_instance_alone(bool configProblem)
+    {
+        var instance = NewInstance(WorkloadInstanceState.Suspended);
+        instance.TransitionTo(WorkloadInstanceState.Suspended, WorkloadStateReason.OperatorPaused, "paused by the operator", DateTimeOffset.UtcNow);
+        var harness = new Harness
+        {
+            ResolverThrows = true,
+            ResolverException = configProblem
+                ? new WorkloadParameterResolutionException("devicePath", "device path must be under /dev/**")
+                : new InvalidOperationException("unexpected derivation fault"),
+        }.WithDesiredHash("hash-live");
+        var engine = harness.Build();
+
+        var outcome = await engine.ReconcileInstanceAsync(instance);
+
+        instance.State.Should().Be(WorkloadInstanceState.Suspended);
+        instance.StateReason.Should().Be(WorkloadStateReason.OperatorPaused);
+        instance.StateMessage.Should().Be("paused by the operator", "the pause is what the operator must keep seeing");
+        outcome.Action.Should().Be(WorkloadReconcileAction.NoOp);
+        outcome.ResultingState.Should().Be(WorkloadInstanceState.Suspended);
     }
 
     [Fact]

@@ -92,7 +92,7 @@ public static partial class WorkloadParameterResolver
         }
     }
 
-    private static bool IsPasswordKey(IReadOnlySet<string> passwordNames, string key)
+    internal static bool IsPasswordKey(IReadOnlySet<string> passwordNames, string key)
     {
         var indexStart = key.IndexOf('[', StringComparison.Ordinal);
         return passwordNames.Contains(key) || (indexStart > 0 && passwordNames.Contains(key[..indexStart]));

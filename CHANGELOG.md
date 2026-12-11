@@ -41,7 +41,8 @@ All notable changes to this project are documented in this file. The format foll
 - When the desired spec of an instance cannot be computed and its state has no move to `Failed` (or, for a
   configuration problem, to `PendingConfiguration`), the cause is now written to the instance's state message and the
   pass reports no transition. Before, the instance kept an empty message, so the operator saw no cause, and the pass
-  reported a transition that did not happen. A provider binding conflict on such an instance is recorded the same way.
+  reported a transition that did not happen. A provider binding conflict on such an instance is recorded the same way. A
+  paused (`Suspended`) or switching instance keeps its own message.
 - A parameter that was a password and now feeds a device or host-path slot no longer shows its stored value in the
   policy-violation message; the message names the parameter only.
 - The host window's patch highlighting marks the deprecated `serviceAccount` alias for every operation, `copy` and `move`
