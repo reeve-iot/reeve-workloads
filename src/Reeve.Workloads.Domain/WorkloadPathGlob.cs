@@ -39,6 +39,25 @@ public static class WorkloadPathGlob
     private static bool Matches(ReadOnlySpan<char> pattern, ReadOnlySpan<char> text)
     {
         Span<Token> tokens = pattern.Length <= 64 ? stackalloc Token[pattern.Length] : new Token[pattern.Length];
+        var tokenCount = Tokenize(pattern, tokens);
+
+        var m = text.Length;
+
+        var next = new bool[m + 1];
+        var cur = new bool[m + 1];
+        next[m] = true;
+
+        for (var ti = tokenCount - 1; ti >= 0; ti--)
+        {
+            FillRow(tokens[ti], text, next, cur);
+            (next, cur) = (cur, next);
+        }
+
+        return next[0];
+    }
+
+    private static int Tokenize(ReadOnlySpan<char> pattern, Span<Token> tokens)
+    {
         var tokenCount = 0;
         var i = 0;
         while (i < pattern.Length)
@@ -56,44 +75,36 @@ public static class WorkloadPathGlob
             i++;
         }
 
+        return tokenCount;
+    }
+
+    private static void FillRow(Token token, ReadOnlySpan<char> text, bool[] next, bool[] cur)
+    {
         var m = text.Length;
-
-        var next = new bool[m + 1];
-        var cur = new bool[m + 1];
-        next[m] = true;
-
-        for (var ti = tokenCount - 1; ti >= 0; ti--)
+        switch (token.Kind)
         {
-            var token = tokens[ti];
-            switch (token.Kind)
-            {
-                case TokenKind.Literal:
-                    var lit = token.Literal;
-                    for (var t = 0; t <= m; t++)
-                        cur[t] = t < m && text[t] == lit && next[t + 1];
-                    break;
+            case TokenKind.Literal:
+                var lit = token.Literal;
+                for (var t = 0; t <= m; t++)
+                    cur[t] = t < m && text[t] == lit && next[t + 1];
+                break;
 
-                case TokenKind.AnyChar:
-                    for (var t = 0; t <= m; t++)
-                        cur[t] = t < m && text[t] != '/' && next[t + 1];
-                    break;
+            case TokenKind.AnyChar:
+                for (var t = 0; t <= m; t++)
+                    cur[t] = t < m && text[t] != '/' && next[t + 1];
+                break;
 
-                case TokenKind.StarSingle:
-                    cur[m] = next[m];
-                    for (var t = m - 1; t >= 0; t--)
-                        cur[t] = next[t] || (text[t] != '/' && cur[t + 1]);
-                    break;
+            case TokenKind.StarSingle:
+                cur[m] = next[m];
+                for (var t = m - 1; t >= 0; t--)
+                    cur[t] = next[t] || (text[t] != '/' && cur[t + 1]);
+                break;
 
-                case TokenKind.StarDouble:
-                    cur[m] = next[m];
-                    for (var t = m - 1; t >= 0; t--)
-                        cur[t] = next[t] || cur[t + 1];
-                    break;
-            }
-
-            (next, cur) = (cur, next);
+            case TokenKind.StarDouble:
+                cur[m] = next[m];
+                for (var t = m - 1; t >= 0; t--)
+                    cur[t] = next[t] || cur[t + 1];
+                break;
         }
-
-        return next[0];
     }
 }

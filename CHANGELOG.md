@@ -17,6 +17,11 @@ All notable changes to this project are documented in this file. The format foll
 - The Kubernetes provider's apply, suspend and status mapping, the patch revalidator and the pod-patch applier are
   split into steps of at most a cognitive complexity of 15. Every apply issues the same requests in the same order and
   returns the same results, every violation is reported in the same order, and the public API is unchanged.
+- In `Reeve.Workloads.Domain`, `WorkloadDesiredSpecFactory`, `SpecHasher`, `WorkloadParameterResolver`,
+  `WorkloadPrivilegeRequirementsPolicy`, `WorkloadPathGlob`, `WorkloadReservedParameters` and
+  `WorkloadDeploymentParameterScope` do each step of their work in a private method of its own. Every spec hash,
+  resolved parameter, reserved name, parameter scope, requirement comparison and glob match is unchanged, and the
+  public API is unchanged.
 
 ## 1.6.5 - 2026-12-11
 

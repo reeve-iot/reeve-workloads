@@ -196,48 +196,49 @@ public static class WorkloadDesiredSpecFactory
     private static string ResolveImage(WorkloadImage image, WorkloadOrchestratorSettings settings, ProductImageOptions? productImages)
     {
         if (!string.IsNullOrEmpty(image.Component))
-        {
-            var component = image.Component;
-
-            var entry = productImages?.Get(component);
-            if (entry is null)
-            {
-                throw new WorkloadImageResolutionException(
-                    $"image.component '{component}' has no matching product-image configuration entry " +
-                    $"('{ProductImageOptions.SectionName}') — a component is resolvable only for a bundled/system product " +
-                    "workload with a configured product image (fail-closed).",
-                    WorkloadImageResolutionFailure.NoProductImageConfig);
-            }
-
-            if (string.IsNullOrWhiteSpace(entry.Ref))
-            {
-                throw new WorkloadImageResolutionException(
-                    $"product-image entry for component '{component}' has no 'ref' (registry/repository) configured.",
-                    WorkloadImageResolutionFailure.MissingRef);
-            }
-
-            var digest = string.IsNullOrWhiteSpace(entry.Digest) ? null : entry.Digest.Trim();
-            var rewritten = RegistryMirrorRewriter.Rewrite(entry.Ref.Trim(), digest ?? string.Empty, settings.Mirrors);
-
-            if (digest is not null)
-            {
-                return $"{rewritten}@{digest}";
-            }
-
-            if (!settings.AllowUnpinnedImages)
-            {
-                throw new WorkloadImageResolutionException(
-                    $"product-image component '{component}' resolved to an UNPINNED (tag-only) image but " +
-                    "'allowUnpinnedImages' is not enabled — configure a CI-stamped digest or enable unpinned images.",
-                    WorkloadImageResolutionFailure.UnpinnedImageBlocked);
-            }
-
-            var tag = string.IsNullOrWhiteSpace(entry.Tag) ? null : entry.Tag.Trim();
-            return tag is null ? rewritten : $"{rewritten}:{tag}";
-        }
+            return ResolveProductImage(image.Component, settings, productImages);
 
         var rewrittenRef = RegistryMirrorRewriter.Rewrite(image.Ref, image.Digest, settings.Mirrors);
         return string.IsNullOrEmpty(image.Digest) ? rewrittenRef : $"{rewrittenRef}@{image.Digest}";
+    }
+
+    private static string ResolveProductImage(string component, WorkloadOrchestratorSettings settings, ProductImageOptions? productImages)
+    {
+        var entry = productImages?.Get(component);
+        if (entry is null)
+        {
+            throw new WorkloadImageResolutionException(
+                $"image.component '{component}' has no matching product-image configuration entry " +
+                $"('{ProductImageOptions.SectionName}') — a component is resolvable only for a bundled/system product " +
+                "workload with a configured product image (fail-closed).",
+                WorkloadImageResolutionFailure.NoProductImageConfig);
+        }
+
+        if (string.IsNullOrWhiteSpace(entry.Ref))
+        {
+            throw new WorkloadImageResolutionException(
+                $"product-image entry for component '{component}' has no 'ref' (registry/repository) configured.",
+                WorkloadImageResolutionFailure.MissingRef);
+        }
+
+        var digest = string.IsNullOrWhiteSpace(entry.Digest) ? null : entry.Digest.Trim();
+        var rewritten = RegistryMirrorRewriter.Rewrite(entry.Ref.Trim(), digest ?? string.Empty, settings.Mirrors);
+
+        if (digest is not null)
+        {
+            return $"{rewritten}@{digest}";
+        }
+
+        if (!settings.AllowUnpinnedImages)
+        {
+            throw new WorkloadImageResolutionException(
+                $"product-image component '{component}' resolved to an UNPINNED (tag-only) image but " +
+                "'allowUnpinnedImages' is not enabled — configure a CI-stamped digest or enable unpinned images.",
+                WorkloadImageResolutionFailure.UnpinnedImageBlocked);
+        }
+
+        var tag = string.IsNullOrWhiteSpace(entry.Tag) ? null : entry.Tag.Trim();
+        return tag is null ? rewritten : $"{rewritten}:{tag}";
     }
 
 
@@ -387,15 +388,39 @@ public static class WorkloadDesiredSpecFactory
             return null;
 
         var caps = priv.Capabilities.Select(CapabilityWire).ToList();
+        var dbusPath = priv.HostDbus ? ResolveDbusHostPath(resolved) : null;
+        var devices = ResolveDevices(priv, resolved);
+        var hostPaths = ResolveHostPaths(priv, resolved);
+        var nls = ResolveNodeLocalStateWithoutSubdir(priv, workload, provider, pluginTypeId);
 
-        string? dbusPath = null;
-        if (priv.HostDbus)
+        return new ResolvedPrivileges
         {
-            dbusPath = resolved.TryGetValue(WorkloadPrivilegeRequirements.DbusHostPathParameter, out var v) && !string.IsNullOrWhiteSpace(v)
-                ? v.Trim()
-                : WorkloadPrivilegeRequirements.DefaultDbusHostPath;
-        }
+            Capabilities = caps,
+            Privileged = priv.Privileged,
+            DevicePassthroughPrivileged = !priv.Privileged
+                && WorkloadDevicePassthrough.NeedsPrivileged(provider, devices.Paths.Distinct().Count()),
+            RunAsRoot = priv.RunAsRoot,
+            FsGroup = priv.FsGroup,
+            TunDevice = priv.TunDevice,
+            CallsBackendRest = priv.CallsBackendRest,
+            DbusHostPath = dbusPath,
+            DevicePaths = devices.Paths.Distinct().ToList(),
+            DeviceGroupIds = devices.GroupIds.ToList(),
+            JoinsDeviceGroups = devices.JoinsDeviceGroups,
+            HostPaths = hostPaths,
+            NodeLocalState = nls,
+        };
+    }
 
+    private static string ResolveDbusHostPath(IReadOnlyDictionary<string, string?> resolved)
+        => resolved.TryGetValue(WorkloadPrivilegeRequirements.DbusHostPathParameter, out var v) && !string.IsNullOrWhiteSpace(v)
+            ? v.Trim()
+            : WorkloadPrivilegeRequirements.DefaultDbusHostPath;
+
+    private sealed record ResolvedDevices(List<string> Paths, SortedSet<int> GroupIds, bool JoinsDeviceGroups);
+
+    private static ResolvedDevices ResolveDevices(WorkloadPrivileges priv, IReadOnlyDictionary<string, string?> resolved)
+    {
         var devicePaths = new List<string>();
         var deviceGroupIds = new SortedSet<int>();
         var joinsDeviceGroups = false;
@@ -404,11 +429,7 @@ public static class WorkloadDesiredSpecFactory
             if (string.IsNullOrEmpty(device.Parameter))
                 continue;
 
-            IEnumerable<string> keys = device.MaxCount > 1
-                ? Enumerable.Range(0, device.MaxCount).Select(i => WorkloadParameterResolver.DeviceIndexKey(device.Parameter, i))
-                : new[] { device.Parameter };
-
-            foreach (var key in keys)
+            foreach (var key in DeviceKeys(device))
             {
                 if (!resolved.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
                     continue;
@@ -420,14 +441,28 @@ public static class WorkloadDesiredSpecFactory
 
                 joinsDeviceGroups = true;
 
-                if (resolved.TryGetValue(WorkloadParameterResolver.DeviceGroupIdKey(key), out var gidRaw)
-                    && int.TryParse(gidRaw, out var gid) && gid > 0)
-                {
+                if (TryResolveDeviceGroupId(resolved, key, out var gid))
                     deviceGroupIds.Add(gid);
-                }
             }
         }
 
+        return new ResolvedDevices(devicePaths, deviceGroupIds, joinsDeviceGroups);
+    }
+
+    private static IEnumerable<string> DeviceKeys(WorkloadDevice device)
+        => device.MaxCount > 1
+            ? Enumerable.Range(0, device.MaxCount).Select(i => WorkloadParameterResolver.DeviceIndexKey(device.Parameter, i))
+            : new[] { device.Parameter };
+
+    private static bool TryResolveDeviceGroupId(IReadOnlyDictionary<string, string?> resolved, string deviceKey, out int gid)
+    {
+        gid = 0;
+        return resolved.TryGetValue(WorkloadParameterResolver.DeviceGroupIdKey(deviceKey), out var gidRaw)
+            && int.TryParse(gidRaw, out gid) && gid > 0;
+    }
+
+    private static List<ResolvedHostPath> ResolveHostPaths(WorkloadPrivileges priv, IReadOnlyDictionary<string, string?> resolved)
+    {
         var hostPaths = new List<ResolvedHostPath>();
         foreach (var hp in priv.HostPaths)
         {
@@ -440,36 +475,18 @@ public static class WorkloadDesiredSpecFactory
             }
         }
 
-        ResolvedNodeLocalState? nls = null;
-        if (priv.NodeLocalState is { } declared)
-        {
-            // Only the fixed per-workload directory is bind-mounted. The publisher-controlled subdir is never
-            // part of the host path: a bind source follows symlinks on the node, so a subdir that walks through a
-            // link the container planted earlier would mount an arbitrary host directory without a consent change.
-            // The directory is mounted at the same path inside the container, so "{HostPath}/{subdir}" is still
-            // where the workload finds its state, now resolved inside the container's own mount namespace.
-            var root = provider.NodeStateRoot;
-            var hostPath = $"{TrimTrailingSlash(root)}/{pluginTypeId}/{workload.Id}";
-            nls = new ResolvedNodeLocalState { HostPath = hostPath, Criticality = declared.Criticality };
-        }
+        return hostPaths;
+    }
 
-        return new ResolvedPrivileges
-        {
-            Capabilities = caps,
-            Privileged = priv.Privileged,
-            DevicePassthroughPrivileged = !priv.Privileged
-                && WorkloadDevicePassthrough.NeedsPrivileged(provider, devicePaths.Distinct().Count()),
-            RunAsRoot = priv.RunAsRoot,
-            FsGroup = priv.FsGroup,
-            TunDevice = priv.TunDevice,
-            CallsBackendRest = priv.CallsBackendRest,
-            DbusHostPath = dbusPath,
-            DevicePaths = devicePaths.Distinct().ToList(),
-            DeviceGroupIds = deviceGroupIds.ToList(),
-            JoinsDeviceGroups = joinsDeviceGroups,
-            HostPaths = hostPaths,
-            NodeLocalState = nls,
-        };
+    private static ResolvedNodeLocalState? ResolveNodeLocalStateWithoutSubdir(
+        WorkloadPrivileges priv, WorkloadManifest workload, WorkloadProviderDescriptor provider, string pluginTypeId)
+    {
+        if (priv.NodeLocalState is not { } declared)
+            return null;
+
+        var root = provider.NodeStateRoot;
+        var hostPath = $"{TrimTrailingSlash(root)}/{pluginTypeId}/{workload.Id}";
+        return new ResolvedNodeLocalState { HostPath = hostPath, Criticality = declared.Criticality };
     }
 
     private static List<ResolvedVolume> ResolveVolumes(
@@ -551,20 +568,7 @@ public static class WorkloadDesiredSpecFactory
 
             if (e.From.StartsWith("parameter:", StringComparison.Ordinal))
             {
-                var name = e.From["parameter:".Length..];
-                resolved.TryGetValue(name, out var value);
-                if (string.IsNullOrWhiteSpace(value))
-                    continue;
-
-                if (IsPasswordParameter(workload, name))
-                {
-                    env.Add(new ResolvedEnvVar { Name = e.Name, Kind = ResolvedEnvKind.SecretRef });
-                    material[e.Name] = value;
-                }
-                else
-                {
-                    env.Add(new ResolvedEnvVar { Name = e.Name, Kind = ResolvedEnvKind.Literal, Value = value });
-                }
+                AddParameterEnv(workload, resolved, e, env, material);
             }
             else if (e.From.StartsWith("literal:", StringComparison.Ordinal))
             {
@@ -572,50 +576,92 @@ public static class WorkloadDesiredSpecFactory
             }
             else if (e.From.StartsWith("bootstrap:", StringComparison.Ordinal))
             {
-                var key = e.From["bootstrap:".Length..];
-                var value = bootstrap.Values.TryGetValue(key, out var resolvedValue)
-                    ? resolvedValue
-                    : BootstrapValue.Literal(null);
-
-                if (value.CredentialId is { } credentialId)
-                {
-                    env.Add(new ResolvedEnvVar
-                    {
-                        Name = e.Name,
-                        Kind = ResolvedEnvKind.SecretRef,
-                        SecretRef = string.IsNullOrEmpty(bootstrap.SecretName) ? null : bootstrap.SecretName,
-                        CredentialId = credentialId,
-                    });
-                    continue;
-                }
-
-                if (value.Kind == ResolvedEnvKind.SecretRef
-                    && string.IsNullOrEmpty(value.SecretRefName)
-                    && string.IsNullOrEmpty(value.SecretMaterial))
-                {
-                    continue;
-                }
-
-                env.Add(value.Kind switch
-                {
-                    ResolvedEnvKind.SecretRef => new ResolvedEnvVar { Name = e.Name, Kind = ResolvedEnvKind.SecretRef, SecretRef = value.SecretRefName },
-                    ResolvedEnvKind.SpecHash => new ResolvedEnvVar { Name = e.Name, Kind = ResolvedEnvKind.SpecHash },
-                    _ => new ResolvedEnvVar
-                    {
-                        Name = e.Name,
-                        Kind = ResolvedEnvKind.Literal,
-                        Value = value.Value,
-                        ExcludedFromSpecHash = value.ExcludedFromSpecHash,
-                    },
-                });
-
-                if (value.SecretMaterial is { Length: > 0 } secretMaterialValue)
-                {
-                    material[e.Name] = secretMaterialValue;
-                }
+                AddBootstrapEnv(bootstrap, e, env, material);
             }
         }
 
+        EnsureSpecHashEnv(env);
+        ApplyHostEnv(env, material, bootstrap.HostEnv);
+        ApplyAppVersionEnv(env, bootstrap.AppVersion);
+
+        secretMaterial = material;
+        return env;
+    }
+
+    private static void AddParameterEnv(
+        WorkloadManifest workload,
+        IReadOnlyDictionary<string, string?> resolved,
+        WorkloadEnv e,
+        List<ResolvedEnvVar> env,
+        Dictionary<string, string> material)
+    {
+        var name = e.From["parameter:".Length..];
+        resolved.TryGetValue(name, out var value);
+        if (string.IsNullOrWhiteSpace(value))
+            return;
+
+        if (IsPasswordParameter(workload, name))
+        {
+            env.Add(new ResolvedEnvVar { Name = e.Name, Kind = ResolvedEnvKind.SecretRef });
+            material[e.Name] = value;
+        }
+        else
+        {
+            env.Add(new ResolvedEnvVar { Name = e.Name, Kind = ResolvedEnvKind.Literal, Value = value });
+        }
+    }
+
+    private static void AddBootstrapEnv(
+        WorkloadBootstrapContext bootstrap,
+        WorkloadEnv e,
+        List<ResolvedEnvVar> env,
+        Dictionary<string, string> material)
+    {
+        var key = e.From["bootstrap:".Length..];
+        var value = bootstrap.Values.TryGetValue(key, out var resolvedValue)
+            ? resolvedValue
+            : BootstrapValue.Literal(null);
+
+        if (value.CredentialId is { } credentialId)
+        {
+            env.Add(new ResolvedEnvVar
+            {
+                Name = e.Name,
+                Kind = ResolvedEnvKind.SecretRef,
+                SecretRef = string.IsNullOrEmpty(bootstrap.SecretName) ? null : bootstrap.SecretName,
+                CredentialId = credentialId,
+            });
+            return;
+        }
+
+        if (value.Kind == ResolvedEnvKind.SecretRef
+            && string.IsNullOrEmpty(value.SecretRefName)
+            && string.IsNullOrEmpty(value.SecretMaterial))
+        {
+            return;
+        }
+
+        env.Add(value.Kind switch
+        {
+            ResolvedEnvKind.SecretRef => new ResolvedEnvVar { Name = e.Name, Kind = ResolvedEnvKind.SecretRef, SecretRef = value.SecretRefName },
+            ResolvedEnvKind.SpecHash => new ResolvedEnvVar { Name = e.Name, Kind = ResolvedEnvKind.SpecHash },
+            _ => new ResolvedEnvVar
+            {
+                Name = e.Name,
+                Kind = ResolvedEnvKind.Literal,
+                Value = value.Value,
+                ExcludedFromSpecHash = value.ExcludedFromSpecHash,
+            },
+        });
+
+        if (value.SecretMaterial is { Length: > 0 } secretMaterialValue)
+        {
+            material[e.Name] = secretMaterialValue;
+        }
+    }
+
+    private static void EnsureSpecHashEnv(List<ResolvedEnvVar> env)
+    {
         var hasSpecHashEnv = false;
         for (var i = 0; i < env.Count; i++)
         {
@@ -630,8 +676,12 @@ public static class WorkloadDesiredSpecFactory
         {
             env.Add(new ResolvedEnvVar { Name = SpecHashEnv, Kind = ResolvedEnvKind.SpecHash });
         }
+    }
 
-        foreach (var forced in bootstrap.HostEnv)
+    private static void ApplyHostEnv(
+        List<ResolvedEnvVar> env, Dictionary<string, string> material, IReadOnlyList<ResolvedEnvVar> hostEnv)
+    {
+        foreach (var forced in hostEnv)
         {
             var replaced = false;
             for (var i = 0; i < env.Count; i++)
@@ -652,8 +702,11 @@ public static class WorkloadDesiredSpecFactory
                 env.Add(forced);
             }
         }
+    }
 
-        var appVersion = string.IsNullOrWhiteSpace(bootstrap.AppVersion) ? null : bootstrap.AppVersion.Trim();
+    private static void ApplyAppVersionEnv(List<ResolvedEnvVar> env, string? bootstrapAppVersion)
+    {
+        var appVersion = string.IsNullOrWhiteSpace(bootstrapAppVersion) ? null : bootstrapAppVersion.Trim();
         var hasAppVersionEnv = false;
         for (var i = 0; i < env.Count; i++)
         {
@@ -669,9 +722,6 @@ public static class WorkloadDesiredSpecFactory
         {
             env.Add(new ResolvedEnvVar { Name = AppVersionEnv, Kind = ResolvedEnvKind.Literal, Value = appVersion });
         }
-
-        secretMaterial = material;
-        return env;
     }
 
     private static string? DominantCriticality(IReadOnlyList<ResolvedVolume> volumes)
