@@ -84,67 +84,15 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
             return DockerOperationResult.Ok();
         }
 
-        var writable = spec.Volumes;
-        if (writable.Count == 0)
+        if (spec.Volumes.Count == 0)
         {
             return DockerOperationResult.Ok();
         }
 
-        string? containerId = null;
+        var helper = new HelperContainer();
         try
         {
-            await RemoveLeftoverHelpersAsync(client, spec.InstanceId, cancellationToken).ConfigureAwait(false);
-            await EnsureHelperImageAsync(client, _helperImage, cancellationToken).ConfigureAwait(false);
-
-            var created = await client.Containers
-                .CreateContainerAsync(BuildHelper(_helperImage, spec.InstanceId, fsGroup, writable), cancellationToken)
-                .ConfigureAwait(false);
-            containerId = created?.ID;
-            if (string.IsNullOrEmpty(containerId))
-            {
-                return DockerOperationResult.Fail(DockerFailureKind.Error, "the volume-ownership helper container could not be created.");
-            }
-
-            await client.Containers
-                .StartContainerAsync(containerId, new ContainerStartParameters(), cancellationToken)
-                .ConfigureAwait(false);
-
-            using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            waitCts.CancelAfter(_runTimeout);
-            ContainerWaitResponse exit;
-            try
-            {
-                exit = await client.Containers.WaitContainerAsync(containerId, waitCts.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                return DockerOperationResult.Fail(
-                    DockerFailureKind.Error,
-                    $"giving volumes to group {fsGroup.ToString(CultureInfo.InvariantCulture)} did not finish within "
-                    + $"{_runTimeout.TotalSeconds:0} seconds; the next apply carries on from where it stopped.");
-            }
-
-            if (exit.StatusCode == 0 && string.IsNullOrEmpty(exit.Error?.Message))
-            {
-                return DockerOperationResult.Ok();
-            }
-
-            var detail = await ReadLogAsync(client, containerId, cancellationToken).ConfigureAwait(false);
-            if (exit.StatusCode == WalkFailedExitCode && string.IsNullOrEmpty(exit.Error?.Message))
-            {
-                return DockerOperationResult.Fail(
-                    DockerFailureKind.Error,
-                    $"giving the volumes of workload '{spec.WorkloadId}' to group {fsGroup.ToString(CultureInfo.InvariantCulture)} did not complete "
-                    + "(a file may have changed during the walk); the volume root stays unmarked, so the next apply redoes it."
-                    + (string.IsNullOrWhiteSpace(detail) ? string.Empty : " " + detail));
-            }
-
-            return DockerOperationResult.Fail(
-                DockerFailureKind.Rejected,
-                $"giving the volumes of workload '{spec.WorkloadId}' to group {fsGroup.ToString(CultureInfo.InvariantCulture)} failed "
-                + $"(exit {exit.StatusCode.ToString(CultureInfo.InvariantCulture)}{(string.IsNullOrEmpty(exit.Error?.Message) ? string.Empty : ", " + Summarize(exit.Error.Message))}). "
-                + $"The helper image '{_helperImage}' must provide sh, find, chgrp and chmod."
-                + (string.IsNullOrWhiteSpace(detail) ? string.Empty : " " + detail));
+            return await RunHelperAsync(client, spec, fsGroup, helper, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -162,11 +110,93 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         }
         finally
         {
-            if (!string.IsNullOrEmpty(containerId))
+            if (!string.IsNullOrEmpty(helper.ContainerId))
             {
-                await SafeRemoveAsync(client, containerId).ConfigureAwait(false);
+                await SafeRemoveAsync(client, helper.ContainerId).ConfigureAwait(false);
             }
         }
+    }
+
+    private async Task<DockerOperationResult> RunHelperAsync(
+        IDockerClient client, WorkloadDesiredSpec spec, int fsGroup, HelperContainer helper, CancellationToken cancellationToken)
+    {
+        await RemoveLeftoverHelpersAsync(client, spec.InstanceId, cancellationToken).ConfigureAwait(false);
+        await EnsureHelperImageAsync(client, _helperImage, cancellationToken).ConfigureAwait(false);
+
+        var created = await client.Containers
+            .CreateContainerAsync(BuildHelper(_helperImage, spec.InstanceId, fsGroup, spec.Volumes), cancellationToken)
+            .ConfigureAwait(false);
+        helper.ContainerId = created?.ID;
+        if (string.IsNullOrEmpty(helper.ContainerId))
+        {
+            return DockerOperationResult.Fail(DockerFailureKind.Error, "the volume-ownership helper container could not be created.");
+        }
+
+        await client.Containers
+            .StartContainerAsync(helper.ContainerId, new ContainerStartParameters(), cancellationToken)
+            .ConfigureAwait(false);
+
+        var exit = await WaitForExitAsync(client, helper.ContainerId, cancellationToken).ConfigureAwait(false);
+        if (exit is null)
+        {
+            return DockerOperationResult.Fail(
+                DockerFailureKind.Error,
+                $"giving volumes to group {fsGroup.ToString(CultureInfo.InvariantCulture)} did not finish within "
+                + $"{_runTimeout.TotalSeconds:0} seconds; the next apply carries on from where it stopped.");
+        }
+
+        return await OutcomeOfAsync(client, spec, fsGroup, helper.ContainerId, exit, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ContainerWaitResponse?> WaitForExitAsync(
+        IDockerClient client, string containerId, CancellationToken cancellationToken)
+    {
+        using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        waitCts.CancelAfter(_runTimeout);
+        try
+        {
+            return await client.Containers.WaitContainerAsync(containerId, waitCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private async Task<DockerOperationResult> OutcomeOfAsync(
+        IDockerClient client,
+        WorkloadDesiredSpec spec,
+        int fsGroup,
+        string containerId,
+        ContainerWaitResponse exit,
+        CancellationToken cancellationToken)
+    {
+        if (exit.StatusCode == 0 && string.IsNullOrEmpty(exit.Error?.Message))
+        {
+            return DockerOperationResult.Ok();
+        }
+
+        var detail = await ReadLogAsync(client, containerId, cancellationToken).ConfigureAwait(false);
+        if (exit.StatusCode == WalkFailedExitCode && string.IsNullOrEmpty(exit.Error?.Message))
+        {
+            return DockerOperationResult.Fail(
+                DockerFailureKind.Error,
+                $"giving the volumes of workload '{spec.WorkloadId}' to group {fsGroup.ToString(CultureInfo.InvariantCulture)} did not complete "
+                + "(a file may have changed during the walk); the volume root stays unmarked, so the next apply redoes it."
+                + (string.IsNullOrWhiteSpace(detail) ? string.Empty : " " + detail));
+        }
+
+        return DockerOperationResult.Fail(
+            DockerFailureKind.Rejected,
+            $"giving the volumes of workload '{spec.WorkloadId}' to group {fsGroup.ToString(CultureInfo.InvariantCulture)} failed "
+            + $"(exit {exit.StatusCode.ToString(CultureInfo.InvariantCulture)}{(string.IsNullOrEmpty(exit.Error?.Message) ? string.Empty : ", " + Summarize(exit.Error.Message))}). "
+            + $"The helper image '{_helperImage}' must provide sh, find, chgrp and chmod."
+            + (string.IsNullOrWhiteSpace(detail) ? string.Empty : " " + detail));
+    }
+
+    private sealed class HelperContainer
+    {
+        public string? ContainerId { get; set; }
     }
 
     internal static CreateContainerParameters BuildHelper(string image, Guid instanceId, int fsGroup, IReadOnlyList<ResolvedVolume> volumes)

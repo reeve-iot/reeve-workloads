@@ -74,6 +74,21 @@ public sealed class AdvisoryLockLeadershipProbeTests
             line => line.Level == LogLevel.Warning && line.Message.Contains("though it still answers"));
     }
 
+    [Fact]
+    public async Task Resigning_during_the_pause_before_the_retry_ends_the_probe_without_a_retry_or_a_verdict()
+    {
+        var server = new ScriptedSession(Answer.Throw, Answer.NotHeld);
+        var log = new RecordingLogger();
+
+        var leadership = Leadership(server, log);
+        (await server.WaitForCallsAsync(1, Bound)).Should().BeTrue();
+        await leadership.DisposeAsync();
+
+        server.Calls.Should().Be(1, "the retry waits out a pause, and resigning cuts the pause short");
+        log.Lines.Should().NotContain(
+            line => line.Message.Contains("stopped answering, twice") || line.Message.Contains("answered the retry"));
+    }
+
     private static PostgreSqlAdvisoryLockLeaderElection.AdvisoryLockLeadership Leadership(
         ScriptedSession server, ILogger log)
         => new(

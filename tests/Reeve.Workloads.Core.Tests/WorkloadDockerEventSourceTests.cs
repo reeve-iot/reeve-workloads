@@ -221,6 +221,22 @@ public sealed class WorkloadDockerEventSourceTests
         h.Sink.DirtyInstances.Count.Should().Be(dirtyAfterStop);
     }
 
+    [Fact]
+    public async Task Stop_during_the_reconnect_backoff_opens_no_new_stream()
+    {
+        var h = new Harness();
+        var source = await h.StartAsync();
+        var attempt = await h.Stream.NextAttemptAsync(Timeout);
+        attempt.FaultStream(new InvalidOperationException("the daemon went away"));
+        await h.ReconnectDelay.WaitForRequestAsync(Timeout);
+        await h.Sink.WaitForHealthAsync(WorkloadWatchHealth.Degraded, Timeout);
+
+        await source.DisposeAsync();
+
+        await FluentActions.Awaiting(() => h.Stream.NextAttemptAsync(TimeSpan.FromMilliseconds(200)))
+            .Should().ThrowAsync<OperationCanceledException>("a source stopped while it waits to reconnect never reconnects");
+    }
+
     private static Message ContainerEvent(string action, string labelKey, string labelValue) => new()
     {
         Type = "container",

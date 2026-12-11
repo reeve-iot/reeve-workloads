@@ -369,69 +369,97 @@ public sealed class PostgreSqlAdvisoryLockLeaderElection : IWorkloadLeaderElecti
                     return;
                 }
 
-                try
+                var verdict = await ProbeOnceAsync(stopping).ConfigureAwait(false);
+                if (verdict == ProbeVerdict.StillHeld)
                 {
-                    var stillOurs = await askWhetherThisSessionStillHoldsIt(CancellationToken.None)
-                        .ConfigureAwait(false);
-
-                    if (!stillOurs)
-                    {
-                        logger.LogWarning(
-                            "The session the workloads engine holds its advisory lock on no longer holds it, "
-                            + "though it still answers. The leadership is lost and the engine's units are being "
-                            + "stopped. A connection whose session was reset, or one that was never pinned to a "
-                            + "single session, both look like this.");
-                        await CancelLostAsync().ConfigureAwait(false);
-                        return;
-                    }
+                    continue;
                 }
-                catch (Exception first)
+
+                if (verdict == ProbeVerdict.Lost)
                 {
-                    try
-                    {
-                        await Task.Delay(RetryPause(), stopping).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        return;
-                    }
-
-                    bool? confirmed = null;
-                    try
-                    {
-                        confirmed = await askWhetherThisSessionStillHoldsIt(CancellationToken.None)
-                            .ConfigureAwait(false);
-                    }
-                    catch (Exception second)
-                    {
-                        logger.LogWarning(
-                            second,
-                            "The session holding the workloads engine's advisory lock stopped answering, twice. "
-                            + "The leadership is lost and the engine's units are being stopped.");
-                    }
-
-                    if (confirmed == true)
-                    {
-                        logger.LogInformation(
-                            first,
-                            "A workloads engine leadership probe failed, but the session still holds the lock, so "
-                            + "the leadership is kept. A statement timeout or a cancelled query looks like this.");
-                        continue;
-                    }
-
-                    if (confirmed == false)
-                    {
-                        logger.LogWarning(
-                            first,
-                            "A workloads engine leadership probe failed, and the session that answered the retry "
-                            + "no longer holds the lock. The leadership is lost and the engine's units are being "
-                            + "stopped.");
-                    }
-
                     await CancelLostAsync().ConfigureAwait(false);
-                    return;
                 }
+
+                return;
             }
+        }
+
+        private async Task<ProbeVerdict> ProbeOnceAsync(CancellationToken stopping)
+        {
+            try
+            {
+                var stillOurs = await askWhetherThisSessionStillHoldsIt(CancellationToken.None)
+                    .ConfigureAwait(false);
+
+                if (stillOurs)
+                {
+                    return ProbeVerdict.StillHeld;
+                }
+
+                logger.LogWarning(
+                    "The session the workloads engine holds its advisory lock on no longer holds it, "
+                    + "though it still answers. The leadership is lost and the engine's units are being "
+                    + "stopped. A connection whose session was reset, or one that was never pinned to a "
+                    + "single session, both look like this.");
+                return ProbeVerdict.Lost;
+            }
+            catch (Exception first)
+            {
+                return await RetryProbeAsync(first, stopping).ConfigureAwait(false);
+            }
+        }
+
+        private async Task<ProbeVerdict> RetryProbeAsync(Exception first, CancellationToken stopping)
+        {
+            try
+            {
+                await Task.Delay(RetryPause(), stopping).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return ProbeVerdict.Stopped;
+            }
+
+            bool? confirmed = null;
+            try
+            {
+                confirmed = await askWhetherThisSessionStillHoldsIt(CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception second)
+            {
+                logger.LogWarning(
+                    second,
+                    "The session holding the workloads engine's advisory lock stopped answering, twice. "
+                    + "The leadership is lost and the engine's units are being stopped.");
+            }
+
+            if (confirmed == true)
+            {
+                logger.LogInformation(
+                    first,
+                    "A workloads engine leadership probe failed, but the session still holds the lock, so "
+                    + "the leadership is kept. A statement timeout or a cancelled query looks like this.");
+                return ProbeVerdict.StillHeld;
+            }
+
+            if (confirmed == false)
+            {
+                logger.LogWarning(
+                    first,
+                    "A workloads engine leadership probe failed, and the session that answered the retry "
+                    + "no longer holds the lock. The leadership is lost and the engine's units are being "
+                    + "stopped.");
+            }
+
+            return ProbeVerdict.Lost;
+        }
+
+        private enum ProbeVerdict
+        {
+            StillHeld,
+            Lost,
+            Stopped,
         }
 
         private static TimeSpan RetryPause()

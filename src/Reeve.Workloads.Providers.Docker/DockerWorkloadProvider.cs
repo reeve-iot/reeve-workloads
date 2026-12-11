@@ -108,90 +108,9 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
             return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable, "could not reach the docker daemon");
         }
 
-        var reference = WorkloadRef.FromDesiredSpec(spec);
-
         try
         {
-            if (FirstBlockingReason(await _daemonGate.EvaluateAsync(client, spec, cancellationToken).ConfigureAwait(false)) is { } gateReject)
-            {
-                return WorkloadApplyResult.Failed(WorkloadApplyReason.Rejected, gateReject);
-            }
-
-            IProgress<DockerPullProgress>? pullProgress = progress is null
-                ? null
-                : new RelayProgress<DockerPullProgress>(p =>
-                    progress.Report(new WorkloadApplyProgress { Percent = p.Percent, Message = p.Message }));
-
-            var pullSettings = await AugmentWithFallbackCredentialAsync(settings, spec.Image, cancellationToken).ConfigureAwait(false);
-            var pull = await _imagePuller.PullAsync(client, spec.Image, pullSettings, pullProgress, cancellationToken).ConfigureAwait(false);
-            if (!pull.Succeeded)
-            {
-                return MapApplyFailure(pull.FailureKind, pull.Message);
-            }
-
-            var network = await _networkManager.EnsureSharedNetworkAsync(client, settings, cancellationToken).ConfigureAwait(false);
-            if (!network.Succeeded || string.IsNullOrWhiteSpace(network.NetworkName))
-            {
-                return MapApplyFailure(network.FailureKind, network.Message ?? "could not ensure the shared docker network");
-            }
-
-            var volumes = await _volumeManager.EnsureVolumesAsync(client, spec, settings, cancellationToken).ConfigureAwait(false);
-            if (!volumes.Succeeded)
-            {
-                return MapApplyFailure(volumes.FailureKind, volumes.Message);
-            }
-
-            var privilege = _privilegeRenderer.RenderPrivileges(spec);
-            var resource = _resourceRenderer.RenderResources(spec);
-            var networking = _networkManager.RenderNetworking(spec, network.NetworkName);
-
-            var current = await _containerManager.FindContainerAsync(client, reference, cancellationToken).ConfigureAwait(false);
-            var held = current is null
-                ? new Dictionary<string, string>(StringComparer.Ordinal)
-                : await _containerManager.ReadHeldEnvAsync(client, current, credentials.Names, cancellationToken).ConfigureAwait(false);
-            IReadOnlyDictionary<string, string> resolved = new Dictionary<string, string>(StringComparer.Ordinal);
-            if (credentials.Credentials.Count > 0)
-            {
-                using var scope = _scopeFactory.CreateScope();
-                resolved = await credentials
-                    .ResolveAsync(scope.ServiceProvider.GetRequiredService<IWorkloadCredentialPort>(), spec.InstanceId, held, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-
-            var desired = _containerManager.BuildContainerParameters(new DockerContainerRenderContext
-            {
-                Spec = spec,
-                ContainerName = spec.ResourceName,
-                Credentials = credentials.Credentials.ToDictionary(
-                    c => c.CredentialId, c => resolved.GetValueOrDefault(c.CredentialId, string.Empty), StringComparer.Ordinal),
-                SharedNetworkName = network.NetworkName,
-                Privilege = privilege,
-                Resource = resource,
-                NetworkHostConfig = networking.HostConfig,
-            });
-
-            if (current is null)
-            {
-                var created = await DockerAttachmentSequence
-                    .CreateConnectAndStartAsync(_containerManager, client, desired, networking.Attachments, cancellationToken)
-                    .ConfigureAwait(false);
-                if (created.Succeeded)
-                {
-                    return WorkloadApplyResult.Applied(spec.SpecHash);
-                }
-
-                if (created.Container is not null)
-                {
-                    var rollback = await BestEffortRollbackAsync(client, spec, created.Container, previous: null, cancellationToken).ConfigureAwait(false);
-                    return MapApplyFailure(created.FailureKind, DockerJournaledRecreate.WithRollback(created.Message, rollback));
-                }
-
-                return MapApplyFailure(created.FailureKind, created.Message);
-            }
-
-            return await _journaledRecreate
-                .RecreateAsync(client, spec, current, desired, _rollbackCoordinator, cancellationToken)
-                .ConfigureAwait(false);
+            return await ApplyToDaemonAsync(client, settings, spec, credentials, progress, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -207,6 +126,138 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
             _logger.LogWarning(ex, "Apply of instance {InstanceId} failed against the docker daemon.", spec.InstanceId);
             return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable, "the docker daemon call failed");
         }
+    }
+
+    private async Task<WorkloadApplyResult> ApplyToDaemonAsync(
+        IDockerClient client,
+        DockerProviderSettings settings,
+        WorkloadDesiredSpec spec,
+        WorkloadSpecCredentials credentials,
+        IProgress<WorkloadApplyProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        if (FirstBlockingReason(await _daemonGate.EvaluateAsync(client, spec, cancellationToken).ConfigureAwait(false)) is { } gateReject)
+        {
+            return WorkloadApplyResult.Failed(WorkloadApplyReason.Rejected, gateReject);
+        }
+
+        var pull = await PullImageAsync(client, settings, spec, progress, cancellationToken).ConfigureAwait(false);
+        if (!pull.Succeeded)
+        {
+            return MapApplyFailure(pull.FailureKind, pull.Message);
+        }
+
+        var network = await _networkManager.EnsureSharedNetworkAsync(client, settings, cancellationToken).ConfigureAwait(false);
+        if (!network.Succeeded || string.IsNullOrWhiteSpace(network.NetworkName))
+        {
+            return MapApplyFailure(network.FailureKind, network.Message ?? "could not ensure the shared docker network");
+        }
+
+        var volumes = await _volumeManager.EnsureVolumesAsync(client, spec, settings, cancellationToken).ConfigureAwait(false);
+        if (!volumes.Succeeded)
+        {
+            return MapApplyFailure(volumes.FailureKind, volumes.Message);
+        }
+
+        return await DeployAsync(client, spec, credentials, network.NetworkName, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<DockerOperationResult> PullImageAsync(
+        IDockerClient client,
+        DockerProviderSettings settings,
+        WorkloadDesiredSpec spec,
+        IProgress<WorkloadApplyProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        IProgress<DockerPullProgress>? pullProgress = progress is null
+            ? null
+            : new RelayProgress<DockerPullProgress>(p =>
+                progress.Report(new WorkloadApplyProgress { Percent = p.Percent, Message = p.Message }));
+
+        var pullSettings = await AugmentWithFallbackCredentialAsync(settings, spec.Image, cancellationToken).ConfigureAwait(false);
+        return await _imagePuller.PullAsync(client, spec.Image, pullSettings, pullProgress, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<WorkloadApplyResult> DeployAsync(
+        IDockerClient client,
+        WorkloadDesiredSpec spec,
+        WorkloadSpecCredentials credentials,
+        string networkName,
+        CancellationToken cancellationToken)
+    {
+        var reference = WorkloadRef.FromDesiredSpec(spec);
+
+        var privilege = _privilegeRenderer.RenderPrivileges(spec);
+        var resource = _resourceRenderer.RenderResources(spec);
+        var networking = _networkManager.RenderNetworking(spec, networkName);
+
+        var current = await _containerManager.FindContainerAsync(client, reference, cancellationToken).ConfigureAwait(false);
+        var held = current is null
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : await _containerManager.ReadHeldEnvAsync(client, current, credentials.Names, cancellationToken).ConfigureAwait(false);
+        var resolved = await ResolveCredentialsAsync(spec, credentials, held, cancellationToken).ConfigureAwait(false);
+
+        var desired = _containerManager.BuildContainerParameters(new DockerContainerRenderContext
+        {
+            Spec = spec,
+            ContainerName = spec.ResourceName,
+            Credentials = credentials.Credentials.ToDictionary(
+                c => c.CredentialId, c => resolved.GetValueOrDefault(c.CredentialId, string.Empty), StringComparer.Ordinal),
+            SharedNetworkName = networkName,
+            Privilege = privilege,
+            Resource = resource,
+            NetworkHostConfig = networking.HostConfig,
+        });
+
+        if (current is null)
+        {
+            return await CreateAsync(client, spec, desired, networking.Attachments, cancellationToken).ConfigureAwait(false);
+        }
+
+        return await _journaledRecreate
+            .RecreateAsync(client, spec, current, desired, _rollbackCoordinator, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyDictionary<string, string>> ResolveCredentialsAsync(
+        WorkloadDesiredSpec spec,
+        WorkloadSpecCredentials credentials,
+        IReadOnlyDictionary<string, string> held,
+        CancellationToken cancellationToken)
+    {
+        if (credentials.Credentials.Count == 0)
+        {
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        using var scope = _scopeFactory.CreateScope();
+        return await credentials
+            .ResolveAsync(scope.ServiceProvider.GetRequiredService<IWorkloadCredentialPort>(), spec.InstanceId, held, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<WorkloadApplyResult> CreateAsync(
+        IDockerClient client,
+        WorkloadDesiredSpec spec,
+        CreateContainerParameters desired,
+        IReadOnlyList<string> attachments,
+        CancellationToken cancellationToken)
+    {
+        var created = await DockerAttachmentSequence
+            .CreateConnectAndStartAsync(_containerManager, client, desired, attachments, cancellationToken)
+            .ConfigureAwait(false);
+        if (created.Succeeded)
+        {
+            return WorkloadApplyResult.Applied(spec.SpecHash);
+        }
+
+        if (created.Container is not null)
+        {
+            var rollback = await BestEffortRollbackAsync(client, spec, created.Container, previous: null, cancellationToken).ConfigureAwait(false);
+            return MapApplyFailure(created.FailureKind, DockerJournaledRecreate.WithRollback(created.Message, rollback));
+        }
+
+        return MapApplyFailure(created.FailureKind, created.Message);
     }
 
     public async Task TeardownAsync(WorkloadRef reference, bool retainVolumes, CancellationToken cancellationToken = default)

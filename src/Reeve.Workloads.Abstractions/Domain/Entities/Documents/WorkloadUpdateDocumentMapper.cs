@@ -208,56 +208,9 @@ internal static partial class WorkloadDocumentMapper
         Platforms = [.. spec.Platforms],
         Kind = spec.Kind.ToString(),
         NodeSelector = Pairs(spec.NodeSelector),
-        Resources = spec.Resources is { } resources
-            ? new SpecResourcesDocument
-            {
-                RequestsCpu = resources.RequestsCpu,
-                RequestsMemory = resources.RequestsMemory,
-                LimitsCpu = resources.LimitsCpu,
-                LimitsMemory = resources.LimitsMemory,
-            }
-            : null,
-        Network = spec.Network is { } network
-            ? new SpecNetworkDocument
-            {
-                HostNetwork = network.HostNetwork,
-                Mode = network.Mode.ToString(),
-                Attachments = [.. network.Attachments],
-                Mdns = network.Mdns,
-                Ipv6Required = network.Ipv6Required,
-                Ports = network.Ports
-                    .Select(port => new SpecPortDocument
-                    {
-                        Name = port.Name,
-                        Port = port.Port,
-                        Protocol = port.Protocol,
-                        HostPort = port.HostPort,
-                    })
-                    .ToList(),
-            }
-            : null,
-        Privileges = spec.Privileges is { } privileges
-            ? new SpecPrivilegesDocument
-            {
-                Capabilities = [.. privileges.Capabilities],
-                Privileged = privileges.Privileged,
-                DevicePassthroughPrivileged = privileges.DevicePassthroughPrivileged ? true : null,
-                RunAsRoot = privileges.RunAsRoot,
-                FsGroup = privileges.FsGroup,
-                TunDevice = privileges.TunDevice,
-                CallsBackendRest = privileges.CallsBackendRest,
-                DbusHostPath = privileges.DbusHostPath,
-                DevicePaths = [.. privileges.DevicePaths],
-                DeviceGroupIds = [.. privileges.DeviceGroupIds],
-                JoinsDeviceGroups = privileges.JoinsDeviceGroups,
-                HostPaths = privileges.HostPaths
-                    .Select(path => new SpecHostPathDocument { HostPath = path.HostPath, MountPath = path.MountPath })
-                    .ToList(),
-                NodeLocalState = privileges.NodeLocalState is { } state
-                    ? new SpecNodeLocalStateDocument { HostPath = state.HostPath, Criticality = state.Criticality.ToString() }
-                    : null,
-            }
-            : null,
+        Resources = ResourcesDocument(spec.Resources),
+        Network = NetworkDocument(spec.Network),
+        Privileges = PrivilegesDocument(spec.Privileges),
         Volumes = spec.Volumes
             .Select(volume => new SpecVolumeDocument
             {
@@ -282,14 +235,7 @@ internal static partial class WorkloadDocumentMapper
                 ? new SpecHttpProbeDocument { Port = http.Port, LivenessPath = http.LivenessPath, ReadinessPath = http.ReadinessPath }
                 : null,
         },
-        Observability = spec.Observability is { } observability
-            ? new SpecObservabilityDocument
-            {
-                Metrics = observability.Metrics is { } metrics
-                    ? new SpecMetricsDocument { Port = metrics.Port, Path = metrics.Path }
-                    : null,
-            }
-            : null,
+        Observability = ObservabilityDocument(spec.Observability),
         Env = spec.Env
             .Select(env => new SpecEnvVarDocument
             {
@@ -323,6 +269,72 @@ internal static partial class WorkloadDocumentMapper
         AppArmorProfile = spec.AppArmorProfile,
         SpecHash = spec.SpecHash,
     };
+
+    private static SpecResourcesDocument? ResourcesDocument(ResolvedResources? source)
+        => source is { } resources
+            ? new SpecResourcesDocument
+            {
+                RequestsCpu = resources.RequestsCpu,
+                RequestsMemory = resources.RequestsMemory,
+                LimitsCpu = resources.LimitsCpu,
+                LimitsMemory = resources.LimitsMemory,
+            }
+            : null;
+
+    private static SpecNetworkDocument? NetworkDocument(ResolvedNetwork? source)
+        => source is { } network
+            ? new SpecNetworkDocument
+            {
+                HostNetwork = network.HostNetwork,
+                Mode = network.Mode.ToString(),
+                Attachments = [.. network.Attachments],
+                Mdns = network.Mdns,
+                Ipv6Required = network.Ipv6Required,
+                Ports = network.Ports
+                    .Select(port => new SpecPortDocument
+                    {
+                        Name = port.Name,
+                        Port = port.Port,
+                        Protocol = port.Protocol,
+                        HostPort = port.HostPort,
+                    })
+                    .ToList(),
+            }
+            : null;
+
+    private static SpecPrivilegesDocument? PrivilegesDocument(ResolvedPrivileges? source)
+        => source is { } privileges
+            ? new SpecPrivilegesDocument
+            {
+                Capabilities = [.. privileges.Capabilities],
+                Privileged = privileges.Privileged,
+                DevicePassthroughPrivileged = privileges.DevicePassthroughPrivileged ? true : null,
+                RunAsRoot = privileges.RunAsRoot,
+                FsGroup = privileges.FsGroup,
+                TunDevice = privileges.TunDevice,
+                CallsBackendRest = privileges.CallsBackendRest,
+                DbusHostPath = privileges.DbusHostPath,
+                DevicePaths = [.. privileges.DevicePaths],
+                DeviceGroupIds = [.. privileges.DeviceGroupIds],
+                JoinsDeviceGroups = privileges.JoinsDeviceGroups,
+                HostPaths = privileges.HostPaths
+                    .Select(path => new SpecHostPathDocument { HostPath = path.HostPath, MountPath = path.MountPath })
+                    .ToList(),
+                NodeLocalState = privileges.NodeLocalState is { } state
+                    ? new SpecNodeLocalStateDocument { HostPath = state.HostPath, Criticality = state.Criticality.ToString() }
+                    : null,
+            }
+            : null;
+
+    private static SpecObservabilityDocument? ObservabilityDocument(WorkloadObservability? source)
+        => source is { } observability
+            ? new SpecObservabilityDocument
+            {
+                Metrics = observability.Metrics is { } metrics
+                    ? new SpecMetricsDocument { Port = metrics.Port, Path = metrics.Path }
+                    : null,
+            }
+            : null;
 
     /// <summary>Specs stored before 1.2.1 carry <c>{root}/{pluginTypeId}/{workloadId}/{subdir}</c>. The subdir is
     /// publisher-controlled and a bind source follows symlinks on the node, so a restored spec is cut back to the

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
@@ -138,74 +137,12 @@ internal sealed class WorkloadDockerEventSource : IWorkloadWatchSource
         while (!stopToken.IsCancellationRequested)
         {
             var socketUri = await ResolveSocketUriSafeAsync(stopToken).ConfigureAwait(false);
-            var reconnectImmediately = false;
-            using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(stopToken);
+            var attempt = new WatchAttempt();
 
-            var connectedFlag = new StrongBox<int>(0);
-            void MarkConnected()
-            {
-                if (Interlocked.Exchange(ref connectedFlag.Value, 1) == 0)
-                {
-                    sink.ReportHealth(DockerProvider.Id, WorkloadWatchHealth.Connected);
-                }
-            }
-
-            var progress = new EventRelay(m => { MarkConnected(); HandleEvent(sink, m); });
-            var settleWatch = Task.CompletedTask;
-
-            try
-            {
-                var streamTask = _stream.MonitorAsync(socketUri, progress, attemptCts.Token);
-
-                settleWatch = SettleAsync(MarkConnected, attemptCts.Token);
-
-                while (true)
-                {
-                    var pollTick = _socketPollDelay(SocketPollInterval, attemptCts.Token);
-                    var completed = await Task.WhenAny(streamTask, pollTick).ConfigureAwait(false);
-                    if (completed == streamTask)
-                    {
-                        break;
-                    }
-
-                    await pollTick.ConfigureAwait(false);
-                    var current = await ResolveSocketUriSafeAsync(attemptCts.Token).ConfigureAwait(false);
-                    if (!SocketEquals(current, socketUri))
-                    {
-                        reconnectImmediately = true;
-                        await attemptCts.CancelAsync().ConfigureAwait(false);
-                        break;
-                    }
-                }
-
-                await streamTask.ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
+            await RunAttemptAsync(sink, socketUri, attempt, stopToken).ConfigureAwait(false);
+            if (attempt.Stopped)
             {
                 break;
-            }
-            catch (OperationCanceledException)
-            {
-                reconnectImmediately = true;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Docker workload events stream ended unexpectedly; degrading to poll and reconnecting.");
-            }
-            finally
-            {
-                if (!attemptCts.IsCancellationRequested)
-                {
-                    await attemptCts.CancelAsync().ConfigureAwait(false);
-                }
-
-                try
-                {
-                    await settleWatch.ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                }
             }
 
             sink.ReportHealth(DockerProvider.Id, WorkloadWatchHealth.Degraded);
@@ -215,25 +152,104 @@ internal sealed class WorkloadDockerEventSource : IWorkloadWatchSource
                 break;
             }
 
-            if (Volatile.Read(ref connectedFlag.Value) == 1)
+            if (attempt.Connected)
             {
                 failedAttempts = 0;
             }
 
-            if (reconnectImmediately)
+            if (attempt.ReconnectImmediately)
             {
                 continue;
             }
 
             failedAttempts++;
-            try
-            {
-                await _reconnectDelay(ComputeBackoff(failedAttempts), stopToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
+            if (!await WaitBeforeReconnectAsync(failedAttempts, stopToken).ConfigureAwait(false))
             {
                 break;
             }
+        }
+    }
+
+    private async Task RunAttemptAsync(
+        IWorkloadWatchSink sink, string? socketUri, WatchAttempt attempt, CancellationToken stopToken)
+    {
+        using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(stopToken);
+
+        var progress = new EventRelay(m => { attempt.MarkConnected(sink); HandleEvent(sink, m); });
+        var settleWatch = Task.CompletedTask;
+
+        try
+        {
+            var streamTask = _stream.MonitorAsync(socketUri, progress, attemptCts.Token);
+
+            settleWatch = SettleAsync(() => attempt.MarkConnected(sink), attemptCts.Token);
+
+            await WatchSocketAsync(streamTask, socketUri, attempt, attemptCts).ConfigureAwait(false);
+
+            await streamTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
+        {
+            attempt.Stopped = true;
+        }
+        catch (OperationCanceledException)
+        {
+            attempt.ReconnectImmediately = true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Docker workload events stream ended unexpectedly; degrading to poll and reconnecting.");
+        }
+        finally
+        {
+            if (!attemptCts.IsCancellationRequested)
+            {
+                await attemptCts.CancelAsync().ConfigureAwait(false);
+            }
+
+            try
+            {
+                await settleWatch.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+    }
+
+    private async Task WatchSocketAsync(
+        Task streamTask, string? socketUri, WatchAttempt attempt, CancellationTokenSource attemptCts)
+    {
+        while (true)
+        {
+            var pollTick = _socketPollDelay(SocketPollInterval, attemptCts.Token);
+            var completed = await Task.WhenAny(streamTask, pollTick).ConfigureAwait(false);
+            if (completed == streamTask)
+            {
+                return;
+            }
+
+            await pollTick.ConfigureAwait(false);
+            var current = await ResolveSocketUriSafeAsync(attemptCts.Token).ConfigureAwait(false);
+            if (!SocketEquals(current, socketUri))
+            {
+                attempt.ReconnectImmediately = true;
+                await attemptCts.CancelAsync().ConfigureAwait(false);
+                return;
+            }
+        }
+    }
+
+    private async Task<bool> WaitBeforeReconnectAsync(int failedAttempts, CancellationToken stopToken)
+    {
+        try
+        {
+            await _reconnectDelay(ComputeBackoff(failedAttempts), stopToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
         }
     }
 
@@ -263,6 +279,25 @@ internal sealed class WorkloadDockerEventSource : IWorkloadWatchSource
         {
             _logger.LogDebug(ex, "Could not resolve the docker socket URI for the events watch; using the platform default.");
             return null;
+        }
+    }
+
+    private sealed class WatchAttempt
+    {
+        private int _connected;
+
+        public bool Stopped { get; set; }
+
+        public bool ReconnectImmediately { get; set; }
+
+        public bool Connected => Volatile.Read(ref _connected) == 1;
+
+        public void MarkConnected(IWorkloadWatchSink sink)
+        {
+            if (Interlocked.Exchange(ref _connected, 1) == 0)
+            {
+                sink.ReportHealth(DockerProvider.Id, WorkloadWatchHealth.Connected);
+            }
         }
     }
 
