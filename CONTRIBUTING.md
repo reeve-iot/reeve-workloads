@@ -163,6 +163,15 @@ CI runs on every pull request and every push to `main`:
 | `docker-integration` | The whole Docker integration project. The macvlan cases skip without `REEVE_E2E_MACVLAN_*`. |
 | `kubernetes-integration` | The Kubernetes integration tests on a kind cluster, with `REEVE_E2E_KUBECONFIG` set and a `reeve-e2e` namespace. The Multus case skips without `REEVE_E2E_MULTUS`. |
 
+Every job runs only when a path it depends on changed: a change to the documentation alone runs none of them. The
+`changes` job in `ci.yml` lists the paths behind the jobs; when a job starts reading files from a new place, add that
+place to its list. A change to `ci.yml` runs every job, and so does a run started by hand. A push to `main` is compared
+with the last green run on `main`, so areas changed by a run that was replaced or failed are tested by the next one. A
+job that is left out is skipped, which does not block a merge. The SonarQube Cloud analysis runs inside
+`build-and-test` and is left out with it, so a change to any workflow file or to `renovate.json`, which the analysis
+reads, runs that job. Moving or deleting the root `README.md`, which `dotnet pack` includes, is not caught. A README
+inside `samples/` belongs to its sample and runs the job.
+
 ### Local checks
 
 CI does not run these. Run the ones your change needs before you open a pull request, and commit what they
