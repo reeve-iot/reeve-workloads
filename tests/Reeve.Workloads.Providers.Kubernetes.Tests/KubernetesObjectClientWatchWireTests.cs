@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.IO;
 using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
@@ -153,5 +155,131 @@ public sealed class KubernetesObjectClientWatchWireTests
         events.Should().BeEmpty();
         fault.Should().BeOfType<k8s.Autorest.HttpOperationException>();
         api.Requests.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_watch_error_that_only_says_the_version_is_too_old_still_asks_for_a_relist()
+    {
+        var api = new RecordingKubernetesApi()
+            .On(HttpMethod.Get, Deployments, ListThenWatch(
+                "10",
+                """{"type":"ERROR","object":{"kind":"Status","apiVersion":"v1","status":"Failure","message":"too old resource version: 10 (50)","reason":"InternalError","code":500}}"""))
+            .On(HttpMethod.Get, DaemonSets, ListThenWatch("20"))
+            .On(HttpMethod.Get, Pods, ListThenWatch("30"));
+
+        var (_, fault) = await Drain(new KubernetesObjectClient(new RecordingObjectClientLogger())
+            .WatchWorkloadsAsync(api.Client(), Ns, Selector, CancellationToken.None));
+
+        fault.Should().BeOfType<WorkloadWatchResourceVersionTooOldException>();
+    }
+
+    [Fact]
+    public async Task Stopping_early_closes_every_open_watch_stream()
+    {
+        var streams = new List<OpenWatchStream>();
+        Func<HttpRequestMessage, HttpResponseMessage> OpenWatch(string firstLine) => request =>
+        {
+            if (!Uri.UnescapeDataString(request.RequestUri!.Query).Contains("watch=true", StringComparison.Ordinal))
+            {
+                return RecordingKubernetesApi.Ok(RecordingKubernetesApi.List());
+            }
+
+            var stream = new OpenWatchStream(firstLine);
+            lock (streams)
+            {
+                streams.Add(stream);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(stream) };
+        };
+
+        var api = new RecordingKubernetesApi()
+            .On(HttpMethod.Get, Deployments, OpenWatch(Line("ADDED", "web", InstanceA, "11")))
+            .On(HttpMethod.Get, DaemonSets, OpenWatch(Line("BOOKMARK", string.Empty, null, "21")))
+            .On(HttpMethod.Get, Pods, OpenWatch(Line("BOOKMARK", string.Empty, null, "31")));
+
+        var watch = new KubernetesObjectClient(new RecordingObjectClientLogger())
+            .WatchWorkloadsAsync(api.Client(), Ns, Selector, CancellationToken.None)
+            .GetAsyncEnumerator();
+        (await watch.MoveNextAsync()).Should().BeTrue();
+        (await watch.MoveNextAsync()).Should().BeTrue();
+        watch.Current.Should().Be(WorkloadWatchEvent.Changed(Guid.Parse(InstanceA), "11"));
+
+        await watch.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+
+        List<OpenWatchStream> opened;
+        lock (streams)
+        {
+            opened = [.. streams];
+        }
+
+        opened.Should().NotBeEmpty();
+        foreach (var stream in opened)
+        {
+            await stream.Released.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+    }
+
+    private sealed class OpenWatchStream(string firstLine) : Stream
+    {
+        private readonly byte[] _first = Encoding.UTF8.GetBytes(firstLine + "\n");
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _offset;
+
+        public Task Released => _released.Task;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_offset < _first.Length)
+            {
+                var count = Math.Min(buffer.Length, _first.Length - _offset);
+                _first.AsMemory(_offset, count).CopyTo(buffer);
+                _offset += count;
+                return count;
+            }
+
+            var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var registration = cancellationToken.Register(() => cancelled.TrySetResult());
+            await Task.WhenAny(cancelled.Task, _released.Task).ConfigureAwait(false);
+            _released.TrySetResult();
+            cancellationToken.ThrowIfCancellationRequested();
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            _released.TrySetResult();
+            base.Dispose(disposing);
+        }
     }
 }

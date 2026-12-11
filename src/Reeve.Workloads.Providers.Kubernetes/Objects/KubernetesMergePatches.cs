@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text.Json.Nodes;
 using k8s.Models;
@@ -6,7 +7,7 @@ namespace Reeve.Workloads.Providers.Kubernetes.Objects;
 
 internal static class KubernetesMergePatches
 {
-    public const string MetadataKey = "metadata";
+    private const string MetadataKey = "metadata";
     private const string SpecKey = "spec";
 
     public static V1Patch Replicas(int replicas) => Merge(
@@ -48,7 +49,7 @@ internal static class KubernetesMergePatches
         IReadOnlyList<string> labelsToRemove,
         IReadOnlyList<string> annotationsToRemove)
     {
-        var labels = new Dictionary<string, string?>(System.StringComparer.Ordinal);
+        var labels = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var kv in labelsToSet)
         {
             labels[kv.Key] = kv.Value;
@@ -59,7 +60,7 @@ internal static class KubernetesMergePatches
             labels[key] = null;
         }
 
-        var annotations = new Dictionary<string, string?>(System.StringComparer.Ordinal);
+        var annotations = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var key in annotationsToRemove)
         {
             annotations[key] = null;

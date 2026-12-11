@@ -148,6 +148,17 @@ public sealed class KubernetesObjectClientLifecycleWireTests
     }
 
     [Fact]
+    public async Task Sweeping_scan_jobs_with_an_empty_run_to_keep_sweeps_them_all()
+    {
+        var api = new RecordingKubernetesApi().Get(Jobs, RecordingKubernetesApi.List());
+
+        await NewClient().DeleteScanJobsByLabelAsync(api.Client(), Ns, Selector, string.Empty, CancellationToken.None);
+
+        api.RequestLines.Should().Equal(
+            "GET /apis/batch/v1/namespaces/reeve/jobs?labelSelector=app=matter,reeve-iot.dev/workload-instance=11111111-1111-1111-1111-111111111111&watch=false");
+    }
+
+    [Fact]
     public async Task Scaling_patches_the_first_deployment_with_a_merge_patch()
     {
         var api = new RecordingKubernetesApi()

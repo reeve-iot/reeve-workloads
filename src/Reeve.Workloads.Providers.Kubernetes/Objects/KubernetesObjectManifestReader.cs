@@ -11,6 +11,8 @@ namespace Reeve.Workloads.Providers.Kubernetes.Objects;
 
 internal sealed class KubernetesObjectManifestReader
 {
+    private const string MetadataKey = "metadata";
+
     private readonly ILogger _logger;
 
     public KubernetesObjectManifestReader(ILogger logger)
@@ -86,7 +88,7 @@ internal sealed class KubernetesObjectManifestReader
                     continue;
                 }
 
-                if (property.NameEquals(KubernetesMergePatches.MetadataKey) && property.Value.ValueKind == JsonValueKind.Object)
+                if (property.NameEquals(MetadataKey) && property.Value.ValueKind == JsonValueKind.Object)
                 {
                     writer.WritePropertyName(property.Name);
                     WriteSanitizedMetadata(writer, property.Value);

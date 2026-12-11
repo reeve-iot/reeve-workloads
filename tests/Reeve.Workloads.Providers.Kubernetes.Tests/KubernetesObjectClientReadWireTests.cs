@@ -317,6 +317,63 @@ public sealed class KubernetesObjectClientReadWireTests
         _logger.Lines.Should().BeEmpty();
     }
 
+    private static string DaemonSet(string name, string instance, string claim) => $$$$"""
+        {"metadata":{"name":"{{{{name}}}}","labels":{"reeve-iot.dev/workload-instance":"{{{{instance}}}}"}},
+         "spec":{"selector":{},"template":{"spec":{"containers":[],"volumes":[{{{{claim}}}}]}}},
+         "status":{"desiredNumberScheduled":1,"numberReady":1,"currentNumberScheduled":1,"numberMisscheduled":0}}
+        """;
+
+    [Fact]
+    public async Task A_daemonset_workload_names_its_missing_mounted_claims()
+    {
+        var api = new RecordingKubernetesApi()
+            .Get(Deployments, RecordingKubernetesApi.List())
+            .Get(DaemonSets, RecordingKubernetesApi.List(DaemonSet("agent", InstanceA, Claim("gone"))))
+            .Get(Jobs, RecordingKubernetesApi.List())
+            .Get(Pods, RecordingKubernetesApi.List())
+            .Get(Events, RecordingKubernetesApi.List())
+            .Get(Claims, RecordingKubernetesApi.List());
+
+        var raw = await NewClient().ReadWorkloadAsync(api.Client(), Ns, Selector, CancellationToken.None);
+
+        raw!.MissingClaims.Should().Equal("gone");
+        api.RequestLines[^1].Should().Be($"GET {Claims}?watch=false");
+    }
+
+    [Fact]
+    public async Task A_fleet_read_lists_the_claims_when_only_a_daemonset_mounts_one()
+    {
+        var api = new RecordingKubernetesApi()
+            .Get(Deployments, RecordingKubernetesApi.List())
+            .Get(DaemonSets, RecordingKubernetesApi.List(DaemonSet("agent", InstanceA, Claim("gone"))))
+            .Get(Jobs, RecordingKubernetesApi.List())
+            .Get(Pods, RecordingKubernetesApi.List())
+            .Get(Events, RecordingKubernetesApi.List())
+            .Get(Claims, RecordingKubernetesApi.List());
+
+        var raws = await NewClient().ReadWorkloadsAsync(api.Client(), Ns, [Guid.Parse(InstanceA)], CancellationToken.None);
+
+        raws[Guid.Parse(InstanceA)].MissingClaims.Should().Equal("gone");
+        api.RequestLines[^1].Should().Be($"GET {Claims}?watch=false");
+    }
+
+    [Fact]
+    public async Task A_fleet_read_keeps_the_first_deployment_an_instance_label_names()
+    {
+        var api = new RecordingKubernetesApi()
+            .Get(Deployments, RecordingKubernetesApi.List(
+                Deployment("web-a", InstanceA),
+                Deployment("web-a-copy", InstanceA).Replace("\"replicas\":2", "\"replicas\":5", StringComparison.Ordinal)))
+            .Get(DaemonSets, RecordingKubernetesApi.List())
+            .Get(Jobs, RecordingKubernetesApi.List())
+            .Get(Pods, RecordingKubernetesApi.List())
+            .Get(Events, RecordingKubernetesApi.List());
+
+        var raws = await NewClient().ReadWorkloadsAsync(api.Client(), Ns, [Guid.Parse(InstanceA)], CancellationToken.None);
+
+        raws[Guid.Parse(InstanceA)].DesiredReplicas.Should().Be(2);
+    }
+
     [Fact]
     public async Task A_fleet_read_logs_each_blipped_list_and_keeps_going()
     {

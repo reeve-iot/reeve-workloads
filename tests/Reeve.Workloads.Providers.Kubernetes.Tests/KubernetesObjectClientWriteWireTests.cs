@@ -367,4 +367,16 @@ public sealed class KubernetesObjectClientWriteWireTests
         _logger.Lines.Should().Equal(
             "Warning 0/: PVC data in reeve is unbound with storage class (none), but the current class is fast. Kubernetes cannot change a claim's class, so the claim (which holds no data) is deleted and created again once it is gone.");
     }
+
+    [Fact]
+    public async Task A_conflict_naming_the_manager_in_a_plain_body_is_still_parsed()
+    {
+        var api = new RecordingKubernetesApi().On(
+            HttpMethod.Patch, "/api/v1/namespaces/reeve/services/obj", HttpStatusCode.Conflict, "Apply failed with 1 conflict: conflict with \"helm\": .spec.type");
+
+        var outcome = await NewClient().ServerSideApplyAsync(
+            api.Client(), Ns, KubernetesObjectKind.Service, "obj", "{}", "reeve", force: false, CancellationToken.None);
+
+        outcome.Should().Be(KubernetesApplyOutcome.Conflict("helm"));
+    }
 }

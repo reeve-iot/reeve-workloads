@@ -12,6 +12,7 @@ namespace Reeve.Workloads.Providers.Kubernetes.Objects;
 
 internal sealed class KubernetesNetworkAttachmentLister
 {
+    private const string MetadataKey = "metadata";
     private const string NetworkAttachmentGroup = "k8s.cni.cncf.io";
     private const string NetworkAttachmentVersion = "v1";
     private const string NetworkAttachmentPlural = "network-attachment-definitions";
@@ -92,7 +93,7 @@ internal sealed class KubernetesNetworkAttachmentLister
         foreach (var item in list.EnumerateArray())
         {
             if (item.ValueKind != JsonValueKind.Object ||
-                !item.TryGetProperty(KubernetesMergePatches.MetadataKey, out var metadata) ||
+                !item.TryGetProperty(MetadataKey, out var metadata) ||
                 metadata.ValueKind != JsonValueKind.Object ||
                 !metadata.TryGetProperty("name", out var nameElement) ||
                 nameElement.ValueKind != JsonValueKind.String)
