@@ -242,17 +242,39 @@ public sealed class WorkloadPatchDangerousPointersTests
                 "the deprecated serviceAccount alias runs as a cluster identity, same as serviceAccountName");
     }
 
-    [Fact]
-    public void PathClassifier_ignores_direct_serviceAccount_alias_empty()
+    [Theory]
+    [InlineData("serviceAccountName")]
+    [InlineData("serviceAccount")]
+    [InlineData("serviceAccountName", "")]
+    [InlineData("serviceAccount", "")]
+    public void PathClassifier_marks_both_service_account_fields_alike_whatever_the_value(string field, string value = "7")
     {
-        const string patch = """
+        var patch = $$"""
             [
-              { "op": "add", "path": "/spec/template/spec/serviceAccount", "value": "" }
+              { "op": "add", "path": "/spec/template/spec/{{field}}", "value": {{System.Text.Json.JsonSerializer.Serialize(value)}} },
+              { "op": "remove", "path": "/spec/template/spec/{{field}}" }
             ]
             """;
 
-        ExplanationsAt(patch, "/spec/template/spec/serviceAccount")
-            .Should().BeEmpty("an empty serviceAccount alias grants no cluster identity");
+        ExplanationsAt(patch, $"/spec/template/spec/{field}")
+            .Should().ContainSingle(e => e.Contains("cluster identity"));
+    }
+
+    [Theory]
+    [InlineData("copy", "serviceAccountName")]
+    [InlineData("copy", "serviceAccount")]
+    [InlineData("move", "serviceAccountName")]
+    [InlineData("move", "serviceAccount")]
+    public void PathClassifier_marks_a_service_account_field_that_a_copy_or_move_writes(string op, string field)
+    {
+        var patch = $$"""
+            [
+              { "op": "{{op}}", "from": "/metadata/annotations/owner", "path": "/spec/template/spec/{{field}}" }
+            ]
+            """;
+
+        ExplanationsAt(patch, $"/spec/template/spec/{field}")
+            .Should().Contain(e => e.Contains("cluster identity"));
     }
 
     [Fact]
@@ -570,8 +592,8 @@ public sealed class WorkloadPatchDangerousPointersTests
     [InlineData("/spec/template/spec/containers/0/securityContext/runAsNonRoot", "false", "may run as root")]
     [InlineData("/spec/template/spec/containers/0/securityContext/runAsNonRoot", "true", null)]
     [InlineData("/spec/serviceAccount", "\"admin\"", "cluster identity")]
-    [InlineData("/spec/serviceAccount", "\"\"", null)]
-    [InlineData("/spec/serviceAccount", "7", null)]
+    [InlineData("/spec/serviceAccount", "\"\"", "cluster identity")]
+    [InlineData("/spec/serviceAccount", "7", "cluster identity")]
     [InlineData("/spec/shareProcessNamespace", "true", "process namespace across containers")]
     [InlineData("/spec/template/spec/automountServiceAccountToken", "true", "service-account token")]
     [InlineData("/spec/template/spec/containers/0/securityContext/capabilities/drop", "[\"NET_RAW\"]", "weakens")]

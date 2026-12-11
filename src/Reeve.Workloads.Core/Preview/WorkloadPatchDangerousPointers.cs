@@ -135,7 +135,7 @@ public static class WorkloadPatchDangerousPointers
         if (IsPodLevel(segments, "hostPID")) return ExplainHostPid;
         if (IsPodLevel(segments, "hostIPC")) return ExplainHostIpc;
         if (IsPodLevel(segments, "hostNetwork")) return ExplainHostNetwork;
-        if (IsPodLevel(segments, "serviceAccountName")) return ExplainServiceAccount;
+        if (IsPodLevel(segments, "serviceAccountName") || IsPodLevel(segments, "serviceAccount")) return ExplainServiceAccount;
 
         if (EndsWith(segments, SecurityContextSegment, "privileged")) return ExplainPrivileged;
 
