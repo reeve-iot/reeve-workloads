@@ -51,32 +51,49 @@ internal sealed partial class UnpinnedReferenceRolloutGuard(IDataProtectionProvi
                 : [];
 
         var currentBindings = Bindings(instance.Id, references, passwordSet, state.AppliedBindings.Keys, state);
-        var pending = new List<string>();
-        var seenPending = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var name in currentBindings.Keys.Union(state.AppliedBindings.Keys, StringComparer.Ordinal))
-        {
-            var currentBinding = currentBindings.GetValueOrDefault(name);
-            var appliedBinding = state.AppliedBindings.GetValueOrDefault(name);
-            var changedBinding = !string.Equals(currentBinding, appliedBinding, StringComparison.Ordinal);
-            var hasBindingApproval = state.ApprovedBindings.TryGetValue(name, out var approvedBinding)
-                && string.Equals(approvedBinding, currentBinding, StringComparison.Ordinal);
-            if (changedBinding && !hasBindingApproval) AddPending(name);
-
-            if (current.TryGetValue(name, out var currentFingerprint)
-                && state.Applied.TryGetValue(name, out var appliedFingerprint)
-                && !FixedEquals(appliedFingerprint, currentFingerprint)
-                && (!state.Approved.TryGetValue(name, out var approvedFingerprint)
-                    || !FixedEquals(approvedFingerprint, currentFingerprint)))
-                AddPending(name);
-        }
+        var pending = ChangedNames(currentBindings, current, state);
         return pending.Select(name => new PendingReference(name, references.GetValueOrDefault(name),
             WorkloadReferenceRolloutState.AwaitingApproval)).ToArray();
 
         IReadOnlyList<PendingReference> Pending(IEnumerable<string> names, WorkloadReferenceRolloutState status)
             => names.OrderBy(name => name, StringComparer.Ordinal)
                 .Select(name => new PendingReference(name, references.GetValueOrDefault(name), status)).ToArray();
-        void AddPending(string name) { if (seenPending.Add(name)) pending.Add(name); }
     }
+
+    private static List<string> ChangedNames(
+        Dictionary<string, string?> currentBindings, Dictionary<string, string> current, State state)
+    {
+        var pending = new List<string>();
+        foreach (var name in currentBindings.Keys.Union(state.AppliedBindings.Keys, StringComparer.Ordinal))
+        {
+            if (BindingNeedsApproval(name, currentBindings, state) || FingerprintNeedsApproval(name, current, state))
+            {
+                pending.Add(name);
+            }
+        }
+
+        return pending;
+    }
+
+    private static bool BindingNeedsApproval(string name, Dictionary<string, string?> currentBindings, State state)
+    {
+        var currentBinding = currentBindings.GetValueOrDefault(name);
+        var appliedBinding = state.AppliedBindings.GetValueOrDefault(name);
+        if (string.Equals(currentBinding, appliedBinding, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return !(state.ApprovedBindings.TryGetValue(name, out var approvedBinding)
+            && string.Equals(approvedBinding, currentBinding, StringComparison.Ordinal));
+    }
+
+    private static bool FingerprintNeedsApproval(string name, Dictionary<string, string> current, State state)
+        => current.TryGetValue(name, out var currentFingerprint)
+            && state.Applied.TryGetValue(name, out var appliedFingerprint)
+            && !FixedEquals(appliedFingerprint, currentFingerprint)
+            && (!state.Approved.TryGetValue(name, out var approvedFingerprint)
+                || !FixedEquals(approvedFingerprint, currentFingerprint));
 
     public void RecordApplied(WorkloadInstance instance, IReadOnlyDictionary<string, string?> references,
         IReadOnlyDictionary<string, string?> values, IEnumerable<string> passwordNames, DateTimeOffset nowUtc)

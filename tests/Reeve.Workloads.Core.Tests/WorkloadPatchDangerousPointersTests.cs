@@ -480,4 +480,140 @@ public sealed class WorkloadPatchDangerousPointersTests
         ExplanationsAt(patch, "/spec/template/spec/volumes/-")
             .Should().BeEmpty("a benign projected configMap source is not a token surface");
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("{ not json")]
+    [InlineData("{ \"op\": \"add\", \"path\": \"/spec/hostPID\", \"value\": true }")]
+    [InlineData("\"/spec/hostPID\"")]
+    public void A_body_that_is_not_an_op_array_yields_no_annotation(string? body)
+        => WorkloadPatchDangerousPointers.Annotate(body).Should().BeEmpty();
+
+    [Fact]
+    public void An_op_without_a_usable_path_is_skipped_and_the_rest_are_still_scanned()
+    {
+        const string patch = """
+            [
+              "not an object",
+              { "op": "add", "value": { "hostPID": true } },
+              { "op": "add", "path": 7, "value": { "hostPID": true } },
+              { "op": "add", "path": "", "value": { "hostPID": true } },
+              { "op": "add", "path": "/spec/hostPID", "value": true }
+            ]
+            """;
+
+        var annotations = WorkloadPatchDangerousPointers.Annotate(patch);
+
+        annotations.Should().ContainSingle().Which.JsonPointer.Should().Be("/spec/hostPID");
+    }
+
+    [Theory]
+    [InlineData("/spec/hostPID", "host process namespace")]
+    [InlineData("/spec/template/spec/hostIPC", "host IPC namespace")]
+    [InlineData("/spec/hostNetwork", "host network stack")]
+    [InlineData("/spec/template/spec/serviceAccountName", "cluster identity")]
+    [InlineData("/spec/template/spec/containers/0/securityContext/privileged", "root on the node")]
+    [InlineData("/spec/template/spec/containers/0/securityContext/allowPrivilegeEscalation", "more privileges")]
+    [InlineData("/spec/template/spec/containers/0/securityContext/capabilities/add", "extra Linux capabilities")]
+    [InlineData("/spec/template/spec/containers/0/securityContext/runAsUser", "UID 0")]
+    [InlineData("/spec/template/spec/volumes/0/hostPath", "host directory")]
+    public void A_path_naming_a_dangerous_field_is_annotated_even_when_the_op_carries_no_value(string pointer, string explanation)
+    {
+        var patch = $$"""[ { "op": "remove", "path": "{{pointer}}" } ]""";
+
+        ExplanationsAt(patch, pointer).Should().Contain(e => e.Contains(explanation));
+    }
+
+    [Fact]
+    public void The_same_explanation_is_reported_once_per_pointer()
+    {
+        const string patch = """
+            [
+              { "op": "add", "path": "/spec/template/spec/containers/-",
+                "value": { "securityContext": { "privileged": true }, "other": { "securityContext": { "privileged": true } } } },
+              { "op": "add", "path": "/spec/template/spec/containers/-",
+                "value": { "securityContext": { "privileged": true } } }
+            ]
+            """;
+
+        var annotations = WorkloadPatchDangerousPointers.Annotate(patch);
+
+        annotations.Should().ContainSingle(a => a.Explanation.Contains("root on the node"));
+    }
+
+    [Fact]
+    public void Path_findings_come_before_value_findings_of_the_same_op()
+    {
+        const string patch = """
+            [
+              { "op": "add", "path": "/spec/template/spec/hostNetwork", "value": { "privileged": true } }
+            ]
+            """;
+
+        var annotations = WorkloadPatchDangerousPointers.Annotate(patch);
+
+        annotations.Should().HaveCount(2);
+        annotations[0].Explanation.Should().Contain("host network stack");
+        annotations[1].Explanation.Should().Contain("root on the node");
+    }
+
+    [Theory]
+    [InlineData("/spec/template/spec/containers/0/securityContext/seccompProfile/type", "\"Unconfined\"", "Unconfined")]
+    [InlineData("/spec/template/spec/containers/0/securityContext/seccompProfile/type", "\"RuntimeDefault\"", null)]
+    [InlineData("/spec/template/spec/containers/0/securityContext/seccompProfile/type", "\"Localhost\"", null)]
+    [InlineData("/spec/template/spec/containers/0/ports/0/hostPort", "8080", "binds a host port")]
+    [InlineData("/spec/template/spec/containers/0/ports/0/hostPort", "0", null)]
+    [InlineData("/spec/template/spec/containers/0/ports/0/hostPort", "\"8080\"", null)]
+    [InlineData("/spec/template/spec/containers/0/ports/hostPort", "8080", null)]
+    [InlineData("/spec/template/spec/containers/0/securityContext/runAsNonRoot", "false", "may run as root")]
+    [InlineData("/spec/template/spec/containers/0/securityContext/runAsNonRoot", "true", null)]
+    [InlineData("/spec/serviceAccount", "\"admin\"", "cluster identity")]
+    [InlineData("/spec/serviceAccount", "\"\"", null)]
+    [InlineData("/spec/serviceAccount", "7", null)]
+    [InlineData("/spec/shareProcessNamespace", "true", "process namespace across containers")]
+    [InlineData("/spec/template/spec/automountServiceAccountToken", "true", "service-account token")]
+    [InlineData("/spec/template/spec/containers/0/securityContext/capabilities/drop", "[\"NET_RAW\"]", "weakens")]
+    [InlineData("/spec/template/spec/containers/0/securityContext/capabilities/drop", "[\"ALL\"]", null)]
+    [InlineData("/spec/template/spec/containers/0/securityContext/capabilities/drop/0", "\"NET_RAW\"", "weakens")]
+    [InlineData("/spec/template/spec/containers/0/securityContext/capabilities/drop/0", "\"ALL\"", null)]
+    public void A_leaf_value_is_judged_by_its_pointer_and_its_kind(string pointer, string value, string? expected)
+    {
+        var patch = $$"""[ { "op": "replace", "path": "{{pointer}}", "value": {{value}} } ]""";
+
+        var explanations = ExplanationsAt(patch, pointer);
+
+        if (expected is null)
+        {
+            explanations.Should().BeEmpty();
+        }
+        else
+        {
+            explanations.Should().Contain(e => e.Contains(expected));
+        }
+    }
+
+    [Theory]
+    [InlineData("/spec/template/spec/containers/0/securityContext/capabilities")]
+    [InlineData("/spec/template/spec/containers/0/securityContext/capabilities/drop/0")]
+    [InlineData("/spec/template/spec/containers/0/securityContext/capabilities/drop/-")]
+    [InlineData("/spec/template/spec/containers/0/securityContext/allowPrivilegeEscalation")]
+    [InlineData("/spec/template/spec/containers/0/securityContext/runAsNonRoot")]
+    [InlineData("/spec/template/spec/containers/0/securityContext/seccompProfile")]
+    public void Removing_a_hardening_field_is_flagged_as_removing_the_baseline(string pointer)
+    {
+        var patch = $$"""[ { "op": "remove", "path": "{{pointer}}" } ]""";
+
+        ExplanationsAt(patch, pointer).Should().Contain(e => e.Contains("hardened security baseline"));
+    }
+
+    [Fact]
+    public void Removing_an_unrelated_index_under_a_drop_list_sibling_is_not_flagged()
+    {
+        const string pointer = "/spec/template/spec/containers/0/securityContext/capabilities/add/0";
+        var patch = $$"""[ { "op": "remove", "path": "{{pointer}}" } ]""";
+
+        ExplanationsAt(patch, pointer).Should().NotContain(e => e.Contains("hardened security baseline"));
+    }
 }

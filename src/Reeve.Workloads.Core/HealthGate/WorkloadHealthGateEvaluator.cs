@@ -14,14 +14,9 @@ public static class WorkloadHealthGateEvaluator
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(priorClock);
 
-        var evidence = observation.Evidence;
         var readiness = observation.Readiness;
 
-        var evidenceUnavailableMatters = config.Certification == HealthGateCertification.HostEvidence
-                                        && evidence.Evidence == RolloutEvidence.Kind.Unavailable;
-        var paused = evidenceUnavailableMatters
-                     || readiness == WorkloadProviderReadiness.Unknown;
-        if (paused)
+        if (IsClockPaused(config, observation))
         {
             var pausedClock = priorClock with
             {
@@ -54,39 +49,9 @@ public static class WorkloadHealthGateEvaluator
             clock = clock with { ClockStartedAtUtc = nowUtc };
         }
 
-        var outgoingAnswered = false;
-
-        if (evidence.Evidence == RolloutEvidence.Kind.Candidate)
+        if (EvaluateCandidate(config, observation, clock, nowUtc, out var outgoingAnswered) is { } decided)
         {
-            var candidate = evidence.Candidate!;
-
-            var rollbackNoTimeGate = config.ApplyTimestampUtc == DateTimeOffset.MinValue;
-
-            var isOutgoing = candidate.IsOutgoing && config.OutgoingSpecHash is { Length: > 0 };
-            var isPostApply = !isOutgoing
-                              && (rollbackNoTimeGate || candidate.ObservedSinceUtc > config.ApplyTimestampUtc);
-            if (isOutgoing)
-            {
-                outgoingAnswered = true;
-            }
-            if (isPostApply)
-            {
-                if (candidate.IdentityFailure is { } identityFailure)
-                {
-                    return HealthGateTickResult.FailedOnHostEvidence(identityFailure, clock, candidate.Detail);
-                }
-
-                if (!candidate.Stale)
-                {
-                    if (readiness == WorkloadProviderReadiness.Ready)
-                    {
-                        return HealthGateTickResult.Passed(clock with { ReconnectGraceUntilUtc = null, GraceConsumed = false });
-                    }
-
-                    clock = clock with { ReconnectGraceUntilUtc = null, GraceConsumed = false };
-                    return TimeoutOrPending(config, clock, nowUtc, "qualifying candidate present, awaiting provider-ready");
-                }
-            }
+            return decided;
         }
 
         if (config.Certification == HealthGateCertification.ProviderReady
@@ -95,15 +60,74 @@ public static class WorkloadHealthGateEvaluator
             return HealthGateTickResult.Passed(clock with { ReconnectGraceUntilUtc = null, GraceConsumed = false });
         }
 
-        return TimeoutOrPending(
-            config,
-            clock,
-            nowUtc,
-            config.Certification == HealthGateCertification.ProviderReady
-                ? "provider not ready yet (no candidate evidence required for this health mode)"
-                : outgoingAnswered
-                    ? "only the outgoing workload answered; no qualifying post-apply candidate yet"
-                    : "no qualifying post-apply candidate yet");
+        return TimeoutOrPending(config, clock, nowUtc, PendingDetail(config, outgoingAnswered));
+    }
+
+    private static bool IsClockPaused(HealthGateConfig config, HealthGateObservation observation)
+    {
+        var evidenceUnavailableMatters = config.Certification == HealthGateCertification.HostEvidence
+                                        && observation.Evidence.Evidence == RolloutEvidence.Kind.Unavailable;
+        return evidenceUnavailableMatters
+               || observation.Readiness == WorkloadProviderReadiness.Unknown;
+    }
+
+    private static HealthGateTickResult? EvaluateCandidate(
+        HealthGateConfig config,
+        HealthGateObservation observation,
+        HealthGateClockState clock,
+        DateTimeOffset nowUtc,
+        out bool outgoingAnswered)
+    {
+        outgoingAnswered = false;
+        var evidence = observation.Evidence;
+        if (evidence.Evidence != RolloutEvidence.Kind.Candidate)
+        {
+            return null;
+        }
+
+        var candidate = evidence.Candidate!;
+
+        var rollbackNoTimeGate = config.ApplyTimestampUtc == DateTimeOffset.MinValue;
+
+        var isOutgoing = candidate.IsOutgoing && config.OutgoingSpecHash is { Length: > 0 };
+        var isPostApply = !isOutgoing
+                          && (rollbackNoTimeGate || candidate.ObservedSinceUtc > config.ApplyTimestampUtc);
+        if (isOutgoing)
+        {
+            outgoingAnswered = true;
+        }
+
+        if (!isPostApply)
+        {
+            return null;
+        }
+
+        if (candidate.IdentityFailure is { } identityFailure)
+        {
+            return HealthGateTickResult.FailedOnHostEvidence(identityFailure, clock, candidate.Detail);
+        }
+
+        if (candidate.Stale)
+        {
+            return null;
+        }
+
+        var settled = clock with { ReconnectGraceUntilUtc = null, GraceConsumed = false };
+        return observation.Readiness == WorkloadProviderReadiness.Ready
+            ? HealthGateTickResult.Passed(settled)
+            : TimeoutOrPending(config, settled, nowUtc, "qualifying candidate present, awaiting provider-ready");
+    }
+
+    private static string PendingDetail(HealthGateConfig config, bool outgoingAnswered)
+    {
+        if (config.Certification == HealthGateCertification.ProviderReady)
+        {
+            return "provider not ready yet (no candidate evidence required for this health mode)";
+        }
+
+        return outgoingAnswered
+            ? "only the outgoing workload answered; no qualifying post-apply candidate yet"
+            : "no qualifying post-apply candidate yet";
     }
 
     private static HealthGateClockState ResolvePauseTransition(

@@ -39,34 +39,45 @@ public sealed class WorkloadDeviceGroupIdWriter
                 continue;
             }
 
-            IEnumerable<string> keys = device.MaxCount > 1
-                ? Enumerable.Range(0, device.MaxCount).Select(i => WorkloadParameterResolver.DeviceIndexKey(device.Parameter, i))
-                : new[] { device.Parameter };
-
-            foreach (var key in keys)
+            foreach (var key in SlotKeys(device))
             {
-                var groupIdKey = WorkloadParameterResolver.DeviceGroupIdKey(key);
-                result.Remove(groupIdKey);
-
-                if (device.Group != WorkloadDeviceGroup.Auto)
-                {
-                    continue;
-                }
-
-                if (!resolvedParameters.TryGetValue(key, out var path) || string.IsNullOrWhiteSpace(path))
-                {
-                    continue;
-                }
-
-                var groupId = await LookUpGroupIdAsync(path.Trim(), cancellationToken).ConfigureAwait(false);
-                if (groupId is { } gid)
-                {
-                    result[groupIdKey] = gid.ToString(CultureInfo.InvariantCulture);
-                }
+                await RewriteGroupIdAsync(result, device, key, resolvedParameters, cancellationToken).ConfigureAwait(false);
             }
         }
 
         return result;
+    }
+
+    private static IEnumerable<string> SlotKeys(WorkloadDevice device)
+        => device.MaxCount > 1
+            ? Enumerable.Range(0, device.MaxCount).Select(i => WorkloadParameterResolver.DeviceIndexKey(device.Parameter, i))
+            : new[] { device.Parameter };
+
+    private async Task RewriteGroupIdAsync(
+        Dictionary<string, string?> result,
+        WorkloadDevice device,
+        string key,
+        IReadOnlyDictionary<string, string?> resolvedParameters,
+        CancellationToken cancellationToken)
+    {
+        var groupIdKey = WorkloadParameterResolver.DeviceGroupIdKey(key);
+        result.Remove(groupIdKey);
+
+        if (device.Group != WorkloadDeviceGroup.Auto)
+        {
+            return;
+        }
+
+        if (!resolvedParameters.TryGetValue(key, out var path) || string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        var groupId = await LookUpGroupIdAsync(path.Trim(), cancellationToken).ConfigureAwait(false);
+        if (groupId is { } gid)
+        {
+            result[groupIdKey] = gid.ToString(CultureInfo.InvariantCulture);
+        }
     }
 
     private async Task<int?> LookUpGroupIdAsync(string devicePath, CancellationToken cancellationToken)

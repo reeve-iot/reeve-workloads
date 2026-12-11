@@ -36,7 +36,6 @@ public static class WorkloadPatchDangerousPointers
             return [];
         }
 
-        JsonElement root;
         JsonDocument doc;
         try
         {
@@ -49,64 +48,79 @@ public static class WorkloadPatchDangerousPointers
 
         using (doc)
         {
-            root = doc.RootElement;
+            var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Array)
             {
                 return [];
             }
 
-            var annotations = new List<DangerousPointerAnnotation>();
-            var seen = new HashSet<(string Pointer, string Explanation)>();
-
+            var collector = new AnnotationCollector();
             foreach (var op in root.EnumerateArray())
             {
-                if (op.ValueKind != JsonValueKind.Object
-                    || !op.TryGetProperty("path", out var pathEl)
-                    || pathEl.ValueKind != JsonValueKind.String)
-                {
-                    continue;
-                }
-
-                var pointer = pathEl.GetString();
-                if (string.IsNullOrEmpty(pointer))
-                {
-                    continue;
-                }
-
-                var pathExplanation = Classify(pointer);
-                if (pathExplanation is not null && seen.Add((pointer, pathExplanation)))
-                {
-                    annotations.Add(new DangerousPointerAnnotation { JsonPointer = pointer, Explanation = pathExplanation });
-                }
-
-                if (IsAddOrReplace(op) && op.TryGetProperty("value", out var valueEl))
-                {
-                    foreach (var valueExplanation in ScanValueForDangers(valueEl))
-                    {
-                        if (seen.Add((pointer, valueExplanation)))
-                        {
-                            annotations.Add(new DangerousPointerAnnotation { JsonPointer = pointer, Explanation = valueExplanation });
-                        }
-                    }
-
-                    var leafExplanation = ClassifyLeafValue(pointer, valueEl, IsReplace(op));
-                    if (leafExplanation is not null && seen.Add((pointer, leafExplanation)))
-                    {
-                        annotations.Add(new DangerousPointerAnnotation { JsonPointer = pointer, Explanation = leafExplanation });
-                    }
-                }
-
-                if (IsRemove(op))
-                {
-                    var removeExplanation = ClassifyBaselineRemoval(pointer);
-                    if (removeExplanation is not null && seen.Add((pointer, removeExplanation)))
-                    {
-                        annotations.Add(new DangerousPointerAnnotation { JsonPointer = pointer, Explanation = removeExplanation });
-                    }
-                }
+                AnnotateOp(op, collector);
             }
 
-            return annotations;
+            return collector.Annotations;
+        }
+    }
+
+    private static void AnnotateOp(JsonElement op, AnnotationCollector collector)
+    {
+        if (!TryReadPointer(op, out var pointer))
+        {
+            return;
+        }
+
+        collector.Add(pointer, Classify(pointer));
+
+        if (IsAddOrReplace(op) && op.TryGetProperty("value", out var valueEl))
+        {
+            foreach (var valueExplanation in ScanValueForDangers(valueEl))
+            {
+                collector.Add(pointer, valueExplanation);
+            }
+
+            collector.Add(pointer, ClassifyLeafValue(pointer, valueEl, IsReplace(op)));
+        }
+
+        if (IsRemove(op))
+        {
+            collector.Add(pointer, ClassifyBaselineRemoval(pointer));
+        }
+    }
+
+    private static bool TryReadPointer(JsonElement op, out string pointer)
+    {
+        pointer = string.Empty;
+        if (op.ValueKind != JsonValueKind.Object
+            || !op.TryGetProperty("path", out var pathEl)
+            || pathEl.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        var path = pathEl.GetString();
+        if (string.IsNullOrEmpty(path))
+        {
+            return false;
+        }
+
+        pointer = path;
+        return true;
+    }
+
+    private sealed class AnnotationCollector
+    {
+        private readonly HashSet<(string Pointer, string Explanation)> seen = [];
+
+        public List<DangerousPointerAnnotation> Annotations { get; } = [];
+
+        public void Add(string pointer, string? explanation)
+        {
+            if (explanation is not null && seen.Add((pointer, explanation)))
+            {
+                Annotations.Add(new DangerousPointerAnnotation { JsonPointer = pointer, Explanation = explanation });
+            }
         }
     }
 
@@ -144,26 +158,36 @@ public static class WorkloadPatchDangerousPointers
             return null;
         }
 
+        return ClassifyPodLevelLeaf(segments, value)
+            ?? ClassifyHostPortLeaf(segments, value)
+            ?? ClassifySecurityContextLeaf(segments, value)
+            ?? ClassifyDropReplacement(segments, value, isReplace);
+    }
+
+    private static string? ClassifyPodLevelLeaf(List<string> segments, JsonElement value)
+    {
         if (IsPodLevel(segments, "shareProcessNamespace") && IsTrueish(value)) return ExplainShareProcessNamespace;
         if (IsPodLevel(segments, "automountServiceAccountToken") && IsTrueish(value)) return ExplainAutomountToken;
 
         if ((IsPodLevel(segments, "serviceAccountName") || IsPodLevel(segments, "serviceAccount"))
-            && value.ValueKind == JsonValueKind.String
-            && !string.IsNullOrEmpty(value.GetString()))
+            && IsNonEmptyString(value))
         {
             return ExplainServiceAccount;
         }
 
-        if (segments.Count >= 3
+        return null;
+    }
+
+    private static string? ClassifyHostPortLeaf(List<string> segments, JsonElement value)
+        => segments.Count >= 3
             && string.Equals(segments[^1], "hostPort", StringComparison.Ordinal)
             && string.Equals(segments[^3], "ports", StringComparison.Ordinal)
-            && value.ValueKind == JsonValueKind.Number
-            && value.TryGetInt32(out var port)
-            && port != 0)
-        {
-            return ExplainHostPort;
-        }
+            && IsNonZeroInt(value)
+                ? ExplainHostPort
+                : null;
 
+    private static string? ClassifySecurityContextLeaf(List<string> segments, JsonElement value)
+    {
         if (EndsWith(segments, SecurityContextSegment, "runAsNonRoot") && value.ValueKind == JsonValueKind.False)
         {
             return ExplainRunAsRootAllowed;
@@ -183,16 +207,22 @@ public static class WorkloadPatchDangerousPointers
             return ExplainWeakenCapabilitiesDrop;
         }
 
-        if (isReplace
-            && IsIndex(segments[^1])
-            && EndsWithBefore(segments, 1, SecurityContextSegment, CapabilitiesSegment, "drop")
-            && !IsAllScalar(value))
-        {
-            return ExplainWeakenCapabilitiesDrop;
-        }
-
         return null;
     }
+
+    private static string? ClassifyDropReplacement(List<string> segments, JsonElement value, bool isReplace)
+        => isReplace
+            && IsIndex(segments[^1])
+            && EndsWithBefore(segments, 1, SecurityContextSegment, CapabilitiesSegment, "drop")
+            && !IsAllScalar(value)
+                ? ExplainWeakenCapabilitiesDrop
+                : null;
+
+    private static bool IsNonEmptyString(JsonElement value)
+        => value.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(value.GetString());
+
+    private static bool IsNonZeroInt(JsonElement value)
+        => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number != 0;
 
     private static bool IsAllScalar(JsonElement value)
         => value.ValueKind == JsonValueKind.String
@@ -296,14 +326,14 @@ public static class WorkloadPatchDangerousPointers
                 return ExplainAutomountToken;
             case "shareProcessNamespace" when IsTrueish(value):
                 return ExplainShareProcessNamespace;
-            case "serviceAccountName" when value.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(value.GetString()):
-            case "serviceAccount" when value.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(value.GetString()):
+            case "serviceAccountName" when IsNonEmptyString(value):
+            case "serviceAccount" when IsNonEmptyString(value):
                 return ExplainServiceAccount;
             case "runAsUser":
                 return ExplainRunAsUserRoot;
             case "hostPath":
                 return ExplainHostPath;
-            case "hostPort" when value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var port) && port != 0:
+            case "hostPort" when IsNonZeroInt(value):
                 return ExplainHostPort;
             case CapabilitiesSegment when HasNonEmptyCapabilitiesAdd(value):
                 return ExplainCapabilitiesAdd;
