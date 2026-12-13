@@ -172,6 +172,11 @@ job that is left out is skipped, which does not block a merge. The SonarQube Clo
 reads, runs that job. Moving or deleting the root `README.md`, which `dotnet pack` includes, is not caught. A README
 inside `samples/` belongs to its sample and runs the job.
 
+CodeRabbit reviews a pull request once, when it is opened against `main` or a `release/` branch. Later pushes are not
+reviewed automatically: comment `@coderabbitai review` to review the commits since the last review, or `@coderabbitai
+full review` to review the whole change again. Renovate's pull requests are skipped. Its settings live in
+`.coderabbit.yaml`.
+
 ### Local checks
 
 CI does not run these. Run the ones your change needs before you open a pull request, and commit what they
