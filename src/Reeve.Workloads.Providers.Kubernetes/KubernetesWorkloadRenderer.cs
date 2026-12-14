@@ -238,6 +238,7 @@ internal sealed partial class KubernetesWorkloadRenderer
             VolumeMounts = mounts.Count > 0 ? mounts : null,
             LivenessProbe = RenderLivenessProbe(spec.Health),
             ReadinessProbe = RenderReadinessProbe(spec.Health),
+            StartupProbe = RenderStartupProbe(spec.Health),
         };
 
         var pod = new V1PodSpec
@@ -340,11 +341,27 @@ internal sealed partial class KubernetesWorkloadRenderer
 
     internal const string HttpProbeScheme = "HTTP";
 
+    internal const int StartupProbePeriodSeconds = 10;
+
+    internal const int StartupProbeFailureThreshold = 30;
+
     internal static V1Probe? RenderLivenessProbe(WorkloadHealth health)
         => RenderHttpProbe(health, health.Http?.LivenessPath);
 
     internal static V1Probe? RenderReadinessProbe(WorkloadHealth health)
         => RenderHttpProbe(health, health.Http?.ReadinessPath);
+
+    internal static V1Probe? RenderStartupProbe(WorkloadHealth health)
+    {
+        if (RenderLivenessProbe(health) is not { } startup)
+        {
+            return null;
+        }
+
+        startup.PeriodSeconds = StartupProbePeriodSeconds;
+        startup.FailureThreshold = StartupProbeFailureThreshold;
+        return startup;
+    }
 
     private static V1Probe? RenderHttpProbe(WorkloadHealth health, string? path)
     {

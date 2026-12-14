@@ -9,10 +9,13 @@ All notable changes to this project are documented in this file. The format foll
 ### Fixed
 
 - Kubernetes renders `http` health. The workload container gets an `httpGet` liveness probe for `health.http.livenessPath`
-  and a readiness probe for `health.http.readinessPath` on `health.http.port`, so the instance is `Healthy` only once
-  its readiness path answers and the kubelet restarts it when its liveness path stops answering. Before, no probe was
-  rendered and the workload counted as ready as soon as its container started. The Manual provider's Kubernetes
-  manifest carries the same probes, and its Helm values carry them as `livenessProbe` and `readinessProbe`.
+  and a readiness probe for `health.http.readinessPath` on `health.http.port`. With a readiness path the instance is
+  `Healthy` only once that path answers; the kubelet restarts the container when its liveness path stops answering. A
+  liveness path also gets a startup probe on the same path (every 10 seconds, 30 failures), so a workload has five
+  minutes to start answering before the liveness probe can restart it. Before, no probe was rendered and the workload
+  counted as ready as soon as its container started. The Manual provider's Kubernetes manifest carries the same
+  probes, and its Helm values carry them as `livenessProbe`, `readinessProbe` and `startupProbe`. A Manual install
+  gets them only when the operator renders the artifact again and redeploys it.
 - The Kubernetes patch revalidator accepts the probes the renderer puts on the workload container and refuses an
   `unsupportedPodPatch` that changes or removes them.
 
@@ -24,6 +27,10 @@ All notable changes to this project are documented in this file. The format foll
 - `health.mode: http` needs a `livenessPath`, a `readinessPath` or both (`DEPLOYMENT_INVALID_HEALTH_SHAPE`), and a
   `livenessPath` or `readinessPath` under any mode must start with `/` (`DEPLOYMENT_INVALID_HEALTH_PATH`). A manifest
   that broke either rule was accepted and nothing was probed.
+- A `scan-per-node` workload may not declare `health.mode: http` (`DEPLOYMENT_INVALID_HEALTH_SHAPE`): its scans run to
+  completion, and a liveness probe would only fail them.
+- The kubelet probes the pod's cluster address. A workload on an operator network that listens on its attachment only
+  must also listen on the probe port of its cluster interface.
 
 ### Added
 

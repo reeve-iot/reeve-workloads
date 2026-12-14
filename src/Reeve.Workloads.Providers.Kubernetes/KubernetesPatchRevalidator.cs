@@ -791,7 +791,7 @@ internal sealed class KubernetesPatchRevalidator
                  {
                      ("liveness", container.LivenessProbe, rendersProbes ? KubernetesWorkloadRenderer.RenderLivenessProbe(desired.Health) : null),
                      ("readiness", container.ReadinessProbe, rendersProbes ? KubernetesWorkloadRenderer.RenderReadinessProbe(desired.Health) : null),
-                     ("startup", container.StartupProbe, null),
+                     ("startup", container.StartupProbe, rendersProbes ? KubernetesWorkloadRenderer.RenderStartupProbe(desired.Health) : null),
                  })
         {
             if (rendered is not null)

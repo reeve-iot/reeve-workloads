@@ -198,14 +198,18 @@ one provider, and the settings choose where new installs land.
 - **Kubernetes** applies Secrets, a Deployment, DaemonSet or scan Jobs and a Service with server-side apply, creates
   PersistentVolumeClaims once and only grows them, and watches them by label. Every container gets a hardened security
   context. Under `http` health the workload container gets an `httpGet` liveness probe for the `livenessPath` and a
-  readiness probe for the `readinessPath`, with the kubelet's default timings, so a pod counts as ready only once its
-  readiness path answers. An `unsupportedPodPatch` may not change or remove them. It connects in-cluster or through a self-contained remote kubeconfig, and it can adopt existing objects
+  readiness probe for the `readinessPath`, with the kubelet's default timings. A pod with a `readinessPath` counts as
+  ready only once that path answers; one with only a `livenessPath` is ready when its container starts. A
+  `livenessPath` also gets a startup probe on the same path that gives the workload five minutes to answer before
+  the liveness probe may restart it. The kubelet probes the pod's cluster address, so a workload on an operator network
+  must listen on the probe port there too, not only on its attachment. An `unsupportedPodPatch` may not change or
+  remove these probes. A `scan-per-node` workload runs to completion and may not declare `http` health. It connects in-cluster or through a self-contained remote kubeconfig, and it can adopt existing objects
   after disaster recovery.
   Volumes can grow but never shrink, and a workload that binds a device runs privileged.
 - **Manual** creates nothing. The operator deploys from rendered artifacts (Compose, Kubernetes manifests, Helm values),
   and the host's liveness port says whether anything is running. Under `http` health the Kubernetes manifest carries
-  the same probes as the Kubernetes provider, Helm values carry them as `livenessProbe` and `readinessProbe` with a
-  note that the chart must wire them, and Compose emits no `healthcheck:` (it would run inside the container, with a
+  the same probes as the Kubernetes provider, Helm values carry them as `livenessProbe`, `readinessProbe` and
+  `startupProbe` with a note that the chart must wire them, and Compose emits no `healthcheck:` (it would run inside the container, with a
   client Reeve cannot know the image ships) and names the probe in a note instead. Nothing live reads as `Pending`, never as failed or
   absent, and an update parks until the operator redeploys.
 

@@ -434,6 +434,10 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         var paths = new List<string>();
         if (!string.IsNullOrEmpty(http.LivenessPath)) paths.Add($"liveness {http.LivenessPath}");
         if (!string.IsNullOrEmpty(http.ReadinessPath)) paths.Add($"readiness {http.ReadinessPath}");
+        if (paths.Count == 0)
+        {
+            yield break;
+        }
         yield return "This workload's health is an http probe on port " + http.Port.ToString(CultureInfo.InvariantCulture)
             + " (" + string.Join(", ", paths) + "), and no `healthcheck:` is emitted: compose runs a check inside the "
             + "container, and Reeve cannot know which http client the image ships. Add a `healthcheck:` that requests "

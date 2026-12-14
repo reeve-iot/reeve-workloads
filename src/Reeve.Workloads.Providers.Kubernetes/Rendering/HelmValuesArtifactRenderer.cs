@@ -176,6 +176,7 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
     {
         AppendHttpProbe(sb, "livenessProbe", KubernetesWorkloadRenderer.RenderLivenessProbe(health));
         AppendHttpProbe(sb, "readinessProbe", KubernetesWorkloadRenderer.RenderReadinessProbe(health));
+        AppendHttpProbe(sb, "startupProbe", KubernetesWorkloadRenderer.RenderStartupProbe(health));
     }
 
     private static void AppendHttpProbe(StringBuilder sb, string key, V1Probe? probe)
@@ -190,6 +191,15 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         sb.Append("    path: ").Append(WorkloadArtifactEscaping.YamlScalar(httpGet.Path)).Append('\n');
         sb.Append("    port: ").Append(httpGet.Port.Value).Append('\n');
         sb.Append("    scheme: ").Append(httpGet.Scheme).Append('\n');
+        if (probe.PeriodSeconds is { } period)
+        {
+            sb.Append("  periodSeconds: ").Append(period.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        }
+
+        if (probe.FailureThreshold is { } threshold)
+        {
+            sb.Append("  failureThreshold: ").Append(threshold.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        }
     }
 
     private static void AppendPorts(StringBuilder sb, WorkloadDesiredSpec spec)
@@ -492,8 +502,8 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
             || KubernetesWorkloadRenderer.RenderReadinessProbe(spec.Health) is not null)
         {
             notes.Add(
-                "This workload's health is its http probes: your chart MUST set the `livenessProbe:` and `readinessProbe:` "
-                + "values on the workload container exactly as given. A chart that drops them reports the workload ready the "
+                "This workload's health is its http probes: your chart MUST set the probe values "
+                + "(`livenessProbe:`, `readinessProbe:`, `startupProbe:`) on the workload container exactly as given. A chart that drops them reports the workload ready the "
                 + "moment the container starts, and nothing restarts it when it hangs.");
         }
 

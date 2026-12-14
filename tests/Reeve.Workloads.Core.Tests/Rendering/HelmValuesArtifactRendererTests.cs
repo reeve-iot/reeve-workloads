@@ -550,8 +550,10 @@ public sealed class HelmValuesArtifactRendererTests
         artifact.PrimaryContent.Should().Contain(
             "livenessProbe:\n  httpGet:\n    path: \"/healthz\"\n    port: 8080\n    scheme: HTTP\n");
         artifact.PrimaryContent.Should().Contain(
-            "readinessProbe:\n  httpGet:\n    path: \"/readyz\"\n    port: 8080\n    scheme: HTTP");
-        artifact.Notes.Should().ContainSingle(n => n.Contains("MUST set the `livenessProbe:` and `readinessProbe:` values"));
+            "readinessProbe:\n  httpGet:\n    path: \"/readyz\"\n    port: 8080\n    scheme: HTTP\n");
+        artifact.PrimaryContent.Should().Contain(
+            "startupProbe:\n  httpGet:\n    path: \"/healthz\"\n    port: 8080\n    scheme: HTTP\n  periodSeconds: 10\n  failureThreshold: 30");
+        artifact.Notes.Should().ContainSingle(n => n.Contains("MUST set the probe values"));
     }
 
     [Fact]

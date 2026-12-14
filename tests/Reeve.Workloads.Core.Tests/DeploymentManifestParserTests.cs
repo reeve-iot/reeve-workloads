@@ -678,6 +678,19 @@ public sealed class DeploymentManifestParserTests
             e.Path == "deployment.workloads[0].health.http");
     }
 
+    [Fact]
+    public void Http_health_on_a_scan_per_node_workload_is_an_invalid_health_shape()
+    {
+        var json = HealthManifest("""{ "mode": "http", "http": { "port": 8080, "livenessPath": "/healthz" } }""")
+            .Replace("\"kind\": \"service\"", "\"kind\": \"scan-per-node\"", StringComparison.Ordinal);
+
+        DeploymentManifestParser.Parse(ParseElement(json), NoValidators, out var errors);
+
+        errors.Should().ContainSingle().Which.Should().Match<DeploymentValidationError>(e =>
+            e.Code == DeploymentValidationCodes.InvalidHealthShape &&
+            e.Path == "deployment.workloads[0].health.mode");
+    }
+
     [Theory]
     [InlineData("livenessPath")]
     [InlineData("readinessPath")]

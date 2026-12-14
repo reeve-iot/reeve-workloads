@@ -33,18 +33,18 @@ public sealed class KubernetesHttpHealthProbeTests
         container.ReadinessProbe.HttpGet.Path.Should().Be("/readyz");
         container.ReadinessProbe.HttpGet.Port.Value.Should().Be("8080");
         container.ReadinessProbe.HttpGet.Scheme.Should().Be("HTTP");
-        container.StartupProbe.Should().BeNull();
     }
 
     [Fact]
-    public void Http_health_puts_the_probes_on_every_scan_job_pod()
+    public void A_liveness_path_gets_a_startup_probe_that_holds_the_liveness_probe_off_for_five_minutes()
     {
-        var rendered = Renderer.Render(
-            Spec(HttpHealth) with { Kind = WorkloadKind.ScanPerNode }, Context(), ["node-a", "node-b"], "run-1");
+        var container = WorkloadContainer(Renderer.Render(Spec(HttpHealth), Context()));
 
-        rendered.Jobs.Should().HaveCount(2);
-        rendered.Jobs.Select(j => j.Spec.Template.Spec.Containers.Single().ReadinessProbe.HttpGet.Path)
-            .Should().AllBe("/readyz");
+        container.StartupProbe.HttpGet.Path.Should().Be("/healthz");
+        container.StartupProbe.HttpGet.Port.Value.Should().Be("8080");
+        (container.StartupProbe.PeriodSeconds * container.StartupProbe.FailureThreshold).Should().Be(300);
+        container.LivenessProbe.PeriodSeconds.Should().BeNull();
+        container.LivenessProbe.FailureThreshold.Should().BeNull();
     }
 
     [Fact]
@@ -55,6 +55,7 @@ public sealed class KubernetesHttpHealthProbeTests
         var container = WorkloadContainer(Renderer.Render(Spec(health), Context()));
 
         container.LivenessProbe.HttpGet.Path.Should().Be("/healthz");
+        container.StartupProbe.HttpGet.Path.Should().Be("/healthz");
         container.ReadinessProbe.Should().BeNull();
     }
 
@@ -66,6 +67,7 @@ public sealed class KubernetesHttpHealthProbeTests
         var container = WorkloadContainer(Renderer.Render(Spec(health), Context()));
 
         container.LivenessProbe.Should().BeNull();
+        container.StartupProbe.Should().BeNull();
         container.ReadinessProbe.HttpGet.Path.Should().Be("/readyz");
     }
 
@@ -105,12 +107,14 @@ public sealed class KubernetesHttpHealthProbeTests
     [InlineData("""[{"op":"add","path":"/spec/template/spec/containers/0/readinessProbe/exec","value":{"command":["true"]}}]""", "alters the readiness probe")]
     [InlineData("""[{"op":"remove","path":"/spec/template/spec/containers/0/livenessProbe"}]""", "removes the liveness probe")]
     [InlineData("""[{"op":"remove","path":"/spec/template/spec/containers/0/readinessProbe"}]""", "removes the readiness probe")]
+    [InlineData("""[{"op":"replace","path":"/spec/template/spec/containers/0/startupProbe/failureThreshold","value":3}]""", "alters the startup probe")]
+    [InlineData("""[{"op":"remove","path":"/spec/template/spec/containers/0/startupProbe"}]""", "removes the startup probe")]
     public void A_patch_that_changes_or_drops_a_rendered_probe_is_a_violation(string patch, string expected)
         => PatchAndValidate(Spec(HttpHealth), patch).Should().ContainSingle().Which.Should().Contain(expected).And.Contain("on port 8080");
 
     [Fact]
-    public void A_startup_probe_beside_the_rendered_probes_is_a_violation()
-        => PatchAndValidate(Spec(HttpHealth),
+    public void A_startup_probe_on_a_workload_without_a_liveness_path_is_a_violation()
+        => PatchAndValidate(Spec(HttpHealth with { Http = HttpHealth.Http! with { LivenessPath = null } }),
                 """[{"op":"add","path":"/spec/template/spec/containers/0/startupProbe","value":{"httpGet":{"path":"/healthz","port":8080}}}]""")
             .Should().ContainSingle().Which.Should().Contain("startup probe of kind 'httpGet'");
 
