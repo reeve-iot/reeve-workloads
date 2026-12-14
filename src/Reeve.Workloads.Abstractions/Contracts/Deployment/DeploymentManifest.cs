@@ -55,6 +55,12 @@ public sealed record WorkloadManifest
     [JsonPropertyName("configMapMount")]
     public IReadOnlyList<ConfigMapMount> ConfigMapMounts { get; init; } = [];
 
+    /// <summary>Writable in-memory directories, such as <c>/tmp</c>, that start empty with a new container on Docker
+    /// and with a new pod on Kubernetes. Each is bounded by its size, which counts against the workload's memory. They
+    /// let a workload run with a read-only root filesystem. Optional.</summary>
+    [JsonPropertyName("scratch")]
+    public IReadOnlyList<WorkloadScratchMount> Scratch { get; init; } = [];
+
     [JsonPropertyName("health")]
     public required WorkloadHealth Health { get; init; }
 
@@ -371,6 +377,20 @@ public sealed record WorkloadVolume
     /// <summary>Access mode — always <c>"rwo"</c> in schemaVersion 1.</summary>
     [JsonPropertyName("accessMode")]
     public string AccessMode { get; init; } = "rwo";
+}
+
+/// <summary>A writable in-memory directory: a tmpfs on Docker, which lives as long as the container, and a
+/// memory-backed <c>emptyDir</c> on Kubernetes, which lives as long as the pod and keeps its contents across a
+/// container restart.</summary>
+public sealed record WorkloadScratchMount
+{
+    /// <summary>Absolute path the directory is mounted at, e.g. <c>/tmp</c>.</summary>
+    [JsonPropertyName("mountPath")]
+    public required string MountPath { get; init; }
+
+    /// <summary>The most the directory may hold, as a Kubernetes quantity, e.g. <c>"64Mi"</c>.</summary>
+    [JsonPropertyName("size")]
+    public required string Size { get; init; }
 }
 
 /// <summary>A curated, kubernetes-only, read-only ConfigMap mount, whose name a declared parameter supplies.

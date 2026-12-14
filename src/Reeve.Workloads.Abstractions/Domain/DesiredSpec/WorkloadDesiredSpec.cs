@@ -88,6 +88,12 @@ public sealed record WorkloadDesiredSpec
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AppArmorProfile { get; init; }
 
+    /// <summary>Whether the container's root filesystem is read-only, as the operator set
+    /// <c>security.readOnlyRootFilesystem</c>. Hashed only when true.</summary>
+    [JsonPropertyName("readOnlyRootFilesystem")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReadOnlyRootFilesystem { get; init; }
+
     [JsonPropertyName("volumes")]
     public IReadOnlyList<ResolvedVolume> Volumes { get; init; } = [];
 
@@ -95,6 +101,10 @@ public sealed record WorkloadDesiredSpec
     /// operator left blank is absent.</summary>
     [JsonPropertyName("configMapMounts")]
     public IReadOnlyList<ResolvedConfigMapMount> ConfigMapMounts { get; init; } = [];
+
+    /// <summary>Writable in-memory directories the manifest declares, in declaration order.</summary>
+    [JsonPropertyName("scratchMounts")]
+    public IReadOnlyList<ResolvedScratchMount> ScratchMounts { get; init; } = [];
 
     [JsonPropertyName("health")]
     public required WorkloadHealth Health { get; init; }
@@ -242,11 +252,24 @@ public sealed record ResolvedPrivileges
     [JsonIgnore]
     public bool EffectivePrivileged => Privileged || DevicePassthroughPrivileged;
 
-    [JsonPropertyName("runAsRoot")]
-    public bool RunAsRoot { get; init; }
+    /// <summary>The user the container runs as (<c>security.runAsUser</c>), or null to run as the user the image names.
+    /// Hashed only when set.</summary>
+    [JsonPropertyName("runAsUser")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RunAsUser { get; init; }
 
-    /// <summary>The group that owns every declared volume and that the workload joins (<c>privileges.fsGroup</c>),
-    /// or null when none is declared. A rendering input, hashed only when set so an existing spec's hash holds.</summary>
+    /// <summary>The primary group the container runs as (<c>security.runAsGroup</c>), or null for the image's. Hashed
+    /// only when set.</summary>
+    [JsonPropertyName("runAsGroup")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? RunAsGroup { get; init; }
+
+    /// <summary>Whether the container runs as user 0, which only the operator's <see cref="RunAsUser"/> decides.</summary>
+    [JsonIgnore]
+    public bool RunAsRoot => RunAsUser == 0;
+
+    /// <summary>The group that owns every declared volume and that the workload joins (<c>security.fsGroup</c>, suggested
+    /// by <c>privileges.fsGroup</c>), or null when none is set. Hashed only when set.</summary>
     [JsonPropertyName("fsGroup")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? FsGroup { get; init; }
@@ -339,6 +362,21 @@ public sealed record ResolvedVolume
     /// <summary>StorageClass to create the PVC with; null ⇒ provider default. EXCLUDED from the SpecHash.</summary>
     [JsonPropertyName("storageClassName")]
     public string? StorageClassName { get; init; }
+}
+
+/// <summary>A writable in-memory directory: tmpfs on Docker, a memory-backed <c>emptyDir</c> on Kubernetes.</summary>
+public sealed record ResolvedScratchMount
+{
+    [JsonPropertyName("mountPath")]
+    public required string MountPath { get; init; }
+
+    /// <summary>The size limit as the manifest wrote it, e.g. <c>64Mi</c>.</summary>
+    [JsonPropertyName("size")]
+    public required string Size { get; init; }
+
+    /// <summary><see cref="Size"/> in bytes, for a runtime that takes a byte count.</summary>
+    [JsonPropertyName("sizeBytes")]
+    public required long SizeBytes { get; init; }
 }
 
 /// <summary>A resolved ConfigMap mount — the operator-created ConfigMap name is resolved from its parameter.</summary>

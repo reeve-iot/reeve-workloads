@@ -21,6 +21,16 @@ public sealed class WorkloadDeploymentParameterScopeTests
         scoped.Should().ContainKey("mine").And.NotContainKey("theirs");
     }
 
+    [Theory]
+    [InlineData("security.runAsUser", "1000")]
+    [InlineData("security.runAsGroup", "1000")]
+    [InlineData("security.fsGroup", "1000")]
+    [InlineData("security.readOnlyRootFilesystem", "true")]
+    public void The_operators_security_settings_are_kept_for_every_workload(string name, string value)
+        => WorkloadDeploymentParameterScope.ForWorkload(
+                Workload(), new Dictionary<string, string?>(StringComparer.Ordinal) { [name] = value })
+            .Should().ContainKey(name).WhoseValue.Should().Be(value);
+
     [Fact]
     public void The_user_namespace_switch_is_kept_for_every_workload()
         => WorkloadDeploymentParameterScope.ForWorkload(

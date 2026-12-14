@@ -17,14 +17,14 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261204113646_WorkloadAppArmorProfile";
+    public override string LastMigrationId => "20261214101219_WorkloadOperatorSecurityContext";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
             .HasDefaultSchema("workloads")
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -694,6 +694,8 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
                                 b2.Property<string>("Provider")
                                     .IsRequired();
 
+                                b2.Property<bool?>("ReadOnlyRootFilesystem");
+
                                 b2.Property<string>("ResourceName")
                                     .IsRequired();
 
@@ -865,7 +867,11 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
 
                                         b3.Property<bool>("Privileged");
 
+                                        b3.Property<int?>("RunAsGroup");
+
                                         b3.Property<bool>("RunAsRoot");
+
+                                        b3.Property<int?>("RunAsUser");
 
                                         b3.Property<bool>("TunDevice");
 
@@ -908,6 +914,17 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
                                         b3.Property<string>("RequestsCpu");
 
                                         b3.Property<string>("RequestsMemory");
+                                    });
+
+                                b2.ComplexCollection(typeof(List<Dictionary<string, object>>), "ScratchMounts", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.PreviousSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.ScratchMounts#SpecScratchMountDocument", b3 =>
+                                    {
+                                        b3.Property<string>("MountPath")
+                                            .IsRequired();
+
+                                        b3.Property<string>("Size")
+                                            .IsRequired();
+
+                                        b3.Property<long>("SizeBytes");
                                     });
 
                                 b2.ComplexCollection(typeof(List<Dictionary<string, object>>), "Volumes", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.PreviousSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Volumes#SpecVolumeDocument", b3 =>
@@ -1020,6 +1037,8 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
 
                                 b2.Property<string>("Provider")
                                     .IsRequired();
+
+                                b2.Property<bool?>("ReadOnlyRootFilesystem");
 
                                 b2.Property<string>("ResourceName")
                                     .IsRequired();
@@ -1192,7 +1211,11 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
 
                                         b3.Property<bool>("Privileged");
 
+                                        b3.Property<int?>("RunAsGroup");
+
                                         b3.Property<bool>("RunAsRoot");
+
+                                        b3.Property<int?>("RunAsUser");
 
                                         b3.Property<bool>("TunDevice");
 
@@ -1235,6 +1258,17 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
                                         b3.Property<string>("RequestsCpu");
 
                                         b3.Property<string>("RequestsMemory");
+                                    });
+
+                                b2.ComplexCollection(typeof(List<Dictionary<string, object>>), "ScratchMounts", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.TargetSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.ScratchMounts#SpecScratchMountDocument", b3 =>
+                                    {
+                                        b3.Property<string>("MountPath")
+                                            .IsRequired();
+
+                                        b3.Property<string>("Size")
+                                            .IsRequired();
+
+                                        b3.Property<long>("SizeBytes");
                                     });
 
                                 b2.ComplexCollection(typeof(List<Dictionary<string, object>>), "Volumes", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.TargetSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Volumes#SpecVolumeDocument", b3 =>

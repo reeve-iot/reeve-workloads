@@ -106,7 +106,7 @@ internal sealed class WorkloadSemanticsValidator
                 continue;
 
             if (reserved.TryGetValue(p.Name, out var reservedType))
-                ReservedParameterRules.Validate(p, reservedType, i, path, errs);
+                ReservedParameterRules.Validate(workload, p, reservedType, i, path, errs);
 
             if (string.Equals(p.Name, "dbusHostPath", StringComparison.Ordinal)
                 && p.Default is { } dbusDefault && !WorkloadPathPolicy.IsAllowedDbusPath(dbusDefault))

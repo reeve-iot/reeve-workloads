@@ -193,24 +193,54 @@ public sealed class ComposeArtifactRendererTests
         content.Should().Contain("\"TOKEN\": \"$${POSTGRES_PASSWORD}\"");
     }
 
-    [Fact]
-    public void Run_as_root_renders_user_zero_like_the_managed_container()
+    [Theory]
+    [InlineData(0, null, "    user: \"0\"")]
+    [InlineData(2000, null, "    user: \"2000\"")]
+    [InlineData(2000, 3000, "    user: \"2000:3000\"")]
+    public void A_service_runs_as_the_operators_user_like_the_managed_container(int user, int? group, string expected)
     {
-        Renderer.Render(Spec(privileges: new ResolvedPrivileges { RunAsRoot = true }), External())
-            .PrimaryContent.Should().Contain("    user: \"0\"");
-        Renderer.Render(Spec(privileges: new ResolvedPrivileges { RunAsRoot = false }), External())
-            .PrimaryContent.Should().Contain("    user: \"65532:65532\"",
-                "without consent to run as root the service runs as a fixed non-root user, never the image's choice");
+        Renderer.Render(Spec(privileges: new ResolvedPrivileges { RunAsUser = user, RunAsGroup = group }), External())
+            .PrimaryContent.Should().Contain(expected);
+    }
+
+    [Fact]
+    public void A_service_without_an_operator_user_names_no_user_and_runs_as_its_images()
+    {
+        Renderer.Render(Spec(privileges: new ResolvedPrivileges { FsGroup = 1000 }), External())
+            .PrimaryContent.Should().NotContain("user:");
         Renderer.Render(Spec(privileges: null), External())
-            .PrimaryContent.Should().Contain("    user: \"65532:65532\"");
+            .PrimaryContent.Should().NotContain("user:");
+    }
+
+    [Fact]
+    public void A_read_only_root_and_scratch_directories_render_like_the_managed_container()
+    {
+        var spec = Spec() with
+        {
+            ReadOnlyRootFilesystem = true,
+            ScratchMounts = [new ResolvedScratchMount { MountPath = "/tmp", Size = "64Mi", SizeBytes = 67108864 }],
+        };
+
+        var content = Renderer.Render(spec, External()).PrimaryContent;
+
+        content.Should().Contain("    read_only: true\n");
+        content.Should().Contain("    volumes:\n      - type: tmpfs\n        target: \"/tmp\"\n        tmpfs:\n          size: 67108864");
+    }
+
+    [Fact]
+    public void A_writable_root_without_scratch_renders_neither()
+    {
+        var content = Renderer.Render(Spec(), External()).PrimaryContent;
+
+        content.Should().NotContain("read_only").And.NotContain("tmpfs");
     }
 
     [Fact]
     public void Every_service_sets_no_new_privileges()
     {
         Renderer.Render(Spec(privileges: null), External())
-            .PrimaryContent.Should().Contain("    security_opt:\n      - no-new-privileges:true\n");
-        Renderer.Render(Spec(privileges: new ResolvedPrivileges { RunAsRoot = true, Privileged = true }), External())
+            .PrimaryContent.Should().Contain("    security_opt:\n      - no-new-privileges:true");
+        Renderer.Render(Spec(privileges: new ResolvedPrivileges { RunAsUser = 0, Privileged = true }), External())
             .PrimaryContent.Should().Contain("      - no-new-privileges:true\n");
     }
 

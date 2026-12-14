@@ -252,6 +252,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
                 .ToList();
 
             var mode = DeriveMode(network, resolvedParameters);
+            var identity = WorkloadRunAs.Resolve(workload, name => resolvedParameters.GetValueOrDefault(name));
 
             return new WorkloadPrivilegeRequirements
             {
@@ -261,12 +262,12 @@ public static class WorkloadPrivilegeRequirementsPolicy
                 Mdns = network?.Mdns ?? false,
                 Ipv6Required = network?.Ipv6Required ?? false,
                 Privileged = privileges?.Privileged ?? false,
-                RunAsRoot = privileges?.RunAsRoot ?? false,
+                RunAsRoot = identity.User == 0,
                 HostDbus = privileges?.HostDbus ?? false,
                 TunDevice = privileges?.TunDevice ?? false,
                 JoinsDeviceGroups = joinsDeviceGroups,
                 CallsBackendRest = privileges?.CallsBackendRest ?? false,
-                FsGroup = privileges?.FsGroup,
+                FsGroup = identity.FsGroup,
                 Capabilities = capabilities,
                 DevicePaths = devicePaths,
                 DbusPaths = dbusPaths,

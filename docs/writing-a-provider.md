@@ -42,6 +42,15 @@ The other traits default to what most runtimes do:
   reserved `security.userNamespace` parameter asks for. Without it the parameter is not offered, and a submitted value
   is dropped unless the manifest declares a parameter of that name.
 
+- `SetsGroupOnlyWithUser` is false. Set it when the runtime can set a container's primary group only together with
+  its user, as Docker's `user: uid:gid` does. The resolver then refuses a `security.runAsGroup` that comes without a
+  `security.runAsUser`.
+
+- Every provider renders `WorkloadDesiredSpec.ReadOnlyRootFilesystem` and `ScratchMounts`; there is no flag to opt
+  out. A scratch mount is memory-backed and bounded by `SizeBytes`. A workload may not rely on it being empty after a
+  restart: on Kubernetes it keeps its contents until the pod is replaced. A runtime that cannot bound it should refuse
+  the spec rather than mount an unbounded directory.
+
 - `SupportsAppArmorProfiles` is false. Set it only when the provider runs the container under the node AppArmor
   profile that `WorkloadDesiredSpec.AppArmorProfile` names. Without it the reserved `security.appArmorProfile`
   parameter is not offered and the spec never carries a profile.

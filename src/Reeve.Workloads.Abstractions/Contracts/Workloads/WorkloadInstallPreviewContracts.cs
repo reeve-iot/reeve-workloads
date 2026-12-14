@@ -40,8 +40,10 @@ public sealed record WorkloadReservedParameterDescriptor
     [JsonPropertyName("providerApplicable")]
     public required bool ProviderApplicable { get; init; }
 
-    /// <summary>True iff the install wizard renders a control for this descriptor: today <c>network.mode</c> and
-    /// <c>network.attachments</c> and nothing else. Every other descriptor is projected but renders no control.</summary>
+    /// <summary>True iff the install wizard renders a control for this descriptor: the network pair, the node
+    /// selector, and the security settings the operator chooses (user namespace, AppArmor profile, run-as user,
+    /// group and volume group, read-only root filesystem) where the provider applies them. Every other descriptor is
+    /// projected but renders no control.</summary>
     [JsonPropertyName("renderable")]
     public required bool Renderable { get; init; }
 }

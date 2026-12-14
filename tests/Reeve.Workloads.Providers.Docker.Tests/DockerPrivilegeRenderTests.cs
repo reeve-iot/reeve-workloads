@@ -57,7 +57,7 @@ public sealed class DockerPrivilegeRenderTests
     {
         var r = Renderer.RenderPrivileges(Spec(new ResolvedPrivileges
         {
-            RunAsRoot = true,
+            RunAsUser = 0,
             Capabilities = new[] { "NET_ADMIN", "NET_RAW", "SETUID", "SETGID" },
         }));
 
@@ -75,7 +75,7 @@ public sealed class DockerPrivilegeRenderTests
         {
             Capabilities = new[] { "NET_ADMIN", "NET_RAW" },
             Privileged = true,
-            RunAsRoot = true,
+            RunAsUser = 0,
             TunDevice = true,
             DbusHostPath = "/var/run/dbus",
             DevicePaths = new[] { "/dev/ttyUSB0", "/dev/ttyACM0" },
@@ -135,7 +135,7 @@ public sealed class DockerPrivilegeRenderTests
     [Fact]
     public void RunAsRoot_true_pins_user_to_root_uid_zero()
     {
-        var r = Renderer.RenderPrivileges(Spec(new ResolvedPrivileges { RunAsRoot = true }));
+        var r = Renderer.RenderPrivileges(Spec(new ResolvedPrivileges { RunAsUser = 0 }));
 
         r.User.Should().Be("0");
     }
@@ -143,7 +143,7 @@ public sealed class DockerPrivilegeRenderTests
     [Fact]
     public void RunAsRoot_false_leaves_user_null_image_default()
     {
-        var r = Renderer.RenderPrivileges(Spec(new ResolvedPrivileges { RunAsRoot = false }));
+        var r = Renderer.RenderPrivileges(Spec(new ResolvedPrivileges { RunAsUser = null }));
 
         r.User.Should().BeNull();
     }
@@ -331,7 +331,7 @@ public sealed class DockerPrivilegeRenderTests
         {
             Capabilities = new[] { "NET_ADMIN" },
             Privileged = true,
-            RunAsRoot = true,
+            RunAsUser = 0,
             DbusHostPath = "/var/run/dbus",
             DevicePaths = new[] { "/dev/ttyUSB0" },
             DeviceGroupIds = new[] { 993 },

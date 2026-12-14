@@ -35,6 +35,11 @@ internal static class WorkloadReservedParameters
         if (provider is null || provider.SupportsAppArmorProfiles)
             Add(WorkloadParameterResolver.AppArmorProfileParameterName, WorkloadParameterType.Text);
 
+        foreach (var name in WorkloadRunAs.ParameterNames)
+            Add(name, WorkloadParameterType.Integer);
+
+        Add(WorkloadParameterResolver.ReadOnlyRootFilesystemParameterName, WorkloadParameterType.Boolean);
+
         if (workload.Network is { } network)
             AddNetworkNames(names, network, provider);
 
@@ -82,8 +87,22 @@ internal static class WorkloadReservedParameters
             return workload.Network?.HostNetwork == true
                 ? WorkloadNetworkAttachmentGrammar.HostNetworkMode
                 : WorkloadNetworkAttachmentGrammar.ClusterMode;
+        if (string.Equals(name, WorkloadParameterResolver.RunAsUserParameterName, StringComparison.Ordinal))
+            return workload.Privileges?.RunAsRoot == true ? "0" : null;
+        if (string.Equals(name, WorkloadParameterResolver.FsGroupParameterName, StringComparison.Ordinal))
+            return workload.Privileges?.FsGroup?.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return null;
     }
+
+    /// <summary>The reserved names a manifest may mark <c>required</c>. A required one resolves only from the
+    /// operator's value: the manifest's default is the value the host offers in its form, never one applied for it.</summary>
+    internal static readonly IReadOnlySet<string> OperatorRequirable = new HashSet<string>(StringComparer.Ordinal)
+    {
+        WorkloadParameterResolver.NodeSelectorParameterName,
+        WorkloadParameterResolver.RunAsUserParameterName,
+        WorkloadParameterResolver.RunAsGroupParameterName,
+        WorkloadParameterResolver.FsGroupParameterName,
+    };
 
     internal static string HostPortParameter(string portName) => $"port.{portName}.hostPort";
 

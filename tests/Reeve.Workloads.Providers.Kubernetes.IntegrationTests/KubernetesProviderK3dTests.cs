@@ -755,7 +755,7 @@ public sealed class KubernetesProviderK3dTests
                 new() { Name = "REEVE_WORKLOAD_TOKEN", Kind = ResolvedEnvKind.SecretRef, SecretRef = secretName, CredentialId = "workload-token" },
             },
             ProvisionedCredentials = [new ProvisionedCredential("workload-token", "REEVE_WORKLOAD_TOKEN")],
-            Privileges = new ResolvedPrivileges { RunAsRoot = true },
+            Privileges = new ResolvedPrivileges { RunAsUser = 0 },
             Health = new WorkloadHealth { Mode = WorkloadHealthMode.Container },
             SpecHash = specHash,
             PendingScanRunId = pendingScanRunId,

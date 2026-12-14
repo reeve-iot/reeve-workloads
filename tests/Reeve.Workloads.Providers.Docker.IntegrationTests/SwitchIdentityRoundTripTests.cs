@@ -342,7 +342,7 @@ public sealed class SwitchIdentityRoundTripTests : IAsyncLifetime
         return new WorkloadDesiredSpec
         {
             // The workload writes its marker into a root-owned named volume, so it runs as root by consent.
-            Privileges = new ResolvedPrivileges { RunAsRoot = true },
+            Privileges = new ResolvedPrivileges { RunAsUser = 0 },
             GroupInstanceId = instance.GroupInstanceId,
             GroupId = GroupId,
             WorkloadId = WorkloadId,

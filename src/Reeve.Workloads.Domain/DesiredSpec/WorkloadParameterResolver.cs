@@ -81,6 +81,8 @@ public static partial class WorkloadParameterResolver
             EnforceNetworkAttachmentGrammar(workload, resolved, provider);
             EnforceUserNamespace(resolved, provider);
             EnforceAppArmorProfile(resolved, provider);
+            EnforceRunAs(resolved, provider);
+            EnforceBoolean(resolved, ReadOnlyRootFilesystemParameterName);
             EnforceHostPorts(workload, resolved);
             EnforceConfigMapNames(workload, resolved);
         }
@@ -104,7 +106,8 @@ public static partial class WorkloadParameterResolver
             if (string.IsNullOrEmpty(p.Name))
                 continue;
             declaredNames.Add(p.Name);
-            resolved[p.Name] = ResolveOne(p.Name, p.Default, operatorValues);
+            var offeredOnly = p.Required && WorkloadReservedParameters.OperatorRequirable.Contains(p.Name);
+            resolved[p.Name] = ResolveOne(p.Name, offeredOnly ? null : p.Default, operatorValues);
         }
 
         return declaredNames;
@@ -200,6 +203,29 @@ public static partial class WorkloadParameterResolver
             ? raw.Trim()
             : null;
     }
+
+    /// <summary>The reserved switch that makes the container's root filesystem read-only. Only the operator sets it;
+    /// a manifest may redeclare it to suggest a default.</summary>
+    public const string ReadOnlyRootFilesystemParameterName = "security.readOnlyRootFilesystem";
+
+    /// <summary>True when the resolved <see cref="ReadOnlyRootFilesystemParameterName"/> is <c>true</c>.</summary>
+    public static bool IsReadOnlyRootFilesystem(IReadOnlyDictionary<string, string?> resolved)
+    {
+        ArgumentNullException.ThrowIfNull(resolved);
+        return resolved.TryGetValue(ReadOnlyRootFilesystemParameterName, out var raw) && bool.TryParse(raw?.Trim(), out var on) && on;
+    }
+
+    /// <summary>The reserved user a container runs as. Only the operator sets it: a manifest may suggest a value and
+    /// require one, and with neither the container runs as the user its image names.</summary>
+    public const string RunAsUserParameterName = "security.runAsUser";
+
+    /// <summary>The reserved primary group a container runs as, set by the operator like
+    /// <see cref="RunAsUserParameterName"/>.</summary>
+    public const string RunAsGroupParameterName = "security.runAsGroup";
+
+    /// <summary>The reserved group that owns the workload's volumes and that its container joins, set by the operator.
+    /// A manifest's <c>privileges.fsGroup</c> is its suggested value.</summary>
+    public const string FsGroupParameterName = "security.fsGroup";
 
     /// <summary>Drops a submitted <c>security.userNamespace</c> or <c>security.appArmorProfile</c> the provider cannot
     /// render, unless the manifest declares the name.</summary>
@@ -383,6 +409,32 @@ public static partial class WorkloadParameterResolver
             throw new WorkloadParameterResolutionException(AppArmorProfileParameterName,
                 "'unconfined' drops AppArmor confinement; leave the parameter empty for the runtime's default profile.");
     }
+
+    private static void EnforceRunAs(Dictionary<string, string?> resolved, WorkloadProviderDescriptor provider)
+    {
+        foreach (var name in WorkloadRunAs.ParameterNames)
+        {
+            if (resolved.TryGetValue(name, out var raw) && !string.IsNullOrWhiteSpace(raw) && WorkloadRunAs.ParseId(raw) is null)
+                throw new WorkloadParameterResolutionException(name, $"'{raw}' is not a numeric ID from 0 to {int.MaxValue}.");
+        }
+
+        if (provider.SetsGroupOnlyWithUser
+            && HasValue(resolved, RunAsGroupParameterName)
+            && !HasValue(resolved, RunAsUserParameterName))
+        {
+            throw new WorkloadParameterResolutionException(RunAsGroupParameterName,
+                $"{provider.Label} sets a container's group only together with its user; set {RunAsUserParameterName} as well.");
+        }
+    }
+
+    private static void EnforceBoolean(Dictionary<string, string?> resolved, string name)
+    {
+        if (resolved.TryGetValue(name, out var raw) && !string.IsNullOrWhiteSpace(raw) && !bool.TryParse(raw.Trim(), out _))
+            throw new WorkloadParameterResolutionException(name, $"value '{raw}' is not 'true' or 'false'.");
+    }
+
+    private static bool HasValue(Dictionary<string, string?> resolved, string name)
+        => resolved.TryGetValue(name, out var raw) && !string.IsNullOrWhiteSpace(raw);
 
     private const int MaxAppArmorProfileLength = 253;
 

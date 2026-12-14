@@ -77,7 +77,8 @@ internal static partial class WorkloadDocumentMapper
                 Capabilities = [.. privileges.Capabilities],
                 Privileged = privileges.Privileged,
                 DevicePassthroughPrivileged = privileges.DevicePassthroughPrivileged == true,
-                RunAsRoot = privileges.RunAsRoot,
+                RunAsUser = privileges.RunAsUser ?? (privileges.RunAsRoot ? 0 : null),
+                RunAsGroup = privileges.RunAsGroup,
                 FsGroup = privileges.FsGroup,
                 TunDevice = privileges.TunDevice,
                 CallsBackendRest = privileges.CallsBackendRest,
@@ -112,6 +113,9 @@ internal static partial class WorkloadDocumentMapper
             .ToList(),
         ConfigMapMounts = document.ConfigMapMounts
             .Select(mount => new ResolvedConfigMapMount { MountPath = mount.MountPath, ConfigMapName = mount.ConfigMapName })
+            .ToList(),
+        ScratchMounts = (document.ScratchMounts ?? [])
+            .Select(mount => new ResolvedScratchMount { MountPath = mount.MountPath, Size = mount.Size, SizeBytes = mount.SizeBytes })
             .ToList(),
         Health = new WorkloadHealth
         {
@@ -160,6 +164,7 @@ internal static partial class WorkloadDocumentMapper
         UserNamespaceSkippedForHostNetwork = document.UserNamespaceSkippedForHostNetwork == true,
         UserNamespaceSkippedForDevicePassthrough = document.UserNamespaceSkippedForDevicePassthrough == true,
         AppArmorProfile = document.AppArmorProfile,
+        ReadOnlyRootFilesystem = document.ReadOnlyRootFilesystem == true,
         SpecHash = document.SpecHash,
     };
 
@@ -227,6 +232,11 @@ internal static partial class WorkloadDocumentMapper
         ConfigMapMounts = spec.ConfigMapMounts
             .Select(mount => new SpecConfigMapMountDocument { MountPath = mount.MountPath, ConfigMapName = mount.ConfigMapName })
             .ToList(),
+        ScratchMounts = spec.ScratchMounts.Count == 0
+            ? null
+            : spec.ScratchMounts
+                .Select(mount => new SpecScratchMountDocument { MountPath = mount.MountPath, Size = mount.Size, SizeBytes = mount.SizeBytes })
+                .ToList(),
         Health = new SpecHealthDocument
         {
             Mode = spec.Health.Mode.ToString(),
@@ -267,6 +277,7 @@ internal static partial class WorkloadDocumentMapper
         UserNamespaceSkippedForHostNetwork = spec.UserNamespaceSkippedForHostNetwork ? true : null,
         UserNamespaceSkippedForDevicePassthrough = spec.UserNamespaceSkippedForDevicePassthrough ? true : null,
         AppArmorProfile = spec.AppArmorProfile,
+        ReadOnlyRootFilesystem = spec.ReadOnlyRootFilesystem ? true : null,
         SpecHash = spec.SpecHash,
     };
 
@@ -310,6 +321,8 @@ internal static partial class WorkloadDocumentMapper
                 Privileged = privileges.Privileged,
                 DevicePassthroughPrivileged = privileges.DevicePassthroughPrivileged ? true : null,
                 RunAsRoot = privileges.RunAsRoot,
+                RunAsUser = privileges.RunAsUser,
+                RunAsGroup = privileges.RunAsGroup,
                 FsGroup = privileges.FsGroup,
                 TunDevice = privileges.TunDevice,
                 CallsBackendRest = privileges.CallsBackendRest,

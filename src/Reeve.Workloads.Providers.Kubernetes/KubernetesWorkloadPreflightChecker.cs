@@ -208,16 +208,21 @@ internal sealed class KubernetesWorkloadPreflightChecker
             violations.Add("hostNetwork");
         }
 
+        var restrictedExempts = spec.UserNamespace && serverVersion is { } v && v >= RestrictedExemptsUserNamespaces;
+        if (spec.Privileges?.RunAsUser is not > 0 && level == PsaLevel.Restricted && !restrictedExempts)
+        {
+            violations.Add("no non-root security.runAsUser (restricted requires runAsNonRoot)");
+        }
+
         if (spec.Privileges is { } p)
         {
-            AddPrivilegeViolations(violations, spec, p, level, serverVersion);
+            AddPrivilegeViolations(violations, p, level);
         }
 
         return violations;
     }
 
-    private static void AddPrivilegeViolations(
-        List<string> violations, WorkloadDesiredSpec spec, ResolvedPrivileges p, PsaLevel level, Version? serverVersion)
+    private static void AddPrivilegeViolations(List<string> violations, ResolvedPrivileges p, PsaLevel level)
     {
         if (p.EffectivePrivileged)
         {
@@ -227,12 +232,6 @@ internal sealed class KubernetesWorkloadPreflightChecker
         if (p.DbusHostPath is not null || p.TunDevice || p.DevicePaths.Count > 0 || p.NodeLocalState is not null)
         {
             violations.Add("hostPath/host-device mounts");
-        }
-
-        var restrictedExempts = spec.UserNamespace && serverVersion is { } v && v >= RestrictedExemptsUserNamespaces;
-        if (p.RunAsRoot && level == PsaLevel.Restricted && !restrictedExempts)
-        {
-            violations.Add("runAsRoot (restricted requires runAsNonRoot)");
         }
 
         var disallowedCaps = DisallowedCapabilities(p.Capabilities, level);

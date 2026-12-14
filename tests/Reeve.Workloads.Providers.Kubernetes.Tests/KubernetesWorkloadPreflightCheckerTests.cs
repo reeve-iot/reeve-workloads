@@ -86,7 +86,7 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
     private static ResolvedPrivileges Privileged() => new() { Privileged = true };
 
     private static WorkloadDesiredSpec UserNsSpec(IReadOnlyDictionary<string, string>? nodeSelector = null, bool runAsRoot = false)
-        => Spec(nodeSelector: nodeSelector, privileges: runAsRoot ? new ResolvedPrivileges { RunAsRoot = true } : null)
+        => Spec(nodeSelector: nodeSelector, privileges: runAsRoot ? new ResolvedPrivileges { RunAsUser = 0 } : null)
             with { UserNamespace = true };
 
     private static ResolvedVolume Volume(string? storageClassName)
@@ -262,7 +262,7 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
             nodes: new[] { Node("n1", "amd64") },
             psaLabels: new Dictionary<string, string> { ["pod-security.kubernetes.io/enforce"] = "baseline" });
 
-        var r = Checker.Check(Spec(privileges: new ResolvedPrivileges { Capabilities = new[] { "NET_BIND_SERVICE" } }), Settings(), cluster);
+        var r = Checker.Check(Spec(privileges: new ResolvedPrivileges { RunAsUser = 1000, Capabilities = new[] { "NET_BIND_SERVICE" } }), Settings(), cluster);
 
         Find(r, "psa-enforcement").Passed.Should().BeTrue();
         r.HasBlockingError.Should().BeFalse();
@@ -650,7 +650,7 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
             nodes: new[] { Node("n1", "amd64") },
             psaLabels: new Dictionary<string, string> { ["pod-security.kubernetes.io/enforce"] = "baseline" });
 
-        var r = Checker.Check(Spec(privileges: new ResolvedPrivileges { RunAsRoot = true }), Settings(), cluster);
+        var r = Checker.Check(Spec(privileges: new ResolvedPrivileges { RunAsUser = 0 }), Settings(), cluster);
 
         Find(r, "psa-enforcement").Passed.Should().BeTrue();
         r.HasBlockingError.Should().BeFalse();
@@ -663,7 +663,7 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
             nodes: new[] { Node("n1", "amd64") },
             psaLabels: new Dictionary<string, string> { ["pod-security.kubernetes.io/enforce"] = "restricted" });
 
-        var r = Checker.Check(Spec(privileges: new ResolvedPrivileges { RunAsRoot = true }), Settings(), cluster);
+        var r = Checker.Check(Spec(privileges: new ResolvedPrivileges { RunAsUser = 0 }), Settings(), cluster);
 
         var check = Find(r, "psa-enforcement");
         check.Passed.Should().BeFalse();
@@ -680,7 +680,7 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
             psaLabels: new Dictionary<string, string> { ["pod-security.kubernetes.io/enforce"] = "baseline" });
 
         var r = Checker.Check(
-            Spec(privileges: new ResolvedPrivileges { RunAsRoot = true, Capabilities = new[] { "KILL" } }),
+            Spec(privileges: new ResolvedPrivileges { RunAsUser = 0, Capabilities = new[] { "KILL" } }),
             Settings(),
             cluster);
 
@@ -722,14 +722,14 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
             nodes: new[] { Node("n1", "amd64") },
             psaLabels: new Dictionary<string, string> { ["pod-security.kubernetes.io/enforce"] = "restricted" });
 
-        var r = Checker.Check(Spec(privileges: new ResolvedPrivileges { Capabilities = new[] { "NET_BIND_SERVICE" } }), Settings(), cluster);
+        var r = Checker.Check(Spec(privileges: new ResolvedPrivileges { RunAsUser = 1000, Capabilities = new[] { "NET_BIND_SERVICE" } }), Settings(), cluster);
 
         Find(r, "psa-enforcement").Passed.Should().BeTrue();
     }
 
     private static ResolvedPrivileges RootThatSwitchesUser() => new()
     {
-        RunAsRoot = true,
+        RunAsUser = 0,
         Capabilities = new[] { "SETUID", "SETGID" },
     };
 
@@ -761,7 +761,7 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
         check.Passed.Should().BeFalse();
         check.Severity.Should().Be(PreflightSeverity.Error);
         check.Message.Should().Contain("added Linux capabilities [SETUID, SETGID]");
-        check.Message.Should().Contain("runAsRoot");
+        check.Message.Should().Contain("security.runAsUser");
         r.HasBlockingError.Should().BeTrue();
     }
 
@@ -778,11 +778,24 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
         var check = Find(r, "psa-enforcement");
         check.Passed.Should().BeFalse();
         check.Message.Should().Contain("added Linux capabilities [SETUID, SETGID]");
-        check.Message.Should().NotContain("runAsRoot");
+        check.Message.Should().NotContain("security.runAsUser");
     }
 
     [Fact]
-    public void Psa_restricted_plus_plain_non_privileged_workload_passes()
+    public void Psa_restricted_plus_plain_workload_with_a_non_root_operator_user_passes()
+    {
+        var cluster = Cluster(
+            nodes: new[] { Node("n1", "amd64") },
+            psaLabels: new Dictionary<string, string> { ["pod-security.kubernetes.io/enforce"] = "restricted" });
+
+        var r = Checker.Check(Spec(privileges: new ResolvedPrivileges { RunAsUser = 1000 }), Settings(), cluster);
+
+        Find(r, "psa-enforcement").Passed.Should().BeTrue();
+        r.HasBlockingError.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Psa_restricted_refuses_a_workload_without_an_operator_user_and_says_which_parameter_to_set()
     {
         var cluster = Cluster(
             nodes: new[] { Node("n1", "amd64") },
@@ -790,8 +803,21 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
 
         var r = Checker.Check(Spec(), Settings(), cluster);
 
+        var check = Find(r, "psa-enforcement");
+        check.Passed.Should().BeFalse();
+        check.Message.Should().Contain("security.runAsUser");
+    }
+
+    [Fact]
+    public void Psa_baseline_runs_a_workload_without_an_operator_user()
+    {
+        var cluster = Cluster(
+            nodes: new[] { Node("n1", "amd64") },
+            psaLabels: new Dictionary<string, string> { ["pod-security.kubernetes.io/enforce"] = "baseline" });
+
+        var r = Checker.Check(Spec(), Settings(), cluster);
+
         Find(r, "psa-enforcement").Passed.Should().BeTrue();
-        r.HasBlockingError.Should().BeFalse();
     }
 
     [Fact]
@@ -1150,7 +1176,7 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
             {
                 JoinsDeviceGroups = joins,
                 DeviceGroupIds = gids,
-                RunAsRoot = runAsRoot,
+                RunAsUser = runAsRoot ? 0 : null,
                 DevicePassthroughPrivileged = true,
                 DevicePaths = new[] { "/dev/dri/renderD128" },
             }),
@@ -1303,7 +1329,7 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
         var cluster = Cluster(nodes: new[] { Node("n1", "amd64") },
             psaLabels: new Dictionary<string, string> { ["pod-security.kubernetes.io/enforce"] = "restricted" },
             serverVersion: new System.Version(1, 35));
-        Find(Checker.Check(Spec(privileges: new ResolvedPrivileges { RunAsRoot = true }), Settings(), cluster), "psa-enforcement")
+        Find(Checker.Check(Spec(privileges: new ResolvedPrivileges { RunAsUser = 0 }), Settings(), cluster), "psa-enforcement")
             .Passed.Should().BeFalse();
     }
 }

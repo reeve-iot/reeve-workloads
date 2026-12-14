@@ -104,6 +104,33 @@ public sealed partial class WorkloadUpdateDocumentMapperTests
     }
 
     [Fact]
+    public void A_read_only_root_and_scratch_directories_round_trip_and_none_are_not_written()
+    {
+        var none = Specs()["matter"] with { ReadOnlyRootFilesystem = false, ScratchMounts = [] };
+        var set = none with
+        {
+            ReadOnlyRootFilesystem = true,
+            ScratchMounts =
+            [
+                new ResolvedScratchMount { MountPath = "/tmp", Size = "64Mi", SizeBytes = 67108864 },
+                new ResolvedScratchMount { MountPath = "/run/app", Size = "1Mi", SizeBytes = 1048576 },
+            ],
+        };
+
+        var noneDocument = WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = none })
+            .Workloads.Single();
+        noneDocument.ReadOnlyRootFilesystem.Should().BeNull();
+        noneDocument.ScratchMounts.Should().BeNull();
+        WorkloadDocumentMapper.FromDocument(WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = none }))
+            ["matter"].ScratchMounts.Should().BeEmpty();
+
+        var back = WorkloadDocumentMapper.FromDocument(
+            WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = set }))["matter"];
+        back.ReadOnlyRootFilesystem.Should().BeTrue();
+        back.ScratchMounts.Should().Equal(set.ScratchMounts);
+    }
+
+    [Fact]
     public void Device_passthrough_fields_round_trip_and_off_is_not_written()
     {
         var off = Specs()["zigbee"];

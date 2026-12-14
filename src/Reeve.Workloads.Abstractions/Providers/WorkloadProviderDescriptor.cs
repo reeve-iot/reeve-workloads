@@ -53,6 +53,10 @@ public sealed record WorkloadProviderDescriptor
     /// names. Default false.</summary>
     public bool SupportsAppArmorProfiles { get; init; }
 
+    /// <summary>True when the provider can set a container's primary group only together with its user, as Docker does,
+    /// so a <c>security.runAsGroup</c> without a <c>security.runAsUser</c> is refused at resolution. Default false.</summary>
+    public bool SetsGroupOnlyWithUser { get; init; }
+
     /// <summary>True when the provider can hand a container a host device only by running it privileged. Kubernetes
     /// mounts a device as a <c>hostPath</c>, and the container runtime's device cgroup refuses to open a bind-mounted
     /// device in an unprivileged container, so a pod that binds a device must be privileged to use it. On such a provider

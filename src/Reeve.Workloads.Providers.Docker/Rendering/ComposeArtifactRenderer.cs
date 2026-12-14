@@ -51,6 +51,11 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         AppendEnvironment(sb, envEntries);
         AppendPorts(sb, spec);
         AppendPrivileges(sb, spec.Privileges, spec.AppArmorProfile);
+        if (spec.ReadOnlyRootFilesystem)
+        {
+            sb.Append("    read_only: true\n");
+        }
+
         AppendVolumeMounts(sb, spec, namedVolumes);
 
         AppendTopLevelVolumes(sb, namedVolumes);
@@ -189,10 +194,10 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
             sb.Append(ListItemPrefix).Append(ComposeValue(DockerPrivilegeRenderer.AppArmorSecurityOption(appArmorProfile))).Append('\n');
         }
 
-        // Without consent to run as root the service runs as a fixed non-root user: compose cannot read the image's
-        // own USER before it starts, so the artifact never leaves the choice to the image.
-        var user = DockerPrivilegeRenderer.ContainerUser(priv) ?? DockerPrivilegeRenderer.NonRootFallbackUser;
-        sb.Append("    user: ").Append(ComposeValue(user)).Append('\n');
+        if (DockerPrivilegeRenderer.ContainerUser(priv) is { } user)
+        {
+            sb.Append("    user: ").Append(ComposeValue(user)).Append('\n');
+        }
 
         if (priv is null)
         {
@@ -286,6 +291,14 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
             {
                 lines.Add(ListItemPrefix + ComposeValue($"{hp.HostPath}:{hp.MountPath}:ro"));
             }
+        }
+
+        foreach (var scratch in spec.ScratchMounts)
+        {
+            lines.Add(ListItemPrefix + "type: tmpfs\n"
+                + "        target: " + ComposeValue(scratch.MountPath) + "\n"
+                + "        tmpfs:\n"
+                + "          size: " + scratch.SizeBytes.ToString(CultureInfo.InvariantCulture));
         }
 
         if (lines.Count == 0)

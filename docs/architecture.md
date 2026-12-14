@@ -186,7 +186,7 @@ A provider turns a desired spec into a runtime and reports its status. Providers
 one provider, and the settings choose where new installs land.
 
 - **Docker** runs workloads as containers on one daemon, so it belongs to a single host replica. It attaches
-  workloads to one network, mounts persistent storage as named volumes, hands volumes to `privileges.fsGroup` with a
+  workloads to one network, mounts persistent storage as named volumes, hands volumes to the volume group with a
   short-lived helper container, and attaches operator networks in declared order. It cannot honour per-node workloads,
   operator ConfigMap mounts, `unsupportedPodPatch` or HTTP health checks, and rejects them. Registry credentials are
   never sent to a loopback registry.
@@ -210,10 +210,23 @@ one provider, and the settings choose where new installs land.
 - Password parameters are encrypted at rest, secrets reach workloads as Secrets or per-instance material and never as
   literals in the spec or its hash, and credentials are never logged. A host that issues workload credentials has
   them revoked before teardown, on hold and on uninstall.
-- A container without consent to run as root never runs as root. Kubernetes sets `runAsNonRoot`; Docker keeps the
-  image's user only when it is a numeric non-zero UID, starts an image that runs as root as `65532:65532`, and refuses
-  a named user it cannot verify; Compose artifacts always name `65532:65532`. Docker containers and Compose services
-  always run with `no-new-privileges`. The `fsGroup` helper runs a pinned busybox image, never the workload's image.
+- The user a container runs as is the operator's decision. The reserved `security.runAsUser` and
+  `security.runAsGroup` parameters set it on every provider, and `security.fsGroup` names the group that owns the
+  workload's volumes. A manifest only suggests: `privileges.runAsRoot` suggests user 0 and `privileges.fsGroup` a
+  group, and both apply until the operator sets another value. A manifest can instead declare one of these parameters
+  with a default and `required: true`. The host then offers the default in its form, and the workload waits in
+  `PendingConfiguration` until the operator enters a value. With no user set, a container runs as the user its image
+  names, which may be root; no provider reads the image to decide. Kubernetes sets `runAsNonRoot` only together with
+  a non-zero user. Docker and Compose set a group only together with a user, so a group alone is refused at
+  resolution. Docker containers and Compose services always run with `no-new-privileges`. The `fsGroup` helper runs a
+  pinned busybox image, never the workload's image.
+- The reserved `security.readOnlyRootFilesystem` parameter, off by default, makes a container's root filesystem
+  read-only on every provider. A manifest may suggest it with a `true` default; the operator's value decides. A
+  workload that needs somewhere to write besides its volumes declares `scratch` directories: each has a mount path and
+  a size and is memory-backed. Docker and Compose mount a `tmpfs` bounded by the size, which starts empty with every
+  new container. Kubernetes mounts an `emptyDir` with `medium: Memory` and that size as its `sizeLimit`; it starts
+  empty with every new pod and keeps its contents when the container restarts inside the same pod. A scratch directory
+  counts against the container's memory.
 - Added capabilities come from a closed list: `NET_ADMIN`, `NET_RAW`, `SYS_ADMIN`, `NET_BIND_SERVICE`, `SETUID` and
   `SETGID`. Docker containers, Compose services and Kubernetes containers drop all capabilities and add back only the
   consented ones. `SETUID` and `SETGID` are for a workload that starts as root and runs its other processes as an

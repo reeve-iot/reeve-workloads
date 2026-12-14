@@ -23,5 +23,6 @@ public static class DockerProvider
         SchedulesAcrossNodes = false,
         ReadsStatusInBatches = true,
         SupportsAppArmorProfiles = true,
+        SetsGroupOnlyWithUser = true,
     };
 }

@@ -91,9 +91,15 @@ public sealed class WorkloadSpecDocument
     /// <summary>Nullable so older rows omit it; null when the container runs under the runtime's default profile.</summary>
     public string? AppArmorProfile { get; init; }
 
+    /// <summary>Nullable so older rows omit it; written as true or null, never false.</summary>
+    public bool? ReadOnlyRootFilesystem { get; init; }
+
     public List<SpecVolumeDocument> Volumes { get; init; } = [];
 
     public List<SpecConfigMapMountDocument> ConfigMapMounts { get; init; } = [];
+
+    /// <summary>Null when there are none, so a document without scratch directories keeps the previous release's shape.</summary>
+    public List<SpecScratchMountDocument>? ScratchMounts { get; init; }
 
     public SpecHealthDocument Health { get; init; } = new();
 
@@ -168,7 +174,15 @@ public sealed class SpecPrivilegesDocument
     /// <summary>Nullable so older rows omit it; written as true or null, never false.</summary>
     public bool? DevicePassthroughPrivileged { get; init; }
 
+    /// <summary>Written for the release before the run-as user, which reads only this; a row without
+    /// <see cref="RunAsUser"/> came from that release.</summary>
     public bool RunAsRoot { get; init; }
+
+    /// <summary>Nullable so older rows omit it; null when the container runs as its image's user.</summary>
+    public int? RunAsUser { get; init; }
+
+    /// <summary>Nullable so older rows omit it; null when the container runs as its image's group.</summary>
+    public int? RunAsGroup { get; init; }
 
     /// <summary>Nullable so older rows omit it; null when no volume group is declared.</summary>
     public int? FsGroup { get; init; }
@@ -223,6 +237,15 @@ public sealed class SpecVolumeDocument
     public bool ExistingClaim { get; init; }
 
     public string? StorageClassName { get; init; }
+}
+
+public sealed class SpecScratchMountDocument
+{
+    public string MountPath { get; init; } = string.Empty;
+
+    public string Size { get; init; } = string.Empty;
+
+    public long SizeBytes { get; init; }
 }
 
 public sealed class SpecConfigMapMountDocument

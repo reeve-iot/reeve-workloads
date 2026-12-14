@@ -10,7 +10,7 @@ internal static class WorkloadParser
     private static readonly HashSet<string> WorkloadKeys = new(StringComparer.Ordinal)
     {
         "id", DisplayNameKey, DescriptionKey, "image", "kind", "resources", "network", "privileges", "volumes",
-        "configMapMount", "health", "extensions", "hostRequirements", "observability", "env", "parameters",
+        "scratch", "configMapMount", "health", "extensions", "hostRequirements", "observability", "env", "parameters",
         "unsupportedPodPatch",
         ProtocolKey, "apiSchema",
     };
@@ -51,6 +51,13 @@ internal static class WorkloadParser
         var privileges = WorkloadPrivilegesParser.Parse(wl, path, errs);
         var volumes = WorkloadVolumesParser.Parse(wl, path, errs);
         var configMapMounts = ConfigMapMountsParser.Parse(wl, path, errs);
+        var scratch = WorkloadScratchParser.Parse(
+            wl,
+            path,
+            volumes.Select(v => v.MountPath)
+                .Concat(configMapMounts.Select(m => m.MountPath))
+                .Concat((privileges?.HostPaths ?? []).Select(h => h.MountPath)),
+            errs);
         var health = WorkloadHealthParser.Parse(wl, path, errs);
         RejectEvictedFields(wl, path, errs);
         var extensions = WorkloadExtensionsParser.Parse(wl, path, errs, extensionValidators);
@@ -72,6 +79,7 @@ internal static class WorkloadParser
             Privileges = privileges,
             Volumes = volumes,
             ConfigMapMounts = configMapMounts,
+            Scratch = scratch,
             Health = health,
             Extensions = extensions,
             HostRequirements = hostRequirements,

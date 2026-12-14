@@ -41,7 +41,6 @@ internal static class ArtifactGoldens
               - ALL
             security_opt:
               - no-new-privileges:true
-            user: "65532:65532"
             cap_add:
               - NET_ADMIN
             devices:
@@ -72,7 +71,6 @@ internal static class ArtifactGoldens
               - ALL
             security_opt:
               - no-new-privileges:true
-            user: "65532:65532"
         """;
 
     internal const string ComposeHostNetworkNodeLocalState =
@@ -93,7 +91,6 @@ internal static class ArtifactGoldens
               - ALL
             security_opt:
               - no-new-privileges:true
-            user: "65532:65532"
             volumes:
               - "reeve-com-reeve-matter-data-11111111:/data"
               - "/var/lib/reeve/ble/state:/var/lib/reeve/ble/state"
@@ -121,7 +118,6 @@ internal static class ArtifactGoldens
               - ALL
             security_opt:
               - no-new-privileges:true
-            user: "65532:65532"
         """;
 
     internal const string HelmValuesExternalSecret =
@@ -157,7 +153,6 @@ internal static class ArtifactGoldens
             accessMode: rwo
         securityContext:
           privileged: false
-          runAsNonRoot: true
           capabilities:
             add:
               - NET_ADMIN
@@ -194,7 +189,6 @@ internal static class ArtifactGoldens
             readOnly: true
         securityContext:
           privileged: false
-          runAsNonRoot: true
           capabilities:
             add:
               - NET_ADMIN
@@ -279,7 +273,6 @@ internal static class ArtifactGoldens
                   capabilities:
                     drop:
                     - ALL
-                  runAsNonRoot: true
                   seccompProfile:
                     type: RuntimeDefault
               enableServiceLinks: false
@@ -333,7 +326,6 @@ internal static class ArtifactGoldens
                   capabilities:
                     drop:
                     - ALL
-                  runAsNonRoot: true
                   seccompProfile:
                     type: RuntimeDefault
               enableServiceLinks: false

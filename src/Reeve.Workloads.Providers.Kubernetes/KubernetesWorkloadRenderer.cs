@@ -234,7 +234,7 @@ internal sealed partial class KubernetesWorkloadRenderer
             Image = spec.Image,
             Env = RenderEnv(spec),
             Resources = RenderResources(spec.Resources),
-            SecurityContext = RenderSecurityContext(spec.Privileges, spec.AppArmorProfile),
+            SecurityContext = RenderSecurityContext(spec.Privileges, spec.AppArmorProfile, spec.ReadOnlyRootFilesystem),
             VolumeMounts = mounts.Count > 0 ? mounts : null,
         };
 
@@ -454,17 +454,22 @@ internal sealed partial class KubernetesWorkloadRenderer
 
     internal const string AppArmorLocalhost = "Localhost";
 
-    private static V1SecurityContext RenderSecurityContext(ResolvedPrivileges? priv, string? appArmorProfile)
+    internal const string ScratchMedium = "Memory";
+
+    internal static string ScratchVolumeName(int index) => $"scratch-{index}";
+
+    private static V1SecurityContext RenderSecurityContext(
+        ResolvedPrivileges? priv, string? appArmorProfile, bool readOnlyRootFilesystem)
     {
         var sc = new V1SecurityContext
         {
+            ReadOnlyRootFilesystem = readOnlyRootFilesystem ? true : null,
             Capabilities = new V1Capabilities
             {
                 Drop = new List<string> { "ALL" },
                 Add = priv is { Capabilities.Count: > 0 } ? priv.Capabilities.ToList() : null,
             },
             AllowPrivilegeEscalation = false,
-            RunAsNonRoot = true,
             SeccompProfile = new V1SeccompProfile { Type = "RuntimeDefault" },
             AppArmorProfile = appArmorProfile is null
                 ? null
@@ -482,10 +487,15 @@ internal sealed partial class KubernetesWorkloadRenderer
             sc.AllowPrivilegeEscalation = null;
         }
 
-        if (priv.RunAsRoot)
+        if (priv.RunAsUser is { } user)
         {
-            sc.RunAsUser = 0;
-            sc.RunAsNonRoot = false;
+            sc.RunAsUser = user;
+            sc.RunAsNonRoot = user != 0;
+        }
+
+        if (priv.RunAsGroup is { } group)
+        {
+            sc.RunAsGroup = group;
         }
 
         return sc;
@@ -516,6 +526,18 @@ internal sealed partial class KubernetesWorkloadRenderer
                 ConfigMap = new V1ConfigMapVolumeSource { Name = m.ConfigMapName },
             });
             mounts.Add(new V1VolumeMount { Name = name, MountPath = m.MountPath, ReadOnlyProperty = true });
+        }
+
+        for (var i = 0; i < spec.ScratchMounts.Count; i++)
+        {
+            var scratch = spec.ScratchMounts[i];
+            var name = ScratchVolumeName(i);
+            volumes.Add(new V1Volume
+            {
+                Name = name,
+                EmptyDir = new V1EmptyDirVolumeSource { Medium = ScratchMedium, SizeLimit = new ResourceQuantity(scratch.Size) },
+            });
+            mounts.Add(new V1VolumeMount { Name = name, MountPath = scratch.MountPath });
         }
 
         if (spec.Privileges is not { } priv)
