@@ -88,7 +88,7 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
 
         if (DockerDeploymentValidator.SkipsScan(spec))
         {
-            return WorkloadApplyResult.Applied(spec.SpecHash, "The scan is skipped on docker; nothing was created.");
+            return await SkipScanAsync(settings, spec, cancellationToken).ConfigureAwait(false);
         }
 
         var credentials = WorkloadSpecCredentials.Of(spec);
@@ -129,6 +129,43 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Apply of instance {InstanceId} failed against the docker daemon.", spec.InstanceId);
+            return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable, "the docker daemon call failed");
+        }
+    }
+
+    private async Task<WorkloadApplyResult> SkipScanAsync(
+        DockerProviderSettings settings, WorkloadDesiredSpec spec, CancellationToken cancellationToken)
+    {
+        var reference = WorkloadRef.FromDesiredSpec(spec);
+        try
+        {
+            var client = _clientFactory.CreateClient(settings.SocketUri);
+            var owned = await _containerManager.FindContainersAsync(client, reference, cancellationToken).ConfigureAwait(false);
+            foreach (var container in owned)
+            {
+                await _containerManager.StopContainerAsync(client, container.Id, cancellationToken).ConfigureAwait(false);
+                var removed = await _containerManager.RemoveContainerAsync(client, container.Id, cancellationToken).ConfigureAwait(false);
+                if (!removed.Succeeded)
+                {
+                    return MapApplyFailure(
+                        removed.FailureKind,
+                        $"The scan is skipped on docker, but container '{container.Name}' of an earlier spec could not be removed: {removed.Message}");
+                }
+            }
+
+            return WorkloadApplyResult.Applied(
+                spec.SpecHash,
+                owned.Count == 0
+                    ? "The scan is skipped on docker; nothing was created."
+                    : "The scan is skipped on docker; the containers of the earlier spec were removed and nothing was created.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Skipping the scan of instance {InstanceId} failed against the docker daemon.", spec.InstanceId);
             return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable, "the docker daemon call failed");
         }
     }

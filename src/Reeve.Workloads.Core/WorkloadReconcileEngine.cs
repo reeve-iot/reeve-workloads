@@ -1173,6 +1173,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
     {
         var now = clock.UtcNow;
         var runId = instance.PendingScanRunId;
+        instance.RecordDegradations(desired, now);
 
         WorkloadPreflightResult preflight;
         try

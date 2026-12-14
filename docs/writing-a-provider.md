@@ -69,7 +69,9 @@ not know, and logs every provider's resolved map.
 | `Supported` | The provider does it on every installation. |
 | `DependsOnInstallation` | The provider can do it where the installation has what it needs. It is rendered as requested. |
 
-An unsupported feature never stops a deployment. The spec factory applies the feature's fallback to the desired spec
+An unsupported feature never stops a deployment, with one exception: operator networks have no fallback, and an
+instance whose operator networks cannot be attached or verified is parked. For every other feature the spec factory
+applies the feature's fallback to the desired spec
 and records a `WorkloadFeatureDegradation` in `WorkloadDesiredSpec.Degradations`. The operator's stored value stays as
 it is, and the fallback is reported in the preflight and on the instance
 ([architecture](architecture.md#provider-features)). What the provider receives depends on the feature:
@@ -78,10 +80,12 @@ it is, and the fallback is reported in the preflight and on the instance
   ConfigMap mounts and `UnsupportedPodPatch` are empty, health is `container`, and a per-node workload is a `service`.
 - The field stays and the provider ignores it: `Resources.RequestsCpu`, `NodeSelector` and a volume's `Size`.
 - A `scan-per-node` workload keeps its kind and carries a `workload.scanPerNode` degradation. The provider creates
-  nothing for it, and the engine reports the instance `Healthy` with the skip as its message.
+  nothing for it and removes what an earlier spec of the instance left running, and the engine reports the instance
+  `Healthy` with the skip as its message.
 
-Declare every feature the provider renders. A feature left out falls back, so a workload that used it changes its
-spec hash and is applied again without it. A descriptor copied from a shipped preset
+Declare every feature the provider renders. A feature left out falls back. Where the fallback takes a field out, the
+spec hash changes and the workload is applied again without it. Where the field stays, the hash does not change,
+nothing is applied, and only the report appears. A descriptor copied from a shipped preset
 (`KubernetesProvider.Descriptor with { Id = … }`) inherits its map.
 
 ## Registration

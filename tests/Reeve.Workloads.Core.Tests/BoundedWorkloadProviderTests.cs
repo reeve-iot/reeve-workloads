@@ -187,6 +187,29 @@ public sealed class BoundedWorkloadProviderTests
             .Which.Should().Match<PreflightCheck>(c => c.Passed && c.Severity == PreflightSeverity.Info);
     }
 
+    [Fact]
+    public async Task A_hung_preflight_still_reports_the_degradations()
+    {
+        var provider = Bounded(new HangingProvider());
+        var spec = Spec() with
+        {
+            Degradations =
+            [
+                new WorkloadFeatureDegradation
+                {
+                    Feature = WorkloadFeature.HttpHealth,
+                    Reason = WorkloadDegradationReason.ProviderUnsupported,
+                    Message = "Health follows the container's state.",
+                },
+            ],
+        };
+
+        var result = await provider.PreflightAsync(spec);
+
+        result.Checks.Should().Contain(c => c.Id == "provider-responsive" && !c.Passed && c.Severity == PreflightSeverity.Error);
+        result.Checks.Should().ContainSingle(c => c.Id == "feature-degraded:health.http");
+    }
+
     private static IWorkloadProvider Bounded(IWorkloadProvider inner, TimeSpan? timeout = null)
         => new BoundedWorkloadProvider(
             inner,
