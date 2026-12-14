@@ -3,6 +3,7 @@ using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Pipeline;
+using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Abstractions.Update;
 
 namespace Reeve.Workloads.Abstractions.Domain.Entities.Documents;
@@ -161,8 +162,7 @@ internal static partial class WorkloadDocumentMapper
         ScanReadyNodeNames = document.ScanReadyNodeNames?.ToList(),
         ScanIneligibleNodeNames = document.ScanIneligibleNodeNames?.ToList(),
         UserNamespace = document.UserNamespace == true,
-        UserNamespaceSkippedForHostNetwork = document.UserNamespaceSkippedForHostNetwork == true,
-        UserNamespaceSkippedForDevicePassthrough = document.UserNamespaceSkippedForDevicePassthrough == true,
+        Degradations = DegradationsFromDocument(document),
         AppArmorProfile = document.AppArmorProfile,
         ReadOnlyRootFilesystem = document.ReadOnlyRootFilesystem == true,
         SpecHash = document.SpecHash,
@@ -274,12 +274,29 @@ internal static partial class WorkloadDocumentMapper
         ScanReadyNodeNames = spec.ScanReadyNodeNames?.ToList(),
         ScanIneligibleNodeNames = spec.ScanIneligibleNodeNames?.ToList(),
         UserNamespace = spec.UserNamespace ? true : null,
-        UserNamespaceSkippedForHostNetwork = spec.UserNamespaceSkippedForHostNetwork ? true : null,
-        UserNamespaceSkippedForDevicePassthrough = spec.UserNamespaceSkippedForDevicePassthrough ? true : null,
+        Degradations = spec.Degradations.Count == 0
+            ? null
+            : spec.Degradations.Select(Degradation).ToList(),
         AppArmorProfile = spec.AppArmorProfile,
         ReadOnlyRootFilesystem = spec.ReadOnlyRootFilesystem ? true : null,
         SpecHash = spec.SpecHash,
     };
+
+    private static List<WorkloadFeatureDegradation> DegradationsFromDocument(WorkloadSpecDocument document)
+    {
+        var degradations = (document.Degradations ?? []).Select(FromDocument).ToList();
+        if (document.UserNamespaceSkippedForHostNetwork == true)
+        {
+            degradations.Add(WorkloadFeatureDegradations.UserNamespaceSkippedForHostNetwork());
+        }
+
+        if (document.UserNamespaceSkippedForDevicePassthrough == true)
+        {
+            degradations.Add(WorkloadFeatureDegradations.UserNamespaceSkippedForDevicePassthrough());
+        }
+
+        return degradations;
+    }
 
     private static SpecResourcesDocument? ResourcesDocument(ResolvedResources? source)
         => source is { } resources

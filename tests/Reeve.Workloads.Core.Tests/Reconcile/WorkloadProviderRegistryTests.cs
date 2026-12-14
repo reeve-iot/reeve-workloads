@@ -74,6 +74,32 @@ public sealed class WorkloadProviderRegistryTests
         => FluentActions.Invoking(() => new WorkloadProviderRegistry(null!))
             .Should().Throw<ArgumentNullException>();
 
+    [Fact]
+    public void A_provider_declaring_a_feature_outside_the_catalog_is_refused_at_construction()
+    {
+        var provider = Substitute.For<IWorkloadProvider>();
+        provider.Descriptor.Returns(DockerProvider.Descriptor with
+        {
+            Features = new Dictionary<WorkloadFeature, WorkloadFeatureSupport> { [(WorkloadFeature)999] = WorkloadFeatureSupport.Supported },
+        });
+
+        FluentActions.Invoking(() => new WorkloadProviderRegistry([provider]))
+            .Should().Throw<InvalidOperationException>().WithMessage("*'docker'*outside the catalog*");
+    }
+
+    [Fact]
+    public void The_compiled_catalog_reports_every_feature_of_a_provider_by_its_wire_name()
+    {
+        var catalog = new CompiledProviderCatalog(new WorkloadProviderRegistry([Provider(DockerProvider.Id)]));
+
+        var features = catalog.GetProviders().Single().Features;
+
+        features.Should().HaveCount(WorkloadFeatures.All.Count);
+        features.Should().Contain("network.hostPort", WorkloadFeatureSupport.Supported);
+        features.Should().Contain("security.appArmor", WorkloadFeatureSupport.DependsOnInstallation);
+        features.Should().Contain("workload.perNode", WorkloadFeatureSupport.Unsupported);
+    }
+
     private static IWorkloadProvider Provider(WorkloadProviderId kind)
     {
         var provider = Substitute.For<IWorkloadProvider>();

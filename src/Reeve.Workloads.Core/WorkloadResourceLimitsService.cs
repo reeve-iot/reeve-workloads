@@ -78,7 +78,7 @@ internal sealed class WorkloadResourceLimitsService : IWorkloadResourceLimitsSer
             Declared = declared,
             Overrides = overrides,
             Effective = Effective(overrides, declared),
-            RequestsCpuApplicable = inputs.EffectiveProvider.SupportsCpuRequests,
+            RequestsCpuApplicable = inputs.EffectiveProvider.Offers(WorkloadFeature.CpuRequest),
         };
     }
 

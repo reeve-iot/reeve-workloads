@@ -42,7 +42,7 @@ public sealed class WorkloadSpecUserNamespaceDocumentTests(PostgresFixture postg
         var loaded = await reader.WorkloadUpdateIntents.SingleAsync(row => row.Id == intent.Id);
         var spec = loaded.ReadTargetSpecs().Value!["gateway"];
         spec.UserNamespace.Should().BeFalse();
-        spec.UserNamespaceSkippedForHostNetwork.Should().BeFalse();
+        spec.Degradations.Should().BeEmpty();
     }
 
     [Fact]

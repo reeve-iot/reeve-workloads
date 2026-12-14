@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
+using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 
 namespace Reeve.Workloads.Abstractions.Contracts;
 
@@ -53,6 +54,11 @@ public sealed record WorkloadInstanceSummary
     /// <summary>SHA-256 of the spec last successfully applied to the provider, or null.</summary>
     [JsonPropertyName("appliedSpecHash")]
     public string? AppliedSpecHash { get; init; }
+
+    /// <summary>The features this instance asked for that its provider does not offer, each with what runs instead,
+    /// from <c>WorkloadInstance.GetDegradations()</c>. Empty when the instance runs as declared.</summary>
+    [JsonPropertyName("degradations")]
+    public IReadOnlyList<WorkloadFeatureDegradation> Degradations { get; init; } = [];
 
     /// <summary>Per-workload observe-only flag: the reconciler skips drift correction for it.</summary>
     [JsonPropertyName("observeOnly")]

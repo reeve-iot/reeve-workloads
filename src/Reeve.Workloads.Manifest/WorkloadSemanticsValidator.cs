@@ -45,7 +45,7 @@ internal sealed class WorkloadSemanticsValidator
         this.path = path;
         this.errs = errs;
 
-        foreach (var (name, type) in WorkloadReservedParameters.For(workload, provider: null))
+        foreach (var (name, type) in WorkloadReservedParameters.For(workload))
             reserved.TryAdd(name, type);
 
         for (var i = 0; i < workload.Parameters.Count; i++)

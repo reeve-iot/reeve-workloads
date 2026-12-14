@@ -34,6 +34,7 @@ public sealed class ScanIneligibleNodeReportTests
     private readonly NoIntentProvider intentProvider = new();
     private readonly RecordingLogger<WorkloadOperationsService> opsLog = new();
     private readonly RecordingScanProvider provider = new();
+    private IReadOnlyList<WorkloadFeatureDegradation> degradations = [];
 
     [Fact]
     public async Task Scan_trigger_with_ZERO_eligible_but_SOME_excluded_reports_the_selector_exclusion_not_an_empty_cluster()
@@ -189,6 +190,27 @@ public sealed class ScanIneligibleNodeReportTests
             "an empty excluded set is not a *skipped, ineligible* report");
     }
 
+    [Fact]
+    public async Task A_scan_pass_whose_node_list_is_unreadable_still_records_what_the_spec_falls_back_from()
+    {
+        var instance = SeedScanInstance();
+        instance.BeginScanRun("run-1", Now);
+        var skipped = new WorkloadFeatureDegradation
+        {
+            Feature = WorkloadFeature.HostPort,
+            Reason = WorkloadDegradationReason.ProviderUnsupported,
+            Message = "port.http.hostPort is not published.",
+        };
+        degradations = [skipped];
+        provider.Preflight = WorkloadPreflightResult.Ok(
+            [PreflightCheck.Fail("nodes-readable", PreflightSeverity.Error, "the node list is forbidden")]);
+
+        await CreateEngine().ReconcileInstanceAsync(instance, CancellationToken.None);
+
+        instance.HasPendingScanRun.Should().BeTrue("an unreadable node list retains the marker");
+        instance.GetDegradations().Should().Equal(skipped);
+    }
+
     private WorkloadOperationsService CreateService()
         => new(repository, intentProvider, bus.Nudge, new ScanClock(Now), opsLog,
             new FixedInputsProvider(BuildInputs()), new SingleProviderRegistry(provider));
@@ -196,7 +218,7 @@ public sealed class ScanIneligibleNodeReportTests
     private WorkloadReconcileEngine CreateEngine()
         => new(
             new FixedInputsProvider(BuildInputs()),
-            new PassthroughResolver(),
+            new PassthroughResolver(() => degradations),
             new SingleProviderRegistry(provider),
             repository,
             new Reeve.Workloads.Core.Health.WorkloadHealthContributorDispatch([]),
@@ -258,11 +280,11 @@ public sealed class ScanIneligibleNodeReportTests
             => ReconcileInputsAnswers.Of(inputs);
     }
 
-    private sealed class PassthroughResolver : IDesiredSpecResolver
+    private sealed class PassthroughResolver(Func<IReadOnlyList<WorkloadFeatureDegradation>> degradations) : IDesiredSpecResolver
     {
         public Task<WorkloadDesiredSpec> ResolveAsync(
             Guid pluginInstanceId, string workloadId, Func<WorkloadDesiredSpec> computeFresh, CancellationToken cancellationToken)
-            => Task.FromResult(computeFresh());
+            => Task.FromResult(degradations() is { Count: > 0 } added ? computeFresh() with { Degradations = added } : computeFresh());
     }
 
     private sealed class SingleProviderRegistry(IWorkloadProvider provider) : IWorkloadProviderRegistry
@@ -282,7 +304,7 @@ public sealed class ScanIneligibleNodeReportTests
 
     private sealed class RecordingScanProvider : IWorkloadProvider
     {
-        public WorkloadProviderDescriptor Descriptor { get; } = new() { Id = KubernetesProvider.Id };
+        public WorkloadProviderDescriptor Descriptor { get; } = KubernetesProvider.Descriptor;
 
         public WorkloadPreflightResult Preflight { get; set; } = WorkloadPreflightResult.Ok();
 

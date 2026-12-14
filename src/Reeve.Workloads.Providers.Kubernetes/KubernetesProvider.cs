@@ -12,16 +12,29 @@ public static class KubernetesProvider
     public static WorkloadProviderId Id { get; } = WorkloadProviderId.Parse("kubernetes");
 
     /// <summary>The library's defaults are this provider's traits, so only what an operator reads, the batch status
-    /// read, cluster service addresses, user namespaces, AppArmor profiles and privileged device passthrough are
-    /// declared.</summary>
+    /// read, its features and privileged device passthrough are declared. It publishes no host ports: a Service
+    /// exposes the workload instead.</summary>
     public static WorkloadProviderDescriptor Descriptor { get; } = new()
     {
         Id = Id,
         DisplayName = "Kubernetes",
         LocationNoun = "cluster",
         ReadsStatusInBatches = true,
-        SupportsUserNamespaces = true,
-        SupportsAppArmorProfiles = true,
+        Features = new Dictionary<WorkloadFeature, WorkloadFeatureSupport>
+        {
+            [WorkloadFeature.PerNode] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.ScanPerNode] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.CpuRequest] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.NodeSelector] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.OperatorNetworks] = WorkloadFeatureSupport.DependsOnInstallation,
+            [WorkloadFeature.UserNamespace] = WorkloadFeatureSupport.DependsOnInstallation,
+            [WorkloadFeature.AppArmor] = WorkloadFeatureSupport.DependsOnInstallation,
+            [WorkloadFeature.SizedVolumes] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.StorageClass] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.ConfigMapMounts] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.HttpHealth] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.PodPatch] = WorkloadFeatureSupport.DependsOnInstallation,
+        },
         DevicePassthroughRequiresPrivileged = true,
     };
 }

@@ -133,7 +133,7 @@ public sealed class WorkloadLifecycleServiceTests
     }
 
     [Fact]
-    public async Task SetParameters_on_a_provider_without_user_namespace_support_drops_the_value()
+    public async Task SetParameters_on_a_provider_without_user_namespaces_keeps_the_operator_value()
     {
         var pluginInstanceId = Guid.NewGuid();
         var h = new Harness();
@@ -147,11 +147,11 @@ public sealed class WorkloadLifecycleServiceTests
         await svc.SetParametersAsync(row.Id, new Dictionary<string, string?> { ["security.userNamespace"] = "true" });
 
         (await h.Repository.GetByIdAsync(row.Id))!.GetResolvedParameters()
-            .Should().NotContainKey("security.userNamespace");
+            .Should().Contain("security.userNamespace", "true");
     }
 
     [Fact]
-    public async Task SetParameters_keeps_an_AppArmor_profile_on_Docker_and_drops_it_on_Manual()
+    public async Task SetParameters_keeps_an_AppArmor_profile_on_Docker_and_on_Manual()
     {
         var pluginInstanceId = Guid.NewGuid();
         var h = new Harness();
@@ -172,7 +172,7 @@ public sealed class WorkloadLifecycleServiceTests
         await h.Repository.UpdateAsync(row);
         await svc.SetParametersAsync(row.Id, values);
         (await h.Repository.GetByIdAsync(row.Id))!.GetResolvedParameters()
-            .Should().NotContainKey("security.appArmorProfile");
+            .Should().Contain("security.appArmorProfile", "reeve-app");
     }
 
     [Fact]

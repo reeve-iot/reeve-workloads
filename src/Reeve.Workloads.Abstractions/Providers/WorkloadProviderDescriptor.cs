@@ -30,28 +30,26 @@ public sealed record WorkloadProviderDescriptor
     /// so does <c>manual</c>, because one manual install renders Kubernetes, Compose and Helm artifacts alike.</summary>
     public bool RequiresRfc1123AttachmentNames { get; init; } = true;
 
-    /// <summary>True when the provider binds container ports onto the host, which makes
-    /// <c>port.{name}.hostPort</c> a real operator parameter. Kubernetes exposes through a Service instead
-    /// and leaves the parameter out entirely.</summary>
-    public bool PublishesHostPorts { get; init; }
+    /// <summary>The provider's support for each <see cref="WorkloadFeature"/>. A feature absent from the map is
+    /// <see cref="WorkloadFeatureSupport.Unsupported"/>: a workload that asks for it gets the feature's fallback.</summary>
+    /// <remarks>A descriptor copied from a shipped preset (<c>KubernetesProvider.Descriptor with { Id = … }</c>) inherits
+    /// its map; declare only what the provider renders.</remarks>
+    public IReadOnlyDictionary<WorkloadFeature, WorkloadFeatureSupport> Features { get; init; } = NoFeatures;
 
-    /// <summary>True when the provider honours a CPU REQUEST as distinct from a limit. Docker has only limits,
-    /// so the resources surface marks the request inapplicable rather than accepting a value it would drop.</summary>
-    public bool SupportsCpuRequests { get; init; } = true;
+    private static readonly IReadOnlyDictionary<WorkloadFeature, WorkloadFeatureSupport> NoFeatures
+        = new Dictionary<WorkloadFeature, WorkloadFeatureSupport>();
+
+    /// <summary>The support this provider declares for <paramref name="feature"/>.</summary>
+    public WorkloadFeatureSupport SupportOf(WorkloadFeature feature)
+        => Features.TryGetValue(feature, out var support) ? support : WorkloadFeatureSupport.Unsupported;
+
+    /// <summary>True unless the provider declares <paramref name="feature"/> <see cref="WorkloadFeatureSupport.Unsupported"/>.
+    /// A feature that depends on the installation counts as offered until the library detects otherwise.</summary>
+    public bool Offers(WorkloadFeature feature) => SupportOf(feature) != WorkloadFeatureSupport.Unsupported;
 
     /// <summary>True when the provider places workloads across a FLEET of nodes by selector, which is what makes
     /// node eligibility a real axis. A single-host provider has one node and nothing to select between.</summary>
     public bool SchedulesAcrossNodes { get; init; } = true;
-
-    /// <summary>True when the provider can run a workload in its own user namespace through
-    /// <c>security.userNamespace</c>. Default false.</summary>
-    /// <remarks>A descriptor copied from <c>KubernetesProvider.Descriptor</c> inherits true; clear it unless the
-    /// provider renders the user-namespace field.</remarks>
-    public bool SupportsUserNamespaces { get; init; }
-
-    /// <summary>True when the provider runs a container under the node AppArmor profile <c>security.appArmorProfile</c>
-    /// names. Default false.</summary>
-    public bool SupportsAppArmorProfiles { get; init; }
 
     /// <summary>True when the provider can set a container's primary group only together with its user, as Docker does,
     /// so a <c>security.runAsGroup</c> without a <c>security.runAsUser</c> is refused at resolution. Default false.</summary>

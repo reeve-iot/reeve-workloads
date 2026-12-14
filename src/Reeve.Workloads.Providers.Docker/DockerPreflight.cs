@@ -31,8 +31,6 @@ internal sealed class DockerPreflight
 
     public const string RegistryAuthCheckId = "docker-registry-auth";
 
-    public const string NodeSelectorCheckId = "docker-node-selector";
-
     public const string MdnsIpv6CheckId = "docker-mdns-ipv6";
 
     public const string DeviceGroupResolvedCheckId = "docker-device-group-resolved";
@@ -101,26 +99,6 @@ internal sealed class DockerPreflight
         return Build(checks, apiVersion, arch, registryResult, socketReachable: true);
     }
 
-    public static PreflightCheck? NodeSelectorInfoCheck(WorkloadDesiredSpec spec)
-    {
-        ArgumentNullException.ThrowIfNull(spec);
-
-        if (spec.NodeSelector is null || spec.NodeSelector.Count == 0)
-        {
-            return null;
-        }
-
-        var rendered = string.Join(
-            ", ",
-            spec.NodeSelector.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}={kv.Value}"));
-
-        return PreflightCheck.Pass(
-            NodeSelectorCheckId,
-            $"This workload declares a nodeSelector [{rendered}], which docker (a single host) cannot honour — the "
-                + "container runs on THIS host regardless. The selector is surfaced for awareness, not enforced.",
-            PreflightSeverity.Info);
-    }
-
     public static PreflightCheck? MdnsIpv6InfoCheck(WorkloadDesiredSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
@@ -174,12 +152,7 @@ internal sealed class DockerPreflight
     {
         ArgumentNullException.ThrowIfNull(spec);
 
-        var checks = new List<PreflightCheck>(capacity: 3);
-        if (NodeSelectorInfoCheck(spec) is { } nodeSelector)
-        {
-            checks.Add(nodeSelector);
-        }
-
+        var checks = new List<PreflightCheck>(capacity: 2);
         if (MdnsIpv6InfoCheck(spec) is { } mdnsIpv6)
         {
             checks.Add(mdnsIpv6);
