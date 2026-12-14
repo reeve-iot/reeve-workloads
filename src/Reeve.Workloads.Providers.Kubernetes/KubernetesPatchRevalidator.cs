@@ -639,6 +639,13 @@ internal sealed class KubernetesPatchRevalidator
             .GroupBy(e => e.Name, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
+        var workloadContainer = KubernetesWorkloadRenderer.ContainerName(desired);
+        if (pod.Containers is { Count: > 0 } containers
+            && !containers.Any(c => string.Equals(c.Name, workloadContainer, StringComparison.Ordinal)))
+        {
+            violations.Add($"patch renames the workload container '{workloadContainer}' to '{string.Join("', '", containers.Select(c => c.Name))}' — the probes and checks the typed spec renders belong to that name, so they would read as added by the patch.");
+        }
+
         foreach (var c in EnumerateContainers(pod))
         {
             ValidateContainerPorts(c.Name, c.Ports, violations);

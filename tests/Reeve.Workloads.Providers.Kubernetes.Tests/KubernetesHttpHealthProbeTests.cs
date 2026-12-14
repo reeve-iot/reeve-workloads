@@ -119,6 +119,11 @@ public sealed class KubernetesHttpHealthProbeTests
             .Should().ContainSingle().Which.Should().Contain("startup probe of kind 'httpGet'");
 
     [Fact]
+    public void A_patch_that_renames_the_workload_container_is_reported_as_a_rename()
+        => PatchAndValidate(Spec(HttpHealth), """[{"op":"replace","path":"/spec/template/spec/containers/0/name","value":"other"}]""")
+            .Should().Contain(v => v.Contains("patch renames the workload container 'w' to 'other'"));
+
+    [Fact]
     public void An_init_container_carrying_the_declared_probe_is_a_violation()
     {
         var spec = Spec(HttpHealth);
