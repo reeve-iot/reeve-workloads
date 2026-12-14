@@ -179,7 +179,7 @@ without AppArmor ignores the option.
 | `namespace` | the host's own namespace in-cluster; none on a remote kubeconfig | The namespace workloads are created in. Required with `remoteKubeconfig` (the context's namespace is not used). Without it no workload deploys and every instance reads `Unknown`. Left empty, moving the host to another namespace makes the reconciler recreate every workload in the new one while the old objects keep running. Name the namespace before moving the host, or remove the old objects. |
 | `defaultStorageClassName` | the cluster default | The StorageClass for claims that name none. Applied at render, and outside the spec hash, so a change reaches a volume on the workload's next apply. |
 | `imagePullSecretName` | none | An image pull secret attached to workload pods. |
-| `allowUnsupportedOverrides` | false | Permits a manifest's `unsupportedPodPatch`. The patched pod is re-validated against the security baseline. |
+| `allowUnsupportedOverrides` | false | Permits a manifest's `unsupportedPodPatch`. The patched pod is re-validated against the security baseline, and a DaemonSet must keep the `RollingUpdate` update strategy so a change rolls out and can be reported ready. |
 
 The Kubernetes client is resolved per request from these settings and cached by a fingerprint of the connection,
 so a settings edit takes effect without restarting the host. When the API server is unreachable, the watch falls

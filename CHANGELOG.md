@@ -21,6 +21,13 @@ fallback that is reported, instead of being refused or silently ignored.
   gets them only when the operator renders the artifact again and redeploys it.
 - The Kubernetes patch revalidator accepts the probes the renderer puts on the workload container and refuses an
   `unsupportedPodPatch` that changes or removes them.
+- Kubernetes reports a Deployment or DaemonSet ready only once its controller has observed the applied generation and
+  every desired pod runs the current revision, with no pod of an older revision left. Before, the ready count of the
+  previous revision could make a workload `Healthy`, pass the settle barrier and certify the update health gate right
+  after an apply, before the new pod had started. While a rollout is in progress the status message reads `Rolling out
+  the current revision: <updated>/<desired> updated, <ready>/<desired> ready.`
+- A network attachment failure is read only from the events of a pod that is still `Pending`, so the stale event of a
+  pod that has since started no longer fails a workload whose rollout is in progress.
 
 ### Breaking changes
 
@@ -51,6 +58,10 @@ fallback that is reported, instead of being refused or silently ignored.
 - `WorkloadParameterResolver.WithoutUnsupportedReservedParameters` is removed. A `security.userNamespace`,
   `security.appArmorProfile` or `port.{name}.hostPort` value is stored on every provider and validated like
   anywhere else, so a malformed one is refused on a provider that does not apply it too.
+- An `unsupportedPodPatch` may not set a DaemonSet `updateStrategy.type` other than `RollingUpdate`. Under `OnDelete`
+  the controller replaces no pod after a change, so the workload could never be reported ready on its new revision.
+  A workload whose patch sets such a strategy is refused at its next apply, a rollback to a release that carried it
+  included; remove the strategy from the patch.
 
 ### Added
 

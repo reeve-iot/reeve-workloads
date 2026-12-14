@@ -835,6 +835,18 @@ public sealed class UnsupportedPodPatchTests
     }
 
     [Fact]
+    public void Revalidator_flags_a_daemonset_updateStrategy_changed_to_OnDelete()
+    {
+        var spec = Spec(kind: WorkloadKind.PerNode);
+        var patched = Applier.Apply(Render(spec),
+            """[{"op":"add","path":"/spec/updateStrategy","value":{"type":"OnDelete"}}]""");
+
+        Revalidator.Validate(spec, patched).Should()
+            .ContainSingle(v => v.Contains("updateStrategy.type", StringComparison.Ordinal)
+                && v.Contains("OnDelete", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Revalidator_allows_a_daemonset_updateStrategy_with_maxSurge_zero()
     {
         var spec = Spec(kind: WorkloadKind.PerNode);

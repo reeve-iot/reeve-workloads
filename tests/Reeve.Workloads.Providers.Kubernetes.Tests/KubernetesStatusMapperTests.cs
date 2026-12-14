@@ -490,6 +490,9 @@ public sealed class KubernetesStatusMapperTests
         + "container to network: Multus: failed to get network attachment definition vlan100-dhcp: "
         + "networkattachmentdefinitions.k8s.cni.cncf.io \"vlan100-dhcp\" not found";
 
+    private static (DateTimeOffset, string, string, bool)[] SandboxEvents(string reason, string eventMessage)
+        => [(new DateTimeOffset(2026, 7, 29, 10, 0, 0, TimeSpan.Zero), reason, eventMessage, true)];
+
     private static KubernetesWorkloadRaw SandboxFailureRaw(
         string eventMessage,
         string reason = "FailedCreatePodSandBox") => new()
@@ -501,10 +504,8 @@ public sealed class KubernetesStatusMapperTests
             AllPodsRunning = false,
             HasPods = true,
             PodsRead = true,
-            Events = new (DateTimeOffset, string, string, bool)[]
-            {
-                (new DateTimeOffset(2026, 7, 29, 10, 0, 0, TimeSpan.Zero), reason, eventMessage, true),
-            },
+            Events = SandboxEvents(reason, eventMessage),
+            BlockedPodEvents = SandboxEvents(reason, eventMessage),
         };
 
     [Fact]

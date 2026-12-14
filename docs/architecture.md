@@ -203,7 +203,10 @@ one provider, and the settings choose where new installs land.
   `livenessPath` also gets a startup probe on the same path that gives the workload five minutes to answer before
   the liveness probe may restart it. The kubelet probes the pod's cluster address, so a workload on an operator network
   must listen on the probe port there too, not only on its attachment. An `unsupportedPodPatch` may not change or
-  remove these probes. A `scan-per-node` workload runs to completion and may not declare `http` health. It connects in-cluster or through a self-contained remote kubeconfig, and it can adopt existing objects
+  remove these probes. A `scan-per-node` workload runs to completion and may not declare `http` health.
+  A Deployment or DaemonSet counts as ready only once its controller has observed the applied generation and every
+  desired pod runs the current revision with none of an older one left, so the readiness of the pods an apply
+  replaces never stands in for the new ones. It connects in-cluster or through a self-contained remote kubeconfig, and it can adopt existing objects
   after disaster recovery.
   Volumes can grow but never shrink, and a workload that binds a device runs privileged.
 - **Manual** creates nothing. The operator deploys from rendered artifacts (Compose, Kubernetes manifests, Helm values),

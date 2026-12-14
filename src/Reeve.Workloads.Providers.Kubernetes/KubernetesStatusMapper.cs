@@ -122,13 +122,13 @@ internal static partial class KubernetesStatusMapper
             return MapFailedPod(raw, events);
         }
 
-        var meetsDesired = desired is { } d && d >= 1 && ready is { } r && r >= d;
+        var meetsDesired = raw.RolloutCurrent && desired is { } d && d >= 1 && ready is { } r && r >= d;
         if (meetsDesired && raw.AllPodsRunning)
         {
             return ReadyStatus(raw, events, ready, desired);
         }
 
-        if (TryDetectAttachmentMissing(raw.Events) is { } attachmentMissing)
+        if (TryDetectAttachmentMissing(raw.BlockedPodEvents) is { } attachmentMissing)
         {
             return new WorkloadStatus
             {
@@ -148,9 +148,7 @@ internal static partial class KubernetesStatusMapper
                 Phase = WorkloadProviderPhase.Running,
                 ProviderReady = false,
                 RestartCount = raw.PodRestartCount,
-                Message = WithBlockReason(
-                    string.Format(CultureInfo.InvariantCulture, "{0}/{1} ready.", ready ?? 0, desired ?? 0),
-                    raw.PodBlockReason),
+                Message = WithBlockReason(Progress(raw), raw.PodBlockReason),
                 ObservedImage = raw.ObservedImage,
                 RecentEvents = events,
             };
@@ -175,6 +173,14 @@ internal static partial class KubernetesStatusMapper
             RecentEvents = events,
         };
     }
+
+    private static string Progress(KubernetesWorkloadRaw raw)
+        => raw.RolloutCurrent
+            ? string.Format(CultureInfo.InvariantCulture, "{0}/{1} ready.", raw.ReadyReplicas ?? 0, raw.DesiredReplicas ?? 0)
+            : string.Format(
+                CultureInfo.InvariantCulture,
+                "Rolling out the current revision: {0}/{1} updated, {2}/{1} ready.",
+                raw.UpdatedReplicas ?? 0, raw.DesiredReplicas ?? 0, raw.ReadyReplicas ?? 0);
 
     private static WorkloadStatus MapFailedPod(KubernetesWorkloadRaw raw, List<WorkloadProviderEvent> events)
         => new()

@@ -197,7 +197,9 @@ A workload on Docker or Kubernetes that is not ready `Workloads:Reconciler:Deplo
 default) after its deploy started is reported `Degraded` with the reason `Provisioning`, and the engine stops
 waiting for it. One that was healthy and lost its health signal is `Degraded` with the reason `HealthLost`. Both raise
 the `.stuck` Repairs issue (see [monitoring](monitoring.md#repairs-issues)) and recover when the workload becomes
-ready. A Manual workload never stalls, because the operator deploys it. A `Degraded` workload can be switched to
+ready. On Kubernetes a workload whose controller has not yet replaced every pod with the applied revision is not
+ready, and its status message says how far the rollout got (`Rolling out the current revision: 0/1 updated, 1/1
+ready.`). A Manual workload never stalls, because the operator deploys it. A `Degraded` workload can be switched to
 manual, which is how an operator takes over a runtime that will not come up.
 
 ## Starting the engine
