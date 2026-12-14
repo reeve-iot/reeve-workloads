@@ -625,4 +625,26 @@ public sealed class ComposeArtifactRendererTests
 
         Renderer.Render(spec, External()).PrimaryContent.Should().NotContain("group_add");
     }
+
+    [Fact]
+    public void Http_health_is_named_in_a_note_because_compose_gets_no_healthcheck()
+    {
+        var spec = Spec() with
+        {
+            Health = new WorkloadHealth
+            {
+                Mode = WorkloadHealthMode.Http,
+                Http = new WorkloadHttpProbe { Port = 8080, LivenessPath = "/healthz", ReadinessPath = "/readyz" },
+            },
+        };
+
+        var artifact = Renderer.Render(spec, External());
+
+        artifact.PrimaryContent.Should().NotContain("healthcheck");
+        artifact.Notes.Should().ContainSingle(n => n.Contains("http probe on port 8080 (liveness /healthz, readiness /readyz)"));
+    }
+
+    [Fact]
+    public void Container_health_adds_no_http_health_note()
+        => Renderer.Render(Spec(), External()).Notes.Should().NotContain(n => n.Contains("http probe"));
 }

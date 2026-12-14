@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using k8s.Models;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
@@ -12,7 +13,7 @@ using Reeve.Workloads.Core.Rendering;
 namespace Reeve.Workloads.Providers.Kubernetes.Rendering;
 
 /// <summary>Renders a WorkloadDesiredSpec into a Helm values.yaml fragment for a generic workload chart:
-/// image, sorted env, resources, ports, persistence, and a securityContext/hostDevices for privileges. Output is deterministic so goldens are stable.</summary>
+/// image, sorted env, resources, ports, http health probes, persistence, and a securityContext/hostDevices for privileges. Output is deterministic so goldens are stable.</summary>
 public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
 {
     /// <summary>The format this renderer declares: <c>helm-values</c>.</summary>
@@ -44,6 +45,7 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         AppendUserNamespace(sb, spec);
         AppendPorts(sb, spec);
         AppendMetrics(sb, spec.Observability);
+        AppendHealthProbes(sb, spec.Health);
         AppendPersistence(sb, spec);
         AppendConfigMaps(sb, spec);
         AppendScratch(sb, spec);
@@ -168,6 +170,36 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         sb.Append("metrics:\n");
         sb.Append("  port: ").Append(metrics.Port.ToString(CultureInfo.InvariantCulture)).Append('\n');
         sb.Append("  path: ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(metrics.Path)).Append('\n');
+    }
+
+    private static void AppendHealthProbes(StringBuilder sb, WorkloadHealth health)
+    {
+        AppendHttpProbe(sb, "livenessProbe", KubernetesWorkloadRenderer.RenderLivenessProbe(health));
+        AppendHttpProbe(sb, "readinessProbe", KubernetesWorkloadRenderer.RenderReadinessProbe(health));
+        AppendHttpProbe(sb, "startupProbe", KubernetesWorkloadRenderer.RenderStartupProbe(health));
+    }
+
+    private static void AppendHttpProbe(StringBuilder sb, string key, V1Probe? probe)
+    {
+        if (probe?.HttpGet is not { } httpGet)
+        {
+            return;
+        }
+
+        sb.Append(key).Append(":\n");
+        sb.Append("  httpGet:\n");
+        sb.Append("    path: ").Append(WorkloadArtifactEscaping.YamlScalar(httpGet.Path)).Append('\n');
+        sb.Append("    port: ").Append(httpGet.Port.Value).Append('\n');
+        sb.Append("    scheme: ").Append(httpGet.Scheme).Append('\n');
+        if (probe.PeriodSeconds is { } period)
+        {
+            sb.Append("  periodSeconds: ").Append(period.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        }
+
+        if (probe.FailureThreshold is { } threshold)
+        {
+            sb.Append("  failureThreshold: ").Append(threshold.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        }
     }
 
     private static void AppendPorts(StringBuilder sb, WorkloadDesiredSpec spec)
@@ -464,6 +496,15 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
                 + "Kubernetes that is the Multus `k8s.v1.cni.cncf.io/networks` pod annotation, one entry per name in "
                 + "the SAME order). Each network must already exist; a chart that silently drops the list would "
                 + "deploy the workload on the cluster network instead, with no error anywhere.");
+        }
+
+        if (KubernetesWorkloadRenderer.RenderLivenessProbe(spec.Health) is not null
+            || KubernetesWorkloadRenderer.RenderReadinessProbe(spec.Health) is not null)
+        {
+            notes.Add(
+                "This workload's health is its http probes: your chart MUST set the probe values "
+                + "(`livenessProbe:`, `readinessProbe:`, `startupProbe:`) on the workload container exactly as given. A chart that drops them reports the workload ready the "
+                + "moment the container starts, and nothing restarts it when it hangs.");
         }
 
         var net = spec.Network;

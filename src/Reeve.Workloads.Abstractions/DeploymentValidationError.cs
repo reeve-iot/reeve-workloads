@@ -116,6 +116,9 @@ public static class DeploymentValidationCodes
     /// <summary><c>observability.metrics.path</c> did not start with <c>/</c>.</summary>
     public const string InvalidMetricsPath = "DEPLOYMENT_INVALID_METRICS_PATH";
 
+    /// <summary><c>health.http.livenessPath</c> or <c>health.http.readinessPath</c> did not start with <c>/</c>.</summary>
+    public const string InvalidHealthPath = "DEPLOYMENT_INVALID_HEALTH_PATH";
+
     /// <summary>An <c>env[].from</c> / <c>devices[].parameter</c> referenced a parameter neither declared nor reserved.</summary>
     public const string UndeclaredParameterReference = "DEPLOYMENT_UNDECLARED_PARAMETER_REFERENCE";
 

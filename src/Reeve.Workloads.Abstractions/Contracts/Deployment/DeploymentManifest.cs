@@ -464,7 +464,8 @@ public sealed record WorkloadHealth
     public WorkloadHttpProbe? Http { get; init; }
 }
 
-/// <summary>HTTP liveness and readiness probe descriptor.</summary>
+/// <summary>HTTP liveness and readiness probe descriptor. Each path starts with <c>/</c>; under <c>http</c> health at
+/// least one is set, and the provider renders a probe for each path that is.</summary>
 public sealed record WorkloadHttpProbe
 {
     [JsonPropertyName("port")]

@@ -652,6 +652,73 @@ public sealed class DeploymentManifestParserTests
             e.Path == "deployment.workloads[0].health.http");
     }
 
+    private static string HealthManifest(string health) => $$"""
+        {
+          "schemaVersion": 1,
+          "workloads": [
+            {
+              "id": "w", "displayName": "W",
+              "image": { "ref": "r", "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000" },
+              "kind": "service",
+              "health": {{health}},
+              "extensions": { "reeve": { "protocol": { "version": "1", "minSupported": "1" } } }
+            }
+          ]
+        }
+        """;
+
+    [Fact]
+    public void Http_health_with_a_probe_that_names_no_path_is_an_invalid_health_shape()
+    {
+        DeploymentManifestParser.Parse(
+            ParseElement(HealthManifest("""{ "mode": "http", "http": { "port": 8080 } }""")), NoValidators, out var errors);
+
+        errors.Should().ContainSingle().Which.Should().Match<DeploymentValidationError>(e =>
+            e.Code == DeploymentValidationCodes.InvalidHealthShape &&
+            e.Path == "deployment.workloads[0].health.http");
+    }
+
+    [Fact]
+    public void Http_health_on_a_scan_per_node_workload_is_an_invalid_health_shape()
+    {
+        var json = HealthManifest("""{ "mode": "http", "http": { "port": 8080, "livenessPath": "/healthz" } }""")
+            .Replace("\"kind\": \"service\"", "\"kind\": \"scan-per-node\"", StringComparison.Ordinal);
+
+        DeploymentManifestParser.Parse(ParseElement(json), NoValidators, out var errors);
+
+        errors.Should().ContainSingle().Which.Should().Match<DeploymentValidationError>(e =>
+            e.Code == DeploymentValidationCodes.InvalidHealthShape &&
+            e.Path == "deployment.workloads[0].health.mode");
+    }
+
+    [Theory]
+    [InlineData("livenessPath")]
+    [InlineData("readinessPath")]
+    public void Http_health_with_one_path_parses(string field)
+    {
+        var parsed = DeploymentManifestParser.Parse(
+            ParseElement(HealthManifest($$"""{ "mode": "http", "http": { "port": 8080, "{{field}}": "/healthz" } }""")),
+            NoValidators, out var errors);
+
+        errors.Should().BeEmpty();
+        parsed!.Workloads[0].Health.Http!.Port.Should().Be(8080);
+    }
+
+    [Theory]
+    [InlineData("http", "livenessPath", "healthz")]
+    [InlineData("http", "readinessPath", "")]
+    [InlineData("host-heartbeat", "livenessPath", "healthz")]
+    public void A_health_probe_path_that_does_not_start_with_a_slash_is_refused(string mode, string field, string value)
+    {
+        DeploymentManifestParser.Parse(
+            ParseElement(HealthManifest($$"""{ "mode": "{{mode}}", "http": { "port": 8080, "{{field}}": "{{value}}" } }""")),
+            NoValidators, out var errors);
+
+        errors.Should().Contain(e =>
+            e.Code == DeploymentValidationCodes.InvalidHealthPath &&
+            e.Path == $"deployment.workloads[0].health.http.{field}");
+    }
+
     [Fact]
     public void AdapterSession_heartbeat_defaults_to_30_when_omitted()
     {

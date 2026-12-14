@@ -9,7 +9,7 @@
 # IDesignTimeDbContextFactory. They are public because a TOOL requires it, are named by that tool, and
 # are found by reflection, so squashing or renaming one is not a source break. Matched by base type and
 # not by namespace, so a hand-written type never falls through. See IsScaffolded in ci/api-surface.
-# 12 packages, 5069 public members.
+# 12 packages, 5070 public members.
 
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution|protected Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution.WorkloadReferenceResolution(Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution original)
@@ -3800,6 +3800,7 @@ Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Co
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes|public const string Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes.InvalidEnvSource
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes|public const string Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes.InvalidExtensionShape
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes|public const string Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes.InvalidFsGroup
+Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes|public const string Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes.InvalidHealthPath
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes|public const string Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes.InvalidHealthShape
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes|public const string Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes.InvalidHeartbeat
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes|public const string Reeve.Workloads.Abstractions.Contracts.Deployment.DeploymentValidationCodes.InvalidHostPathMountPath

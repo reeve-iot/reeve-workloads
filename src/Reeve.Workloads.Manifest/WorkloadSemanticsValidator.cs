@@ -64,6 +64,7 @@ internal sealed class WorkloadSemanticsValidator
             return;
 
         ValidateVolumeOwnership(wl, path, errs);
+        ValidateScanHealth(wl, path, errs);
 
         var validator = new WorkloadSemanticsValidator(wl, path, errs);
         validator.ValidateDeclaredParameters();
@@ -76,6 +77,17 @@ internal sealed class WorkloadSemanticsValidator
             wl.Network?.Attachments.Select(a => a.Parameter) ?? [], $"{path}.network.attachments", NetworkAttachmentSlot);
         validator.ValidateConfigMapReferences();
         validator.ValidateEnvSources(siblingIds, bootstrapKeys);
+    }
+
+    private static void ValidateScanHealth(WorkloadManifest wl, string path, List<DeploymentValidationError> errs)
+    {
+        if (wl.Kind == WorkloadKind.ScanPerNode && wl.Health.Mode == WorkloadHealthMode.Http)
+        {
+            errs.Add(new(
+                $"{path}.health.mode",
+                "kind 'scan-per-node' runs each scan to completion, so health.mode 'http' has nothing to probe; use 'container' health.",
+                DeploymentValidationCodes.InvalidHealthShape));
+        }
     }
 
     private static void ValidateVolumeOwnership(WorkloadManifest wl, string path, List<DeploymentValidationError> errs)

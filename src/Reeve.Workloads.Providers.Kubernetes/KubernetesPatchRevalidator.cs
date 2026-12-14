@@ -639,6 +639,13 @@ internal sealed class KubernetesPatchRevalidator
             .GroupBy(e => e.Name, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
+        var workloadContainer = KubernetesWorkloadRenderer.ContainerName(desired);
+        if (pod.Containers is { Count: > 0 } containers
+            && !containers.Any(c => string.Equals(c.Name, workloadContainer, StringComparison.Ordinal)))
+        {
+            violations.Add($"patch renames the workload container '{workloadContainer}' to '{string.Join("', '", containers.Select(c => c.Name))}' — the probes and checks the typed spec renders belong to that name, so they would read as added by the patch.");
+        }
+
         foreach (var c in EnumerateContainers(pod))
         {
             ValidateContainerPorts(c.Name, c.Ports, violations);
@@ -647,13 +654,14 @@ internal sealed class KubernetesPatchRevalidator
             ValidateContainerIdentity(priv, pod.SecurityContext, c.Name, c.SecurityContext, violations);
             ValidateContainerImageAndEntrypoint(desired, c, violations);
             ValidateContainerEnv(desired, declaredEnv, c, violations);
-            ValidateContainerHooksAndProbes(c, violations);
+            ValidateContainerHooksAndProbes(desired, c, violations);
             ValidateContainerVolumeMounts(pod, hostPathSources, c, violations);
             ValidateContainerResources(c, violations);
         }
     }
 
     private sealed record PatchedContainer(
+        bool Regular,
         string Name,
         string? Image,
         IList<string>? Command,
@@ -674,7 +682,7 @@ internal sealed class KubernetesPatchRevalidator
         foreach (var c in pod.Containers ?? Enumerable.Empty<V1Container>())
         {
             yield return new PatchedContainer(
-                c.Name, c.Image, c.Command, c.Args, c.Env, c.EnvFrom, c.Lifecycle,
+                true, c.Name, c.Image, c.Command, c.Args, c.Env, c.EnvFrom, c.Lifecycle,
                 c.LivenessProbe, c.ReadinessProbe, c.StartupProbe, c.SecurityContext,
                 c.VolumeMounts, c.Resources,
                 c.Ports ?? Enumerable.Empty<V1ContainerPort>());
@@ -683,7 +691,7 @@ internal sealed class KubernetesPatchRevalidator
         foreach (var c in pod.InitContainers ?? Enumerable.Empty<V1Container>())
         {
             yield return new PatchedContainer(
-                c.Name, c.Image, c.Command, c.Args, c.Env, c.EnvFrom, c.Lifecycle,
+                false, c.Name, c.Image, c.Command, c.Args, c.Env, c.EnvFrom, c.Lifecycle,
                 c.LivenessProbe, c.ReadinessProbe, c.StartupProbe, c.SecurityContext,
                 c.VolumeMounts, c.Resources,
                 c.Ports ?? Enumerable.Empty<V1ContainerPort>());
@@ -692,7 +700,7 @@ internal sealed class KubernetesPatchRevalidator
         foreach (var c in pod.EphemeralContainers ?? Enumerable.Empty<V1EphemeralContainer>())
         {
             yield return new PatchedContainer(
-                c.Name, c.Image, c.Command, c.Args, c.Env, c.EnvFrom, c.Lifecycle,
+                false, c.Name, c.Image, c.Command, c.Args, c.Env, c.EnvFrom, c.Lifecycle,
                 c.LivenessProbe, c.ReadinessProbe, c.StartupProbe, c.SecurityContext,
                 c.VolumeMounts, c.Resources,
                 c.Ports ?? Enumerable.Empty<V1ContainerPort>());
@@ -768,7 +776,8 @@ internal sealed class KubernetesPatchRevalidator
                 actual.ValueFrom is null && string.Equals(actual.Value, KubernetesEnvValue.Escape(declared.Value), StringComparison.Ordinal),
         };
 
-    private static void ValidateContainerHooksAndProbes(PatchedContainer container, List<string> violations)
+    private static void ValidateContainerHooksAndProbes(
+        WorkloadDesiredSpec desired, PatchedContainer container, List<string> violations)
     {
         foreach (var (position, handler) in new[]
                  {
@@ -782,19 +791,44 @@ internal sealed class KubernetesPatchRevalidator
             }
         }
 
-        foreach (var (position, probe) in new[]
+        var rendersProbes = container.Regular
+            && string.Equals(container.Name, KubernetesWorkloadRenderer.ContainerName(desired), StringComparison.Ordinal);
+
+        foreach (var (position, probe, rendered) in new[]
                  {
-                     ("liveness", container.LivenessProbe),
-                     ("readiness", container.ReadinessProbe),
-                     ("startup", container.StartupProbe),
+                     ("liveness", container.LivenessProbe, rendersProbes ? KubernetesWorkloadRenderer.RenderLivenessProbe(desired.Health) : null),
+                     ("readiness", container.ReadinessProbe, rendersProbes ? KubernetesWorkloadRenderer.RenderReadinessProbe(desired.Health) : null),
+                     ("startup", container.StartupProbe, rendersProbes ? KubernetesWorkloadRenderer.RenderStartupProbe(desired.Health) : null),
                  })
         {
+            if (rendered is not null)
+            {
+                ValidateRenderedProbe(position, container.Name, rendered, probe, violations);
+                continue;
+            }
+
             var kind = HandlerKind(probe?.Exec, probe?.HttpGet, probe?.TcpSocket, sleep: false)
                        ?? (probe?.Grpc is not null ? "grpc" : null);
             if (kind is not null)
             {
                 violations.Add($"patch adds a {position} probe of kind '{kind}' to container '{container.Name}' — the typed schema grants no probe, and the kubelet performs it from the node on a schedule of the patch's choosing.");
             }
+        }
+    }
+
+    private static void ValidateRenderedProbe(
+        string position, string containerName, V1Probe rendered, V1Probe? patched, List<string> violations)
+    {
+        var declared = $"httpGet {rendered.HttpGet.Path} on port {rendered.HttpGet.Port.Value}";
+        if (patched is null)
+        {
+            violations.Add($"patch removes the {position} probe ({declared}) that the workload's http health renders on container '{containerName}' — the instance would report ready without the check its manifest declares.");
+            return;
+        }
+
+        if (!string.Equals(KubernetesJson.Serialize(patched), KubernetesJson.Serialize(rendered), StringComparison.Ordinal))
+        {
+            violations.Add($"patch alters the {position} probe of container '{containerName}' — the workload's http health renders exactly {declared}, and the patch may not change how or when the kubelet performs it.");
         }
     }
 

@@ -96,7 +96,8 @@ failed apply leaves the stored hash alone. Labels, the storage-class default, th
 version and environment entries a host marks as unhashed are left out, so ordinary operations do not look like drift.
 What the hash covers is a compatibility contract: changing it would re-apply every workload in the fleet. The hash
 also carries a security-baseline version; it is raised, on purpose, when the hardening the providers render around a
-spec changes, so that no workload keeps running under the weaker baseline.
+spec changes, so that no workload keeps running under the weaker baseline. A workload under `http` health also carries
+an HTTP-probe baseline, raised when the way the providers render its probes changes.
 
 ## Reconciliation
 
@@ -113,7 +114,11 @@ required parameters, hold while the provider is unreachable, and is reported `De
 never applies or tears down on missing evidence.
 
 Health is the provider's readiness, optionally combined with evidence from the host (a health contributor) and, during
-an update, a rollout certifier. The Repairs scanner turns stuck, crash-looping and parked workloads into issues for the
+an update, a rollout certifier. Under `container` health the provider's readiness is that the container runs. Under
+`http` health it is what the workload's own HTTP endpoints answer: the manifest names a port and a `livenessPath`, a
+`readinessPath` or both, and the provider has the runtime probe them. Kubernetes renders them as kubelet probes and
+Docker refuses the mode. The HTTP probe a host health mode carries is the host's to observe, and no provider renders
+it. The Repairs scanner turns stuck, crash-looping and parked workloads into issues for the
 host to show.
 
 ## Updates
@@ -192,11 +197,20 @@ one provider, and the settings choose where new installs land.
   never sent to a loopback registry.
 - **Kubernetes** applies Secrets, a Deployment, DaemonSet or scan Jobs and a Service with server-side apply, creates
   PersistentVolumeClaims once and only grows them, and watches them by label. Every container gets a hardened security
-  context. It connects in-cluster or through a self-contained remote kubeconfig, and it can adopt existing objects
+  context. Under `http` health the workload container gets an `httpGet` liveness probe for the `livenessPath` and a
+  readiness probe for the `readinessPath`, with the kubelet's default timings. A pod with a `readinessPath` counts as
+  ready only once that path answers; one with only a `livenessPath` is ready when its container starts. A
+  `livenessPath` also gets a startup probe on the same path that gives the workload five minutes to answer before
+  the liveness probe may restart it. The kubelet probes the pod's cluster address, so a workload on an operator network
+  must listen on the probe port there too, not only on its attachment. An `unsupportedPodPatch` may not change or
+  remove these probes. A `scan-per-node` workload runs to completion and may not declare `http` health. It connects in-cluster or through a self-contained remote kubeconfig, and it can adopt existing objects
   after disaster recovery.
   Volumes can grow but never shrink, and a workload that binds a device runs privileged.
 - **Manual** creates nothing. The operator deploys from rendered artifacts (Compose, Kubernetes manifests, Helm values),
-  and the host's liveness port says whether anything is running. Nothing live reads as `Pending`, never as failed or
+  and the host's liveness port says whether anything is running. Under `http` health the Kubernetes manifest carries
+  the same probes as the Kubernetes provider, Helm values carry them as `livenessProbe`, `readinessProbe` and
+  `startupProbe` with a note that the chart must wire them, and Compose emits no `healthcheck:` (it would run inside the container, with a
+  client Reeve cannot know the image ships) and names the probe in a note instead. Nothing live reads as `Pending`, never as failed or
   absent, and an update parks until the operator redeploys.
 
 ## Security model

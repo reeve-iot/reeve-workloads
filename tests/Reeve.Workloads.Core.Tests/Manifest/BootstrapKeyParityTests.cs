@@ -16,7 +16,7 @@ public sealed class BootstrapKeyParityTests
     private const string ReeveExtension =
         "\"extensions\": { \"reeve\": { \"protocol\": { \"version\": \"1\", \"minSupported\": \"1\" } } }";
 
-    private const string HttpHealth = "\"health\": { \"mode\": \"http\", \"http\": { \"port\": 8080 } }";
+    private const string HttpHealth = "\"health\": { \"mode\": \"http\", \"http\": { \"port\": 8080, \"readinessPath\": \"/readyz\" } }";
 
     private const string AdapterHealth = "\"health\": { \"mode\": \"adapter-session\" }";
 
@@ -130,7 +130,7 @@ public sealed class BootstrapKeyParityTests
     [Fact]
     public void A_heartbeat_on_http_health_is_InvalidHealthShape()
     {
-        Registered(Workload("\"health\": { \"mode\": \"http\", \"http\": { \"port\": 8080 }, \"heartbeatSeconds\": 45 }"))
+        Registered(Workload("\"health\": { \"mode\": \"http\", \"http\": { \"port\": 8080, \"readinessPath\": \"/readyz\" }, \"heartbeatSeconds\": 45 }"))
             .Should().Equal(new DeploymentValidationError(
                 "deployment.workloads[0].health.heartbeatSeconds",
                 "health.mode 'http' does not use 'heartbeatSeconds' (only a host health mode takes it).",
