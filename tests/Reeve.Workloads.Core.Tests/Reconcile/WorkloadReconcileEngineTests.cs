@@ -516,7 +516,7 @@ public sealed class WorkloadReconcileEngineTests
             AllPodsRunning = false,
             HasPods = true,
             PodsRead = true,
-            Events = new (DateTimeOffset, string, string, bool)[]
+            BlockedPodEvents = new (DateTimeOffset, string, string, bool)[]
             {
                 (new DateTimeOffset(2026, 7, 29, 10, 0, 0, TimeSpan.Zero), "FailedCreatePodSandBox",
                     "Failed to create pod sandbox: rpc error: code = Unknown desc = failed to setup network for "

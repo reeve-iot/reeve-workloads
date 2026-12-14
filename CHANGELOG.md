@@ -23,6 +23,8 @@ All notable changes to this project are documented in this file. The format foll
   previous revision could make a workload `Healthy`, pass the settle barrier and certify the update health gate right
   after an apply, before the new pod had started. While a rollout is in progress the status message reads `Rolling out
   the current revision: <updated>/<desired> updated, <ready>/<desired> ready.`
+- A network attachment failure is read only from the events of a pod that is still `Pending`, so the stale event of a
+  pod that has since started no longer fails a workload whose rollout is in progress.
 
 ### Breaking changes
 
@@ -38,6 +40,8 @@ All notable changes to this project are documented in this file. The format foll
   must also listen on the probe port of its cluster interface.
 - An `unsupportedPodPatch` may not set a DaemonSet `updateStrategy.type` other than `RollingUpdate`. Under `OnDelete`
   the controller replaces no pod after a change, so the workload could never be reported ready on its new revision.
+  A workload whose patch sets such a strategy is refused at its next apply, a rollback to a release that carried it
+  included; remove the strategy from the patch.
 
 ### Added
 

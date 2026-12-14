@@ -128,7 +128,7 @@ internal static partial class KubernetesStatusMapper
             return ReadyStatus(raw, events, ready, desired);
         }
 
-        if (TryDetectAttachmentMissing(raw.Events) is { } attachmentMissing)
+        if (TryDetectAttachmentMissing(raw.BlockedPodEvents) is { } attachmentMissing)
         {
             return new WorkloadStatus
             {

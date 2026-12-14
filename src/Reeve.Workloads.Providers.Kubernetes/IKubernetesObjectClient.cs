@@ -270,6 +270,8 @@ internal sealed record KubernetesWorkloadRaw
 
     public IReadOnlyList<(DateTimeOffset AtUtc, string Reason, string Message, bool Warning)> Events { get; init; } = [];
 
+    public IReadOnlyList<(DateTimeOffset AtUtc, string Reason, string Message, bool Warning)> BlockedPodEvents { get; init; } = [];
+
     public bool AllPodsRunning { get; init; }
 
     public bool AnyPodFailed { get; init; }

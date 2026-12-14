@@ -86,6 +86,58 @@ public sealed class KubernetesRolloutCurrencyTests
         status.Phase.Should().Be(WorkloadProviderPhase.Unknown);
     }
 
+    [Fact]
+    public void A_recovered_pods_old_attachment_failure_does_not_fail_a_rollout_in_progress()
+    {
+        var raw = KubernetesWorkloadProjection.Build(
+            Deployment(generation: 5, observedGeneration: 4, replicas: 1, updated: 1, ready: 1),
+            null, RunningPods(1), SandboxFailureOn("res-0"), jobs: [], podsRead: true, existingClaims: null);
+
+        var status = KubernetesStatusMapper.Map(raw);
+
+        status.Phase.Should().Be(WorkloadProviderPhase.Running);
+        status.Message.Should().Be("Rolling out the current revision: 1/1 updated, 1/1 ready.");
+        KubernetesStatusMapper.TryReadAttachmentMissing(status).Should().BeNull();
+    }
+
+    [Fact]
+    public void A_pending_pod_blocked_on_its_attachment_is_reported_as_the_named_attachment_failure()
+    {
+        var pods = new V1PodList
+        {
+            Items =
+            [
+                new V1Pod { Metadata = new V1ObjectMeta { Name = "res-1" }, Status = new V1PodStatus { Phase = "Pending" } },
+            ],
+        };
+        var raw = KubernetesWorkloadProjection.Build(
+            Deployment(generation: 5, observedGeneration: 5, replicas: 1, updated: 1, ready: 0),
+            null, pods, SandboxFailureOn("res-1"), jobs: [], podsRead: true, existingClaims: null);
+
+        var status = KubernetesStatusMapper.Map(raw);
+
+        status.Phase.Should().Be(WorkloadProviderPhase.Failed);
+        KubernetesStatusMapper.TryReadAttachmentMissing(status)!.NetworkName.Should().Be("vlan100-dhcp");
+    }
+
+    private static Corev1EventList SandboxFailureOn(string podName) => new()
+    {
+        Items =
+        [
+            new Corev1Event
+            {
+                InvolvedObject = new V1ObjectReference { Kind = "Pod", Name = podName },
+                Metadata = new V1ObjectMeta { Name = podName + ".sandbox" },
+                Reason = "FailedCreatePodSandBox",
+                Type = "Warning",
+                LastTimestamp = new DateTime(2026, 7, 29, 10, 0, 0, DateTimeKind.Utc),
+                Message = "Failed to create pod sandbox: rpc error: code = Unknown desc = [reeve/" + podName + "/8c0b]: error adding "
+                    + "container to network: Multus: failed to get network attachment definition vlan100-dhcp: "
+                    + "networkattachmentdefinitions.k8s.cni.cncf.io \"vlan100-dhcp\" not found",
+            },
+        ],
+    };
+
     private static WorkloadStatus Map(V1Deployment deployment)
         => KubernetesStatusMapper.Map(KubernetesWorkloadProjection.Build(
             deployment, null, RunningPods(1), events: null, jobs: [], podsRead: true, existingClaims: null));

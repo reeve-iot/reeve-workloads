@@ -66,6 +66,7 @@ internal static class KubernetesWorkloadProjection
             PodRestartCount = summary.RestartCount,
             ObservedImage = summary.ObservedImage,
             Events = MapEvents(events, deployment, daemonSet, podItems),
+            BlockedPodEvents = BlockedPodEvents(events, podItems),
             AllPodsRunning = summary.AllRunning,
             AnyPodFailed = summary.AnyFailed,
             HasPods = podItems.Count > 0,
@@ -172,8 +173,29 @@ internal static class KubernetesWorkloadProjection
             return [];
         }
 
-        var interestedNames = InterestedNames(deployment, daemonSet, pods);
+        return Project(items, InterestedNames(deployment, daemonSet, pods));
+    }
 
+    private static List<(DateTimeOffset At, string Reason, string Message, bool Warning)> BlockedPodEvents(
+        Corev1EventList? events, IList<V1Pod> pods)
+    {
+        if (events?.Items is not { Count: > 0 } items)
+        {
+            return [];
+        }
+
+        var blockedNames = pods
+            .Where(p => string.Equals(p.Status?.Phase, "Pending", StringComparison.Ordinal))
+            .Select(p => p.Metadata?.Name)
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+
+        return blockedNames.Count == 0 ? [] : Project(items, blockedNames);
+    }
+
+    private static List<(DateTimeOffset At, string Reason, string Message, bool Warning)> Project(
+        IList<Corev1Event> items, HashSet<string> interestedNames)
+    {
         var mapped = new List<(DateTimeOffset At, string Reason, string Message, bool Warning)>();
         foreach (var e in items)
         {
