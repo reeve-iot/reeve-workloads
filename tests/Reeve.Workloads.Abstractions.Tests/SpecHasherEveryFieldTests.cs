@@ -10,9 +10,9 @@ namespace Reeve.Workloads.Abstractions.Tests;
 
 public sealed class SpecHasherEveryFieldTests
 {
-    private const string EveryFieldGoldenHash = "43479b453e739c939696522e5fa265470331594572b4fe2c98d181a08672e902";
+    private const string EveryFieldGoldenHash = "32944c7d7613454c0e8b57b3b2de53064d9b45eeca3c73d9d6b532e9b0fc4865";
 
-    private const string EveryFieldWithReferencesGoldenHash = "45f037bce437833aed416b607301c8cf4f60afb8f4169d8ef75c0b5becd8dd0b";
+    private const string EveryFieldWithReferencesGoldenHash = "f116d74b8c4be4cf709e2a8d5875b5394d357d7f1a662b0b7a045c56437ab645";
 
     private static readonly Guid InstanceId = Guid.Parse("11111111-2222-3333-4444-555555555555");
 
@@ -50,6 +50,7 @@ public sealed class SpecHasherEveryFieldTests
             NodeSelector = new SortedDictionary<string, string>(StringComparer.Ordinal) { ["zone"] = "a", ["arch"] = "arm64" },
             Volumes = [.. spec.Volumes.Reverse()],
             ConfigMapMounts = [.. spec.ConfigMapMounts.Reverse()],
+            ScratchMounts = [.. spec.ScratchMounts.Reverse()],
             Env = [.. spec.Env.Reverse()],
             Network = spec.Network! with { Ports = [.. spec.Network!.Ports.Reverse()] },
             Privileges = spec.Privileges! with
@@ -85,6 +86,8 @@ public sealed class SpecHasherEveryFieldTests
         SpecHasher.Compute(spec with { UnsupportedPodPatch = null }).Should().NotBe(EveryFieldGoldenHash);
         SpecHasher.Compute(spec with { AppArmorProfile = null }).Should().NotBe(EveryFieldGoldenHash);
         SpecHasher.Compute(spec with { UserNamespace = false }).Should().NotBe(EveryFieldGoldenHash);
+        SpecHasher.Compute(spec with { ReadOnlyRootFilesystem = false }).Should().NotBe(EveryFieldGoldenHash);
+        SpecHasher.Compute(spec with { ScratchMounts = [] }).Should().NotBe(EveryFieldGoldenHash);
         SpecHasher.Compute(spec with { Health = spec.Health with { Http = null } }).Should().NotBe(EveryFieldGoldenHash);
     }
 
@@ -180,7 +183,8 @@ public sealed class SpecHasherEveryFieldTests
             Capabilities = ["NET_RAW", "NET_ADMIN"],
             Privileged = false,
             DevicePassthroughPrivileged = true,
-            RunAsRoot = true,
+            RunAsUser = 0,
+            RunAsGroup = 3000,
             FsGroup = 1000,
             TunDevice = true,
             DbusHostPath = "/run/dbus/system_bus_socket",
@@ -195,6 +199,7 @@ public sealed class SpecHasherEveryFieldTests
         },
         UserNamespace = true,
         AppArmorProfile = "reeve-profile",
+        ReadOnlyRootFilesystem = true,
         Volumes =
         [
             new ResolvedVolume { Id = "b", MountPath = "/b", Size = "2Gi", Criticality = VolumeCriticality.Critical, ResourceName = "pvc-b" },
@@ -204,6 +209,11 @@ public sealed class SpecHasherEveryFieldTests
         [
             new ResolvedConfigMapMount { MountPath = "/etc/z", ConfigMapName = "cm-z" },
             new ResolvedConfigMapMount { MountPath = "/etc/a", ConfigMapName = "cm-a" },
+        ],
+        ScratchMounts =
+        [
+            new ResolvedScratchMount { MountPath = "/tmp", Size = "64Mi", SizeBytes = 64L * 1024 * 1024 },
+            new ResolvedScratchMount { MountPath = "/run/app", Size = "1Mi", SizeBytes = 1024 * 1024 },
         ],
         Health = new WorkloadHealth
         {

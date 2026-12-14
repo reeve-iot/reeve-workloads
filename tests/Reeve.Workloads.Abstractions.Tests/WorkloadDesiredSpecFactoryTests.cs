@@ -182,6 +182,162 @@ public sealed class WorkloadDesiredSpecFactoryTests
     }
 
     [Fact]
+    public void Without_an_operator_user_the_spec_names_no_user_so_the_container_runs_as_its_images()
+    {
+        var spec = ComputeWith(MqttWorkload(), new Dictionary<string, string?>());
+
+        spec.Privileges.Should().BeNull();
+    }
+
+    [Fact]
+    public void The_operators_user_and_group_land_on_the_spec_and_move_its_hash()
+    {
+        var none = ComputeWith(MqttWorkload(), new Dictionary<string, string?>());
+        var user = ComputeWith(MqttWorkload(), new Dictionary<string, string?> { ["security.runAsUser"] = "1000" });
+        var both = ComputeWith(MqttWorkload(), new Dictionary<string, string?>
+        {
+            ["security.runAsUser"] = "1000",
+            ["security.runAsGroup"] = "2000",
+        });
+
+        user.Privileges!.RunAsUser.Should().Be(1000);
+        user.Privileges.RunAsRoot.Should().BeFalse();
+        both.Privileges!.RunAsGroup.Should().Be(2000);
+        user.SpecHash.Should().NotBe(none.SpecHash).And.NotBe(both.SpecHash);
+    }
+
+    [Fact]
+    public void A_manifests_root_suggestion_applies_until_the_operator_sets_another_user()
+    {
+        var wl = MqttWorkload() with { Privileges = new WorkloadPrivileges { RunAsRoot = true } };
+
+        ComputeWith(wl, new Dictionary<string, string?>()).Privileges!.RunAsUser.Should().Be(0);
+        var chosen = ComputeWith(wl, new Dictionary<string, string?> { ["security.runAsUser"] = "1000" }).Privileges!;
+        chosen.RunAsUser.Should().Be(1000);
+        chosen.RunAsRoot.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_manifests_volume_group_suggestion_gives_way_to_the_operators()
+    {
+        var wl = MqttWorkload() with { Privileges = new WorkloadPrivileges { FsGroup = 1000 } };
+
+        ComputeWith(wl, new Dictionary<string, string?>()).Privileges!.FsGroup.Should().Be(1000);
+        ComputeWith(wl, new Dictionary<string, string?> { ["security.fsGroup"] = "65540" }).Privileges!.FsGroup.Should().Be(65540);
+    }
+
+    [Fact]
+    public void The_operator_may_choose_root_for_a_workload_whose_manifest_did_not_suggest_it()
+    {
+        var spec = ComputeWith(MqttWorkload(), new Dictionary<string, string?> { ["security.runAsUser"] = "0" });
+
+        spec.Privileges!.RunAsRoot.Should().BeTrue();
+    }
+
+    [Fact]
+    public void A_required_run_as_user_resolves_only_from_the_operator_and_not_from_its_suggested_default()
+    {
+        var wl = MqttWorkload() with
+        {
+            Parameters = [new WorkloadParameter
+                { Name = "security.runAsUser", Type = WorkloadParameterType.Integer, Required = true, Default = "1000" }],
+        };
+
+        WorkloadParameterResolver.Resolve(wl, new Dictionary<string, string?>(), StandInProviders.Docker)
+            ["security.runAsUser"].Should().BeNull();
+        WorkloadParameterResolver.Resolve(wl, new Dictionary<string, string?> { ["security.runAsUser"] = "1000" }, StandInProviders.Docker)
+            ["security.runAsUser"].Should().Be("1000");
+    }
+
+    [Fact]
+    public void An_optional_run_as_user_resolves_to_its_suggested_default()
+    {
+        var wl = MqttWorkload() with
+        {
+            Parameters = [new WorkloadParameter
+                { Name = "security.runAsUser", Type = WorkloadParameterType.Integer, Default = "1000" }],
+        };
+
+        ComputeWith(wl, new Dictionary<string, string?>()).Privileges!.RunAsUser.Should().Be(1000);
+    }
+
+    [Theory]
+    [InlineData("security.runAsUser", "app")]
+    [InlineData("security.runAsGroup", "-1")]
+    [InlineData("security.fsGroup", "1000:1000")]
+    public void A_run_as_id_that_is_not_a_number_is_refused_and_names_its_parameter(string name, string value)
+    {
+        var act = () => WorkloadParameterResolver.Resolve(
+            MqttWorkload(), new Dictionary<string, string?> { [name] = value }, StandInProviders.Kubernetes);
+
+        act.Should().Throw<WorkloadParameterResolutionException>().Which.ParameterName.Should().Be(name);
+    }
+
+    [Fact]
+    public void A_group_without_a_user_is_refused_where_the_runtime_cannot_set_it_alone()
+    {
+        var values = new Dictionary<string, string?> { ["security.runAsGroup"] = "2000" };
+
+        var docker = () => WorkloadParameterResolver.Resolve(MqttWorkload(), values, StandInProviders.Docker);
+        docker.Should().Throw<WorkloadParameterResolutionException>()
+            .Which.Message.Should().Contain("security.runAsUser");
+        ComputeWith(MqttWorkload(), values, StandInProviders.Kubernetes).Privileges!.RunAsGroup.Should().Be(2000);
+    }
+
+    [Fact]
+    public void The_root_filesystem_stays_writable_until_the_operator_makes_it_read_only()
+    {
+        var writable = ComputeWith(MqttWorkload(), new Dictionary<string, string?>());
+        var readOnly = ComputeWith(MqttWorkload(), new Dictionary<string, string?> { ["security.readOnlyRootFilesystem"] = "true" });
+
+        writable.ReadOnlyRootFilesystem.Should().BeFalse();
+        readOnly.ReadOnlyRootFilesystem.Should().BeTrue();
+        readOnly.SpecHash.Should().NotBe(writable.SpecHash);
+    }
+
+    [Fact]
+    public void A_manifests_read_only_suggestion_applies_until_the_operator_turns_it_off()
+    {
+        var wl = MqttWorkload() with
+        {
+            Parameters = [new WorkloadParameter
+                { Name = "security.readOnlyRootFilesystem", Type = WorkloadParameterType.Boolean, Default = "true" }],
+        };
+
+        ComputeWith(wl, new Dictionary<string, string?>()).ReadOnlyRootFilesystem.Should().BeTrue();
+        ComputeWith(wl, new Dictionary<string, string?> { ["security.readOnlyRootFilesystem"] = "false" })
+            .ReadOnlyRootFilesystem.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_read_only_root_that_is_not_a_boolean_is_refused_and_names_its_parameter()
+    {
+        var act = () => WorkloadParameterResolver.Resolve(
+            MqttWorkload(), new Dictionary<string, string?> { ["security.readOnlyRootFilesystem"] = "yes" }, StandInProviders.Docker);
+
+        act.Should().Throw<WorkloadParameterResolutionException>().Which.ParameterName.Should().Be("security.readOnlyRootFilesystem");
+    }
+
+    [Fact]
+    public void Scratch_directories_land_on_the_spec_in_order_with_their_size_in_bytes()
+    {
+        var wl = MqttWorkload() with
+        {
+            Scratch =
+            [
+                new WorkloadScratchMount { MountPath = "/tmp", Size = "64Mi" },
+                new WorkloadScratchMount { MountPath = "/run/app", Size = "1M" },
+            ],
+        };
+
+        var spec = ComputeWith(wl, new Dictionary<string, string?>());
+
+        spec.ScratchMounts.Select(m => (m.MountPath, m.Size, m.SizeBytes))
+            .Should().Equal(("/tmp", "64Mi", 64L * 1024 * 1024), ("/run/app", "1M", 1_000_000L));
+        spec.SpecHash.Should().NotBe(ComputeWith(MqttWorkload(), new Dictionary<string, string?>()).SpecHash);
+    }
+
+    [Fact]
     public void A_stored_AppArmor_profile_on_a_provider_that_cannot_render_it_is_ignored()
         => Compute(MqttWorkload(), resolved: new Dictionary<string, string?> { ["security.appArmorProfile"] = "reeve-bluetooth" },
                 provider: StandInProviders.Manual)

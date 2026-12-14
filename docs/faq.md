@@ -108,9 +108,9 @@ Fix: none needed. It does not appear once the history table exists.
 
 Symptom: the updated workload cannot write files that exist in one of its volumes.
 
-Cause: before creating a container, the Docker provider hands the workload's named volumes to `privileges.fsGroup` with
-a short-lived helper container from the workload's own image (which therefore needs `sh`, `find`, `chgrp` and `chmod`,
-or the apply is refused), skipping a volume whose root already has the right group and mode. A previous version of the
+Cause: before creating a container, the Docker provider hands the workload's named volumes to its volume group
+(`security.fsGroup`) with a short-lived helper container that runs a pinned busybox image, skipping a volume whose root
+already has the right group and mode. A previous version of the
 workload that is still running during that pass and writes files as root can leave files the pass does not see. The root
 already matches, so they stay unwritable until the volume is next found mismatched.
 

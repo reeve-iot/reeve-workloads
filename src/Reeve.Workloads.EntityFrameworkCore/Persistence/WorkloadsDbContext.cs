@@ -260,6 +260,7 @@ public class WorkloadsDbContext : DbContext
                     });
                     spec.ComplexCollection(workload => workload.Volumes);
                     spec.ComplexCollection(workload => workload.ConfigMapMounts);
+                    spec.ComplexCollection(workload => workload.ScratchMounts);
                     spec.ComplexProperty(workload => workload.Health, health => health.ComplexProperty(h => h.Http));
                     spec.ComplexProperty(workload => workload.Observability, observability => observability.ComplexProperty(o => o.Metrics));
                     spec.ComplexCollection(workload => workload.Env);

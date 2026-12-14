@@ -126,7 +126,36 @@ public static class ReservedParameterDescriptorProjector
             };
         }
 
-        return descriptor;
+        return DescribeSecurity(name, descriptor) ?? descriptor;
+    }
+
+    private static WorkloadReservedParameterDescriptor? DescribeSecurity(
+        string name, WorkloadReservedParameterDescriptor descriptor)
+    {
+        var hint = name switch
+        {
+            WorkloadParameterResolver.RunAsUserParameterName =>
+                "The numeric user ID the container runs as on this host. Leave it empty to run as the user the image "
+                + "names, which may be root; 0 runs it as root.",
+            WorkloadParameterResolver.RunAsGroupParameterName =>
+                "The numeric primary group ID the container runs as. Leave it empty for the image's group.",
+            WorkloadParameterResolver.FsGroupParameterName =>
+                "The numeric group ID that owns the workload's volumes and that the container joins, so it can write "
+                + "them whatever its user. Leave it empty to leave ownership alone.",
+            WorkloadParameterResolver.ReadOnlyRootFilesystemParameterName =>
+                "Mount the container's root filesystem read-only. The workload can still write its volumes and its "
+                + "scratch directories; turn it off if it fails writing anywhere else.",
+            _ => null,
+        };
+
+        if (hint is null)
+        {
+            return null;
+        }
+
+        return string.Equals(name, WorkloadParameterResolver.ReadOnlyRootFilesystemParameterName, StringComparison.Ordinal)
+            ? descriptor with { Hint = hint, Renderable = true, Default = descriptor.Default ?? "false" }
+            : descriptor with { Hint = hint, Renderable = true };
     }
 
     private static void AddDeviceKeys(WorkloadManifest workload, List<WorkloadReservedParameterDescriptor> descriptors)

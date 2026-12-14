@@ -62,6 +62,8 @@ public static class WorkloadDeploymentParameterScope
         }
         declaredNames.Add(WorkloadParameterResolver.UserNamespaceParameterName);
         declaredNames.Add(WorkloadParameterResolver.AppArmorProfileParameterName);
+        declaredNames.UnionWith(WorkloadRunAs.ParameterNames);
+        declaredNames.Add(WorkloadParameterResolver.ReadOnlyRootFilesystemParameterName);
 
         if (workload.Privileges is { } privileges)
         {

@@ -77,7 +77,7 @@ public sealed class DockerPreflightDeviceGroupTests
             {
                 JoinsDeviceGroups = joins,
                 DeviceGroupIds = gids,
-                RunAsRoot = runAsRoot,
+                RunAsUser = runAsRoot ? 0 : null,
                 DevicePaths = new[] { RenderNode },
             }),
             CancellationToken.None);

@@ -33,6 +33,7 @@ internal static class StandInProviders
         SchedulesAcrossNodes = false,
         ReadsStatusInBatches = true,
         SupportsAppArmorProfiles = true,
+        SetsGroupOnlyWithUser = true,
     };
 
     public static WorkloadProviderDescriptor Manual { get; } = new()
@@ -43,6 +44,7 @@ internal static class StandInProviders
         Materializes = false,
         SchedulesAcrossNodes = false,
         DevicePassthroughRequiresPrivileged = true,
+        SetsGroupOnlyWithUser = true,
     };
 
     public static WorkloadProviderDescriptor For(WorkloadProviderId id)

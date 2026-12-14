@@ -230,6 +230,14 @@ or use `connectionMode: remoteKubeconfig`.
   losing that node strands the volume. That is expected on a single node. For high availability, use a network or
   replicated class with immediate binding. A class that does not exist warns (`storageclass-missing`) and the claim
   stays `Pending` until it does.
+- Run-as user. Without a `security.runAsUser`, a container runs as the user its image names and gets no
+  `runAsNonRoot`. The kubelet then starts it whatever that user is. A namespace at Pod Security Admission level
+  `restricted` refuses such a pod, and the `psa-enforcement` preflight check says so; set a non-zero user there.
+- Read-only root and scratch. `security.readOnlyRootFilesystem` sets the container's `readOnlyRootFilesystem`.
+  Each `scratch` directory of a manifest is an `emptyDir` with `medium: Memory` and its size as `sizeLimit`. Its
+  bytes count against the container's memory limit, and the kubelet evicts the pod when it fills past the limit.
+  An `unsupportedPodPatch` may not make the root writable again when the operator made it read-only, nor raise a
+  scratch directory's `sizeLimit`.
 - User namespaces. The reserved `security.userNamespace` parameter runs a workload in its own user namespace. It
   needs Kubernetes 1.33 or newer and nodes whose runtime, kernel and volumes support it. A workload on the host
   network, or one that binds a device (which runs privileged on Kubernetes), runs without it, and the preflight

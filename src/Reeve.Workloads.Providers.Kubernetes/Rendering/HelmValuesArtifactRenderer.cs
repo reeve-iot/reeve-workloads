@@ -46,7 +46,8 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         AppendMetrics(sb, spec.Observability);
         AppendPersistence(sb, spec);
         AppendConfigMaps(sb, spec);
-        AppendSecurity(sb, spec.Privileges, spec.AppArmorProfile);
+        AppendScratch(sb, spec);
+        AppendSecurity(sb, spec.Privileges, spec.AppArmorProfile, spec.ReadOnlyRootFilesystem);
         AppendNodeLocalState(sb, spec.Privileges);
         AppendHostPaths(sb, spec.Privileges);
         AppendNodeSelector(sb, spec);
@@ -232,6 +233,30 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         }
     }
 
+    private static void AppendScratch(StringBuilder sb, WorkloadDesiredSpec spec)
+    {
+        if (spec.ScratchMounts.Count == 0)
+        {
+            return;
+        }
+
+        sb.Append("scratch:\n");
+        foreach (var m in spec.ScratchMounts.OrderBy(m => m.MountPath, StringComparer.Ordinal))
+        {
+            sb.Append("  - mountPath: ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(m.MountPath)).Append('\n');
+            sb.Append("    medium: Memory\n");
+            sb.Append("    sizeLimit: ").Append(WorkloadArtifactEscaping.YamlScalar(m.Size)).Append('\n');
+        }
+    }
+
+    private static void AppendReadOnlyRootFilesystem(StringBuilder sb, bool readOnlyRootFilesystem)
+    {
+        if (readOnlyRootFilesystem)
+        {
+            sb.Append("  readOnlyRootFilesystem: true\n");
+        }
+    }
+
     private static void AppendAppArmorProfile(StringBuilder sb, string appArmorProfile)
     {
         sb.Append("  appArmorProfile:\n");
@@ -239,22 +264,38 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         sb.Append("    localhostProfile: ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(appArmorProfile)).Append('\n');
     }
 
-    private static void AppendSecurity(StringBuilder sb, ResolvedPrivileges? priv, string? appArmorProfile)
+    private static void AppendSecurity(
+        StringBuilder sb, ResolvedPrivileges? priv, string? appArmorProfile, bool readOnlyRootFilesystem)
     {
         if (priv is null)
         {
-            if (appArmorProfile is not null)
+            if (appArmorProfile is not null || readOnlyRootFilesystem)
             {
                 sb.Append("securityContext:\n");
-                AppendAppArmorProfile(sb, appArmorProfile);
+                AppendReadOnlyRootFilesystem(sb, readOnlyRootFilesystem);
+                if (appArmorProfile is not null)
+                {
+                    AppendAppArmorProfile(sb, appArmorProfile);
+                }
             }
 
             return;
         }
 
         sb.Append("securityContext:\n");
+        AppendReadOnlyRootFilesystem(sb, readOnlyRootFilesystem);
         sb.Append("  privileged: ").Append(priv.EffectivePrivileged ? "true" : "false").Append('\n');
-        sb.Append("  runAsNonRoot: ").Append(priv.RunAsRoot ? "false" : "true").Append('\n');
+        if (priv.RunAsUser is { } user)
+        {
+            sb.Append("  runAsUser: ").Append(user.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            sb.Append("  runAsNonRoot: ").Append(user == 0 ? "false" : "true").Append('\n');
+        }
+
+        if (priv.RunAsGroup is { } group)
+        {
+            sb.Append("  runAsGroup: ").Append(group.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        }
+
         AppendCapabilities(sb, priv);
 
         if (appArmorProfile is not null)

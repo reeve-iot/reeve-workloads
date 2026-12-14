@@ -125,8 +125,10 @@ public static class WorkloadDesiredSpecFactory
             UserNamespaceSkippedForHostNetwork = userNamespaceSkipped,
             UserNamespaceSkippedForDevicePassthrough = userNamespaceSkippedForDevices,
             AppArmorProfile = provider.SupportsAppArmorProfiles ? WorkloadParameterResolver.AppArmorProfile(resolvedParameters) : null,
+            ReadOnlyRootFilesystem = WorkloadParameterResolver.IsReadOnlyRootFilesystem(resolvedParameters),
             Volumes = volumes,
             ConfigMapMounts = configMapMounts,
+            ScratchMounts = ResolveScratchMounts(workload),
             Health = workload.Health,
             Observability = workload.Observability,
             Env = env,
@@ -383,9 +385,14 @@ public static class WorkloadDesiredSpecFactory
         WorkloadManifest workload, WorkloadProviderDescriptor provider, string pluginTypeId,
         IReadOnlyDictionary<string, string?> resolved)
     {
+        var identity = WorkloadRunAs.Resolve(workload, name => resolved.GetValueOrDefault(name));
         var priv = workload.Privileges;
         if (priv is null)
-            return null;
+        {
+            return identity.IsEmpty
+                ? null
+                : new ResolvedPrivileges { RunAsUser = identity.User, RunAsGroup = identity.Group, FsGroup = identity.FsGroup };
+        }
 
         var caps = priv.Capabilities.Select(CapabilityWire).ToList();
         var dbusPath = priv.HostDbus ? ResolveDbusHostPath(resolved) : null;
@@ -399,8 +406,9 @@ public static class WorkloadDesiredSpecFactory
             Privileged = priv.Privileged,
             DevicePassthroughPrivileged = !priv.Privileged
                 && WorkloadDevicePassthrough.NeedsPrivileged(provider, devices.Paths.Distinct().Count()),
-            RunAsRoot = priv.RunAsRoot,
-            FsGroup = priv.FsGroup,
+            RunAsUser = identity.User,
+            RunAsGroup = identity.Group,
+            FsGroup = identity.FsGroup,
             TunDevice = priv.TunDevice,
             CallsBackendRest = priv.CallsBackendRest,
             DbusHostPath = dbusPath,
@@ -534,6 +542,19 @@ public static class WorkloadDesiredSpecFactory
 
         return declaredOk ? declared : @override;
     }
+
+    private static List<ResolvedScratchMount> ResolveScratchMounts(WorkloadManifest workload)
+        => workload.Scratch
+            .Select(m => new ResolvedScratchMount
+            {
+                MountPath = m.MountPath,
+                Size = m.Size,
+                SizeBytes = StorageQuantity.TryParseBytes(m.Size, out var bytes) && bytes > 0
+                    ? bytes
+                    : throw new InvalidOperationException(
+                        $"scratch '{m.MountPath}' has size '{m.Size}', which the manifest parser refuses; the manifest was not parsed by it."),
+            })
+            .ToList();
 
     private static List<ResolvedConfigMapMount> ResolveConfigMapMounts(
         WorkloadManifest workload, IReadOnlyDictionary<string, string?> resolved)

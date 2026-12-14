@@ -552,7 +552,7 @@ public sealed class KubernetesWorkloadRendererTests
         var r = Renderer.Render(Spec(privileges: new ResolvedPrivileges
         {
             Privileged = true,
-            RunAsRoot = true,
+            RunAsUser = 0,
             Capabilities = new[] { "NET_ADMIN", "NET_RAW" },
         }), Ctx);
 
@@ -569,7 +569,7 @@ public sealed class KubernetesWorkloadRendererTests
     {
         var r = Renderer.Render(Spec(privileges: new ResolvedPrivileges
         {
-            RunAsRoot = true,
+            RunAsUser = 0,
             Capabilities = new[] { "NET_ADMIN", "NET_RAW", "SETUID", "SETGID" },
         }), Ctx);
 
@@ -600,7 +600,8 @@ public sealed class KubernetesWorkloadRendererTests
         sc!.Capabilities.Drop.Should().Contain("ALL");
         sc.Capabilities.Add.Should().BeNull();
         sc.AllowPrivilegeEscalation.Should().Be(false);
-        sc.RunAsNonRoot.Should().Be(true);
+        sc.RunAsNonRoot.Should().BeNull();
+        sc.RunAsUser.Should().BeNull();
         sc.Privileged.Should().NotBe(true);
     }
 
@@ -641,13 +642,37 @@ public sealed class KubernetesWorkloadRendererTests
         var sc = Container(r).SecurityContext;
         sc!.Capabilities.Drop.Should().Contain("ALL");
         sc.AllowPrivilegeEscalation.Should().Be(false);
+        sc.RunAsNonRoot.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(1000, null)]
+    [InlineData(1000, 2000)]
+    public void An_operator_user_is_the_containers_user_and_marks_it_non_root(int user, int? group)
+    {
+        var r = Renderer.Render(Spec(privileges: new ResolvedPrivileges { RunAsUser = user, RunAsGroup = group }), Ctx);
+
+        var sc = Container(r).SecurityContext!;
+        sc.RunAsUser.Should().Be(user);
+        sc.RunAsGroup.Should().Be(group);
         sc.RunAsNonRoot.Should().Be(true);
+    }
+
+    [Fact]
+    public void A_group_without_a_user_sets_only_the_group()
+    {
+        var r = Renderer.Render(Spec(privileges: new ResolvedPrivileges { RunAsGroup = 2000 }), Ctx);
+
+        var sc = Container(r).SecurityContext!;
+        sc.RunAsGroup.Should().Be(2000);
+        sc.RunAsUser.Should().BeNull();
+        sc.RunAsNonRoot.Should().BeNull();
     }
 
     [Fact]
     public void A_privileged_spec_keeps_privileged_and_does_not_force_runAsNonRoot()
     {
-        var r = Renderer.Render(Spec(privileges: new ResolvedPrivileges { Privileged = true, RunAsRoot = true }), Ctx);
+        var r = Renderer.Render(Spec(privileges: new ResolvedPrivileges { Privileged = true, RunAsUser = 0 }), Ctx);
 
         var sc = Container(r).SecurityContext;
         sc!.Privileged.Should().Be(true);
@@ -868,10 +893,35 @@ public sealed class KubernetesWorkloadRendererTests
 
         var sc = Container(r).SecurityContext;
         sc.Should().NotBeNull();
-        sc!.RunAsNonRoot.Should().Be(true);
-        sc.AllowPrivilegeEscalation.Should().Be(false);
+        sc!.AllowPrivilegeEscalation.Should().Be(false);
         sc.Capabilities!.Drop.Should().Contain("ALL");
         sc.SeccompProfile!.Type.Should().Be("RuntimeDefault");
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, true)]
+    public void The_root_filesystem_is_read_only_exactly_when_the_operator_set_it(bool readOnly, bool? rendered)
+        => Container(Renderer.Render(Spec() with { ReadOnlyRootFilesystem = readOnly }, Ctx))
+            .SecurityContext!.ReadOnlyRootFilesystem.Should().Be(rendered);
+
+    [Fact]
+    public void Each_scratch_directory_is_a_memory_emptyDir_bounded_by_its_size_and_mounted_at_its_path()
+    {
+        var r = Renderer.Render(Spec() with
+        {
+            ScratchMounts =
+            [
+                new ResolvedScratchMount { MountPath = "/tmp", Size = "64Mi", SizeBytes = 67108864 },
+                new ResolvedScratchMount { MountPath = "/run/app", Size = "1Mi", SizeBytes = 1048576 },
+            ],
+        }, Ctx);
+
+        var scratch = PodSpec(r).Volumes!.Where(v => v.EmptyDir is not null).ToList();
+        scratch.Select(v => (v.EmptyDir!.Medium, v.EmptyDir.SizeLimit!.ToString()))
+            .Should().Equal(("Memory", "64Mi"), ("Memory", "1Mi"));
+        Container(r).VolumeMounts!.Where(m => scratch.Any(v => v.Name == m.Name)).Select(m => m.MountPath)
+            .Should().Equal("/tmp", "/run/app");
     }
 
     [Fact]
@@ -908,7 +958,7 @@ public sealed class KubernetesWorkloadRendererTests
         sc.RunAsUser.Should().BeNull();
         sc.RunAsGroup.Should().BeNull();
         sc.RunAsNonRoot.Should().BeNull();
-        Container(r).SecurityContext!.RunAsNonRoot.Should().Be(true);
+        Container(r).SecurityContext!.RunAsNonRoot.Should().BeNull();
     }
 
     [Fact]
@@ -926,7 +976,7 @@ public sealed class KubernetesWorkloadRendererTests
     [Fact]
     public void No_volume_group_renders_no_fsGroup_so_an_existing_workload_does_not_reconcile_on_upgrade()
     {
-        var r = Renderer.Render(Spec(privileges: new ResolvedPrivileges { RunAsRoot = true }, volumes: new[] { DataVolume() }), Ctx);
+        var r = Renderer.Render(Spec(privileges: new ResolvedPrivileges { RunAsUser = 0 }, volumes: new[] { DataVolume() }), Ctx);
 
         PodSpec(r).SecurityContext.Should().BeNull();
     }

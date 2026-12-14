@@ -596,7 +596,8 @@ public sealed class WorkloadParameterResolverTests
 
         resolved.Keys.Should().BeEquivalentTo(new[] { "acc", "acc[0]", "acc[1]", "acc[2]",
             "resources.requests.cpu", "resources.requests.memory", "resources.limits.cpu", "resources.limits.memory",
-            "nodeSelector", "security.userNamespace", "security.appArmorProfile" });
+            "nodeSelector", "security.userNamespace", "security.appArmorProfile",
+            "security.runAsUser", "security.runAsGroup", "security.fsGroup", "security.readOnlyRootFilesystem" });
     }
 
     [Fact]

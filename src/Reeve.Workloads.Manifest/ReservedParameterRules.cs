@@ -6,17 +6,17 @@ namespace Reeve.Workloads.Manifest;
 internal static class ReservedParameterRules
 {
     internal static void Validate(
-        WorkloadParameter p, WorkloadParameterType expectedType, int index, string path, List<DeploymentValidationError> errs)
+        WorkloadManifest workload, WorkloadParameter p, WorkloadParameterType expectedType, int index, string path,
+        List<DeploymentValidationError> errs)
     {
-        var requiredIsAllowed = string.Equals(
-            p.Name, WorkloadParameterResolver.NodeSelectorParameterName, StringComparison.Ordinal);
+        var requiredIsAllowed = WorkloadReservedParameters.OperatorRequirable.Contains(p.Name);
         var setsSwitchKey = p.Widget is not null || p.EnumLabels is not null || p.Reveals is not null;
         var violates = (p.Required && !requiredIsAllowed) || p.Type != expectedType || setsSwitchKey;
         if (violates)
         {
             errs.Add(new(
                 $"{path}.parameters[{index}]",
-                $"parameter '{p.Name}' reuses a reserved synthesized name; only 'default'/'hint' may be overridden (type/required/visibility, including 'widget', 'enumLabels' and 'reveals', are fixed).",
+                $"parameter '{p.Name}' reuses a reserved synthesized name; only 'default'/'hint' may be overridden, and 'required' only on {string.Join(", ", WorkloadReservedParameters.OperatorRequirable.Order(StringComparer.Ordinal))} (type and visibility, including 'widget', 'enumLabels' and 'reveals', are fixed).",
                 DeploymentValidationCodes.ReservedParameterOverride));
         }
 
@@ -44,10 +44,29 @@ internal static class ReservedParameterRules
                 DeploymentValidationCodes.ReservedParameterOverride));
         }
 
+        RejectSecondSuggestion(workload, p, index, path, errs);
+
         if (p.Name.StartsWith("existingClaim.", StringComparison.Ordinal) && p.Default is not null)
         {
             errs.Add(new($"{path}.parameters[{index}]",
                 $"parameter '{p.Name}' may not declare a default: a restore binding names an existing volume and only the operator may choose it.",
+                DeploymentValidationCodes.ReservedParameterOverride));
+        }
+    }
+
+    private static void RejectSecondSuggestion(
+        WorkloadManifest workload, WorkloadParameter p, int index, string path, List<DeploymentValidationError> errs)
+    {
+        var suggestedBy = p.Name switch
+        {
+            WorkloadParameterResolver.RunAsUserParameterName when workload.Privileges?.RunAsRoot == true => "privileges.runAsRoot",
+            WorkloadParameterResolver.FsGroupParameterName when workload.Privileges?.FsGroup is not null => "privileges.fsGroup",
+            _ => null,
+        };
+        if (suggestedBy is not null)
+        {
+            errs.Add(new($"{path}.parameters[{index}]",
+                $"parameter '{p.Name}' is already suggested by {suggestedBy}; declare one or the other.",
                 DeploymentValidationCodes.ReservedParameterOverride));
         }
     }

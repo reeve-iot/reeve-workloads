@@ -62,4 +62,21 @@ public sealed class WorkloadPrivilegeRequirementsAppArmorTests
         WorkloadPrivilegeRequirements.FromWorkload(Workload(), resolved, StandInProviders.Manual)
             .AppArmorProfile.Should().BeNull();
     }
+
+    [Theory]
+    [InlineData(false, "0", true)]
+    [InlineData(true, "1000", false)]
+    [InlineData(true, null, true)]
+    [InlineData(false, null, false)]
+    public void Running_as_root_is_read_from_the_resolved_user_not_the_manifests_suggestion(
+        bool suggestsRoot, string? operatorUser, bool runsAsRoot)
+    {
+        var workload = Workload() with { Privileges = new WorkloadPrivileges { RunAsRoot = suggestsRoot } };
+        var resolved = new Dictionary<string, string>();
+        if (operatorUser is not null)
+            resolved["security.runAsUser"] = operatorUser;
+
+        WorkloadPrivilegeRequirements.FromWorkload(workload, resolved, StandInProviders.Docker)
+            .RunAsRoot.Should().Be(runsAsRoot);
+    }
 }

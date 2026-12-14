@@ -84,7 +84,7 @@ public sealed class DockerSpecHashParityTests
         docker.Should().NotBe(k8sA, "the ONLY changed input was Provider");
     }
 
-    private const string DockerGoldenHash = "bc86e84390f0895e3c4322fd872fda916cd7173318c2ee99d7590bc3b1028833";
+    private const string DockerGoldenHash = "2c9283107c0523b5fd8aa6dc53451f7a45a54b3019afa33ebcc517fce4177ef4";
 
     [Fact]
     public void Docker_spec_hash_is_stable()
@@ -92,8 +92,8 @@ public sealed class DockerSpecHashParityTests
         SpecHasher.Compute(BaseSpec(StandInProviders.DockerId)).Should().Be(DockerGoldenHash);
     }
 
-    private const string DockerWithTokenEnvHash = "df4d4b47b976080dc81407676276fccf1940773e366c43c5e3b7eaab171c22a8";
-    private const string DockerWithoutTokenEnvHash = "a7751e3004d1f5e5a491d9e3c9db45821f50ea483f4137557b94ca27f5e613a7";
+    private const string DockerWithTokenEnvHash = "35b38f4de92afbc24f04a36b026c5f3e37959ed1907a1e6523180b9abf3ce251";
+    private const string DockerWithoutTokenEnvHash = "26f4766dfcd3b7f6b67c155dd7549f4455d2b680d8fbf41ef9b56cebf2a4208b";
 
     [Fact]
     public void A_docker_spec_declaring_the_token_env_keeps_its_hash()

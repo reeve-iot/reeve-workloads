@@ -22,5 +22,6 @@ public static class ManualProvider
         Materializes = false,
         SchedulesAcrossNodes = false,
         DevicePassthroughRequiresPrivileged = true,
+        SetsGroupOnlyWithUser = true,
     };
 }

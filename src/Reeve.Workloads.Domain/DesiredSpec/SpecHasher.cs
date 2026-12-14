@@ -17,11 +17,12 @@ public static class SpecHasher
     /// persisted spec hash and to every container label stamped from one, so it is declared, never derived.</summary>
     public const string GroupIdCanonicalKey = "pluginTypeId";
 
-    /// <summary>The version of the runtime hardening the providers render around a spec (non-root user,
+    /// <summary>The version of the runtime hardening the providers render around a spec (the run-as user,
     /// <c>no-new-privileges</c>, no ServiceAccount token, the node-local state mount). It is hashed so that raising it
     /// re-applies every workload once: the engine applies only on a hash change, and a workload left running under an
-    /// older baseline would keep the privileges the newer one takes away. 2 is the 1.2.0 audit baseline.</summary>
-    internal const int SecurityBaseline = 2;
+    /// older baseline would keep the privileges the newer one takes away. 2 is the 1.2.0 audit baseline; 3 runs a
+    /// container as the user the operator sets, or as its image's, instead of a fixed non-root fallback.</summary>
+    internal const int SecurityBaseline = 3;
 
     /// <summary>A <see cref="ResolvedEnvKind.SpecHash"/> env is hashed by name only, so this may be called BEFORE
     /// the spec's own SpecHash is filled in. Returns lowercase hex, no prefix.</summary>
@@ -76,6 +77,11 @@ public static class SpecHasher
 
             WriteVolumes(w, spec);
             WriteConfigMapMounts(w, spec);
+
+            if (spec.ReadOnlyRootFilesystem)
+                w.WriteBoolean("readOnlyRootFilesystem", true);
+
+            WriteScratchMounts(w, spec);
             WriteHealth(w, spec.Health);
 
             if (spec.Observability?.Metrics is { } metrics)
@@ -111,7 +117,10 @@ public static class SpecHasher
 
             // spec-hash-excluded: ResolvedPrivileges.CallsBackendRest -- security-bearing but not a rendering input; it is read only as a privilege requirement.
             // spec-hash-excluded: ResolvedPrivileges.EffectivePrivileged -- derived from Privileged and DevicePassthroughPrivileged, both hashed above.
+            // spec-hash-excluded: ResolvedPrivileges.RunAsRoot -- derived from RunAsUser, which is hashed above.
             // spec-hash-excluded: ResolvedPrivileges.JoinsDeviceGroups -- the requirement FACT that a slot bound a device. The GIDs it produces are the rendering input, and those are hashed above.
+
+            // spec-hash-excluded: ResolvedScratchMount.SizeBytes -- derived from Size, which is hashed.
 
             // spec-hash-excluded: ResolvedVolume.ResourceName -- on a restore this is the RETAINED physical claim name; a rebind of the name must not roll the pod.
             // spec-hash-excluded: ResolvedVolume.ExistingClaim -- informational: whether the claim was adopted or created changes nothing in the rendered pod.
@@ -121,6 +130,23 @@ public static class SpecHasher
         }
 
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    private static void WriteScratchMounts(Utf8JsonWriter w, WorkloadDesiredSpec spec)
+    {
+        if (spec.ScratchMounts.Count == 0)
+            return;
+
+        w.WriteStartArray("scratchMounts");
+        foreach (var mount in spec.ScratchMounts.OrderBy(m => m.MountPath, StringComparer.Ordinal))
+        {
+            w.WriteStartObject();
+            w.WriteString("mountPath", mount.MountPath);
+            w.WriteString("size", mount.Size);
+            w.WriteEndObject();
+        }
+
+        w.WriteEndArray();
     }
 
     private static void WriteParameterReferences(Utf8JsonWriter w, IReadOnlyDictionary<string, string?>? parameterReferencesForHash)
@@ -195,7 +221,10 @@ public static class SpecHasher
         w.WriteBoolean("privileged", priv.Privileged);
         if (priv.DevicePassthroughPrivileged)
             w.WriteBoolean("devicePassthroughPrivileged", true);
-        w.WriteBoolean("runAsRoot", priv.RunAsRoot);
+        if (priv.RunAsUser is { } runAsUser)
+            w.WriteNumber("runAsUser", runAsUser);
+        if (priv.RunAsGroup is { } runAsGroup)
+            w.WriteNumber("runAsGroup", runAsGroup);
         if (priv.FsGroup is { } fsGroup)
             w.WriteNumber("fsGroup", fsGroup);
         w.WriteBoolean("tunDevice", priv.TunDevice);

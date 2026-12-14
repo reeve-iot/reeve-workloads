@@ -71,14 +71,14 @@ internal sealed class DockerPrivilegeRenderer : IDockerPrivilegeRenderer
 
     internal static string AppArmorSecurityOption(string profile) => $"apparmor={profile}";
 
-    /// <summary>The user a container runs as when <see cref="ResolvedPrivileges.RunAsRoot"/> is not consented and the
-    /// image does not name a numeric non-root user of its own.</summary>
-    internal const string NonRootFallbackUser = "65532:65532";
-
-    /// <summary><c>"0"</c> when running as root is consented; otherwise <see langword="null"/>, which means the
-    /// container must run as a non-root user and <see cref="DockerImageUserPolicy"/> decides which one from the
-    /// image.</summary>
-    internal static string? ContainerUser(ResolvedPrivileges? priv) => priv?.RunAsRoot == true ? "0" : null;
+    /// <summary>The <c>user</c> a container runs as: the operator's <c>security.runAsUser</c>, with
+    /// <c>security.runAsGroup</c> when set, or <see langword="null"/> to run as the user the image names.</summary>
+    internal static string? ContainerUser(ResolvedPrivileges? priv) => priv?.RunAsUser switch
+    {
+        null => null,
+        { } user when priv.RunAsGroup is { } group => string.Create(CultureInfo.InvariantCulture, $"{user}:{group}"),
+        { } user => user.ToString(CultureInfo.InvariantCulture),
+    };
 
     private static List<string> Binds(ResolvedPrivileges priv)
     {

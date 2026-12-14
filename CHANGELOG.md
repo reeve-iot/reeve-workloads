@@ -4,10 +4,58 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.7.0 - 2026-12-14
+
+The user, group and read-only root of a container are the operator's choice. A manifest suggests them and may ask
+for them, and no provider reads the image to decide.
+
+### Breaking changes
+
+- The security baseline in the spec hash is 3, so every workload is applied once more after the upgrade.
+- No provider reads the image to decide the user a container runs as. A container with no `security.runAsUser` runs
+  as the user its image names, which may be root. Docker no longer inspects the image, refuses a named `USER` or falls
+  back to `65532:65532`, and Compose artifacts name a `user:` only when one is set. Kubernetes sets `runAsUser`,
+  `runAsGroup` and `runAsNonRoot` only from the operator's values: `runAsNonRoot` is true for a non-zero user, false
+  for user 0 and absent without a user.
+- `ResolvedPrivileges.RunAsRoot` is computed from `RunAsUser` and can no longer be set.
+
+### Added
+
+- The reserved parameters `security.runAsUser`, `security.runAsGroup` and `security.fsGroup` exist on every workload
+  and every provider. With them the operator sets the user, the primary group and the volume group a container runs
+  with. A manifest may declare them with a default and `required: true`; a required one resolves only from the
+  operator's value, and its default is what the host offers in its form. `nodeSelector` follows the same rule.
+- `ResolvedPrivileges.RunAsUser` and `RunAsGroup` carry the resolved user and group, and the spec hash covers them.
+  The stored update documents keep writing `runAsRoot` for a replica of the previous release.
+- The reserved parameter `security.readOnlyRootFilesystem`, a boolean that is false by default, makes the root
+  filesystem of a container read-only on Docker, Compose, Kubernetes and Helm values. A manifest may declare it with a
+  `true` default; the operator's value wins. `WorkloadDesiredSpec.ReadOnlyRootFilesystem` carries it and the spec hash
+  covers it.
+- A workload may declare `scratch` directories: `[{ "mountPath": "/tmp", "size": "64Mi" }]`. Each is memory-backed
+  and bounded by its size: a `tmpfs` on Docker and Compose, an `emptyDir` with `medium: Memory` and a `sizeLimit` on
+  Kubernetes and in Helm values. A mount path must be absolute, without `..`, and unique among the workload's volumes
+  and scratch directories (`DEPLOYMENT_DUPLICATE_MOUNT_PATH`); the size must be a positive quantity.
+  `WorkloadDesiredSpec.ScratchMounts` and `ResolvedScratchMount` carry them, and the spec hash covers them.
+- The wizard hints for `security.runAsUser`, `security.runAsGroup`, `security.fsGroup` and
+  `security.readOnlyRootFilesystem` are renderable on every provider.
+- The migration `WorkloadOperatorSecurityContext` adds the run-as identity, the read-only root and the scratch
+  directories to the stored update documents. A document without scratch directories or a read-only root keeps the
+  previous release's shape.
+- `WorkloadProviderDescriptor.SetsGroupOnlyWithUser`. Docker and Manual set it, because `user: uid:gid` cannot name a
+  group alone, so a `security.runAsGroup` without a `security.runAsUser` is refused at resolution with a message that
+  names both.
 
 ### Changed
 
+- `privileges.runAsRoot` and `privileges.fsGroup` are a manifest's suggestions for `security.runAsUser` (0) and
+  `security.fsGroup`. They apply while the operator sets nothing and give way to the operator's value. A manifest that
+  sets one of them and also declares the matching reserved parameter is refused. The privilege requirements read root
+  and the volume group from the resolved values.
+- The Kubernetes `psa-enforcement` preflight reports, under `restricted`, every workload without a non-root
+  `security.runAsUser`, not only one that runs as root. An `unsupportedPodPatch` may leave `runAsNonRoot` unset or
+  false; it still may not make the container user or group 0 unless the operator chose user 0.
+- The Kubernetes patch revalidator accepts the workload's own scratch `emptyDir` volumes, and flags a patch that
+  raises their `sizeLimit` or makes a read-only root writable again.
 - SonarQube Cloud reports cognitive complexity (S3776) above 15 on pull requests, in C# and in the Python scripts. The
   spec-hash completeness script is split into smaller functions and reports the same results.
 - Six Kubernetes provider classes (the Helm values renderer, the relocate, adoption and volume resize services, the
@@ -38,6 +86,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ### Fixed
 
+- A group update no longer drops the operator's `security.runAsUser`, `security.runAsGroup`, `security.fsGroup` and
+  `security.readOnlyRootFilesystem` values when it narrows the parameters to each workload.
 - When the desired spec of an instance cannot be computed and its state has no move to `Failed` (or, for a
   configuration problem, to `PendingConfiguration`), the cause is now written to the instance's state message and the
   pass reports no transition. Before, the instance kept an empty message, so the operator saw no cause, and the pass
@@ -47,6 +97,34 @@ All notable changes to this project are documented in this file. The format foll
   policy-violation message; the message names the parameter only.
 - The host window's patch highlighting marks the deprecated `serviceAccount` alias for every operation, `copy` and `move`
   included, as it already did `serviceAccountName`.
+
+### Host authors
+
+- Offer `security.runAsUser`, `security.runAsGroup` and `security.fsGroup` in the install and edit forms of every
+  workload, prefilled with the default the manifest declares. A required one keeps the workload in
+  `PendingConfiguration` until the operator submits a value. The privilege requirements report root
+  (`RunAsRoot`) from the resolved user, so an operator who sets user 0 makes the same escalation a manifest's
+  `privileges.runAsRoot` did.
+- Provision credentials and gateway values only to the workloads that reference them: the bootstrap request names
+  them in `DeclaredKeys`. Docker puts a provisioned credential in the container's environment even when no env
+  declares it.
+- Offer `security.readOnlyRootFilesystem` as a switch in the same forms. A workload's scratch directories count
+  against its memory; show them where the host shows the workload's volumes.
+
+### Provider authors
+
+- Render `ResolvedPrivileges.RunAsUser` and `RunAsGroup` when set, and leave the image's user alone when they are
+  not. Set `SetsGroupOnlyWithUser` when the runtime cannot set a group without a user.
+- Render `ReadOnlyRootFilesystem` and each `ScratchMounts` entry as a memory-backed directory bounded by `SizeBytes`.
+
+### Plugin authors
+
+- Do not assume a UID: user numbering differs between systems. To ask the operator for one, declare
+  `security.runAsUser` (or `security.runAsGroup`, `security.fsGroup`) with a `default` and `required: true`; the
+  default is what the form offers. `privileges.runAsRoot` and `privileges.fsGroup` still work as suggestions, but a
+  manifest may not set one of them and also declare the matching parameter.
+- To suggest a read-only root, declare `security.readOnlyRootFilesystem` with `"default": true`, and list in
+  `scratch` every directory the program writes outside its volumes, such as `/tmp`, with a size it will not outgrow.
 
 ## 1.6.5 - 2026-12-11
 

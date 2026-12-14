@@ -71,6 +71,9 @@ public static class DeploymentValidationCodes
     /// <summary>A size / cpu / memory value was not a valid Kubernetes quantity.</summary>
     public const string InvalidQuantity = "DEPLOYMENT_INVALID_QUANTITY";
 
+    /// <summary>A <c>scratch</c> mountPath that another scratch directory or a volume of the same workload already uses.</summary>
+    public const string DuplicateMountPath = "DEPLOYMENT_DUPLICATE_MOUNT_PATH";
+
     /// <summary>A <c>volumes[].accessMode</c> was not <c>rwo</c>.</summary>
     public const string InvalidAccessMode = "DEPLOYMENT_INVALID_ACCESS_MODE";
 

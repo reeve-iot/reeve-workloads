@@ -24,6 +24,26 @@ public sealed class HelmValuesArtifactRendererTests
         new();
 
     [Fact]
+    public void A_read_only_root_and_scratch_directories_land_in_the_values()
+    {
+        var spec = Spec() with
+        {
+            ReadOnlyRootFilesystem = true,
+            ScratchMounts = [new ResolvedScratchMount { MountPath = "/tmp", Size = "64Mi", SizeBytes = 67108864 }],
+        };
+
+        var content = Renderer.Render(spec, External()).PrimaryContent;
+
+        content.Should().Contain("securityContext:\n  readOnlyRootFilesystem: true");
+        content.Should().Contain("scratch:\n  - mountPath: /tmp\n    medium: Memory\n    sizeLimit: \"64Mi\"\n");
+    }
+
+    [Fact]
+    public void A_writable_root_without_scratch_leaves_both_out_of_the_values()
+        => Renderer.Render(Spec(), External()).PrimaryContent
+            .Should().NotContain("readOnlyRootFilesystem").And.NotContain("scratch:");
+
+    [Fact]
     public void Format_is_helm_values()
     {
         Renderer.Format.Should().Be(WorkloadArtifactFormatId.Parse("helm-values"));
@@ -126,7 +146,7 @@ public sealed class HelmValuesArtifactRendererTests
         var content = Renderer.Render(Spec(privileges: new ResolvedPrivileges
         {
             Privileged = true,
-            RunAsRoot = true,
+            RunAsUser = 0,
             Capabilities = new[] { "NET_ADMIN" },
             DevicePaths = new[] { "/dev/ttyUSB0" },
             TunDevice = true,

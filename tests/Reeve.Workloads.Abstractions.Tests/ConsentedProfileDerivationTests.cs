@@ -573,7 +573,7 @@ public sealed class ConsentedProfileDerivationTests
     [Fact]
     public void FromDesiredSpec_reads_runAsRoot_independently_of_privileged()
     {
-        var spec = DesiredSpec(new ResolvedPrivileges { RunAsRoot = true, Privileged = false });
+        var spec = DesiredSpec(new ResolvedPrivileges { RunAsUser = 0, Privileged = false });
 
         var profile = WorkloadPrivilegeRequirements.FromDesiredSpec(spec);
 
@@ -584,7 +584,7 @@ public sealed class ConsentedProfileDerivationTests
     [Fact]
     public void FromDesiredSpec_runAsRoot_false_stays_false_even_when_privileged_true()
     {
-        var spec = DesiredSpec(new ResolvedPrivileges { RunAsRoot = false, Privileged = true });
+        var spec = DesiredSpec(new ResolvedPrivileges { RunAsUser = null, Privileged = true });
 
         var profile = WorkloadPrivilegeRequirements.FromDesiredSpec(spec);
 
@@ -707,7 +707,7 @@ public sealed class ConsentedProfileDerivationTests
             privileges: new ResolvedPrivileges
             {
                 Privileged = true,
-                RunAsRoot = true,
+                RunAsUser = 0,
                 TunDevice = true,
                 CallsBackendRest = true,
                 Capabilities = new[] { "NET_ADMIN", "SYS_ADMIN" },

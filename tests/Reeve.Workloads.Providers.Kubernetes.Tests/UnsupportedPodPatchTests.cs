@@ -304,7 +304,7 @@ public sealed class UnsupportedPodPatchTests
     [Fact]
     public void Revalidator_flags_runAsUser_root_when_desired_did_not_declare_RunAsRoot()
     {
-        var spec = Spec(privileges: new ResolvedPrivileges { RunAsRoot = false });
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = null });
         var patched = Applier.Apply(Render(spec),
             """[{"op":"add","path":"/spec/template/spec/containers/0/securityContext/runAsUser","value":0}]""");
 
@@ -314,7 +314,7 @@ public sealed class UnsupportedPodPatchTests
     [Fact]
     public void Revalidator_allows_runAsUser_root_when_desired_declared_RunAsRoot()
     {
-        var spec = Spec(privileges: new ResolvedPrivileges { RunAsRoot = true });
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = 0 });
         var patched = Render(spec);
 
         Revalidator.Validate(spec, patched).Should().BeEmpty();
@@ -387,7 +387,7 @@ public sealed class UnsupportedPodPatchTests
     [Fact]
     public void Revalidator_flags_runAsUser_root_in_an_EPHEMERAL_container()
     {
-        var spec = Spec(privileges: new ResolvedPrivileges { RunAsRoot = false });
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = null });
         var patched = Applier.Apply(Render(spec),
             """[{"op":"add","path":"/spec/template/spec/ephemeralContainers","value":[{"name":"spy","image":"busybox","securityContext":{"runAsUser":0}}]}]""");
 
@@ -442,7 +442,7 @@ public sealed class UnsupportedPodPatchTests
     [Fact]
     public void Revalidator_flags_pod_level_runAsUser_root_which_containers_inherit()
     {
-        var spec = Spec(privileges: new ResolvedPrivileges { RunAsRoot = false });
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = null });
         var patched = Applier.Apply(Render(spec),
             """[{"op":"add","path":"/spec/template/spec/securityContext","value":{"runAsUser":0}}]""");
 
@@ -451,15 +451,80 @@ public sealed class UnsupportedPodPatchTests
                 && v.Contains("pod", StringComparison.OrdinalIgnoreCase));
     }
 
-    [Fact]
-    public void Revalidator_flags_pod_level_runAsNonRoot_false_which_containers_inherit()
+    [Theory]
+    [InlineData("""[{"op":"add","path":"/spec/template/spec/securityContext","value":{"runAsNonRoot":false}}]""")]
+    [InlineData("""[{"op":"add","path":"/spec/template/spec/containers/0/securityContext/runAsNonRoot","value":false}]""")]
+    public void Revalidator_leaves_runAsNonRoot_to_the_operators_user_and_does_not_flag_it(string patch)
     {
-        var spec = Spec(privileges: new ResolvedPrivileges { RunAsRoot = false });
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = null });
+        var patched = Applier.Apply(Render(spec), patch);
+
+        Revalidator.Validate(spec, patched).Should().BeEmpty();
+    }
+
+    private static WorkloadDesiredSpec ScratchSpec() => Spec() with
+    {
+        ScratchMounts = [new ResolvedScratchMount { MountPath = "/tmp", Size = "64Mi", SizeBytes = 67108864 }],
+    };
+
+    [Fact]
+    public void Revalidator_does_NOT_flag_the_workloads_own_scratch_directory()
+    {
+        var spec = ScratchSpec();
+
+        Revalidator.Validate(spec, Render(spec)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Revalidator_flags_a_patch_that_grows_a_scratch_directory_past_its_declared_size()
+    {
+        var spec = ScratchSpec();
+        var volumes = Pod(Render(spec)).Volumes!;
+        var index = volumes.Select((v, i) => (v, i)).Single(x => x.v.EmptyDir is not null).i;
         var patched = Applier.Apply(Render(spec),
-            """[{"op":"add","path":"/spec/template/spec/securityContext","value":{"runAsNonRoot":false}}]""");
+            $$"""[{"op":"replace","path":"/spec/template/spec/volumes/{{index}}/emptyDir/sizeLimit","value":"8Gi"}]""");
+
+        Revalidator.Validate(spec, patched).Should().Contain(v => v.Contains("in-memory emptyDir", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Revalidator_flags_a_patch_that_makes_the_root_filesystem_writable_against_the_operator()
+    {
+        var spec = Spec() with { ReadOnlyRootFilesystem = true };
+        var patched = Applier.Apply(Render(spec),
+            """[{"op":"replace","path":"/spec/template/spec/containers/0/securityContext/readOnlyRootFilesystem","value":false}]""");
+
+        Revalidator.Validate(spec, Render(spec)).Should().BeEmpty();
+        Revalidator.Validate(spec, patched).Should().Contain(v => v.Contains("security.readOnlyRootFilesystem", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Revalidator_does_NOT_flag_the_root_group_the_operator_chose()
+    {
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = 1000, RunAsGroup = 0 });
+
+        Revalidator.Validate(spec, Render(spec)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Revalidator_flags_a_patch_that_sets_the_root_group_the_operator_did_not_choose()
+    {
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = 1000, RunAsGroup = 2000 });
+        var patched = Applier.Apply(Render(spec),
+            """[{"op":"replace","path":"/spec/template/spec/containers/0/securityContext/runAsGroup","value":0}]""");
+
+        Revalidator.Validate(spec, patched).Should().Contain(v => v.Contains("runAsGroup=0", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Revalidator_flags_a_patch_that_makes_a_container_root_the_operator_did_not_choose()
+    {
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = 1000 });
+        var patched = Applier.Apply(Render(spec),
+            """[{"op":"replace","path":"/spec/template/spec/containers/0/securityContext/runAsUser","value":0}]""");
 
         Revalidator.Validate(spec, patched).Should()
-            .ContainSingle(v => v.Contains("runAsNonRoot", StringComparison.OrdinalIgnoreCase));
+            .Contain(v => v.Contains("security.runAsUser", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -619,17 +684,6 @@ public sealed class UnsupportedPodPatchTests
     }
 
     [Fact]
-    public void Revalidator_flags_removal_of_runAsNonRoot_reverting_to_default_unenforced()
-    {
-        var spec = Spec(privileges: new ResolvedPrivileges());
-        var patched = Applier.Apply(Render(spec),
-            """[{"op":"remove","path":"/spec/template/spec/containers/0/securityContext/runAsNonRoot"}]""");
-
-        Revalidator.Validate(spec, patched).Should()
-            .Contain(v => v.Contains("runAsNonRoot", StringComparison.OrdinalIgnoreCase));
-    }
-
-    [Fact]
     public void Revalidator_flags_a_bare_added_container_with_no_securityContext()
     {
         var spec = Spec(privileges: new ResolvedPrivileges());
@@ -665,7 +719,7 @@ public sealed class UnsupportedPodPatchTests
     [Fact]
     public void Revalidator_does_NOT_flag_runAsNonRoot_false_on_a_consented_runAsRoot_workload()
     {
-        var spec = Spec(privileges: new ResolvedPrivileges { RunAsRoot = true });
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = 0 });
         var patched = Render(spec);
 
         Revalidator.Validate(spec, patched).Should().BeEmpty();
@@ -840,7 +894,7 @@ public sealed class UnsupportedPodPatchTests
     [Fact]
     public void Revalidator_does_NOT_flag_the_rendered_seccompProfile_on_a_consented_runAsRoot_workload()
     {
-        var spec = Spec(privileges: new ResolvedPrivileges { RunAsRoot = true });
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = 0 });
         var patched = Render(spec);
 
         Revalidator.Validate(spec, patched).Should().BeEmpty();
@@ -859,7 +913,7 @@ public sealed class UnsupportedPodPatchTests
     [Fact]
     public void Revalidator_does_NOT_flag_pod_level_runAsNonRoot_false_on_a_consented_runAsRoot_workload()
     {
-        var spec = Spec(privileges: new ResolvedPrivileges { RunAsRoot = true });
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = 0 });
         var patched = Applier.Apply(Render(spec),
             """[{"op":"add","path":"/spec/template/spec/securityContext","value":{"runAsNonRoot":false}}]""");
 

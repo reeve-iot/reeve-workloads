@@ -229,12 +229,7 @@ internal sealed class KubernetesPatchRevalidator
         var resolvedRunAsRoot = desired.Privileges?.RunAsRoot == true;
         if (psc.RunAsUser == 0 && !resolvedRunAsRoot)
         {
-            violations.Add("patch sets pod securityContext.runAsUser=0 (root), which the containers inherit and the typed spec did not declare (privileges.runAsRoot).");
-        }
-
-        if (psc.RunAsNonRoot == false && !resolvedRunAsRoot)
-        {
-            violations.Add("patch sets pod securityContext.runAsNonRoot=false, which the containers inherit — the typed spec did not declare running as root (privileges.runAsRoot).");
+            violations.Add("patch sets pod securityContext.runAsUser=0 (root), which the containers inherit and the typed spec did not declare (security.runAsUser 0).");
         }
 
         var resolvedGroups = ResolvedGroupIds(desired);
@@ -250,9 +245,9 @@ internal sealed class KubernetesPatchRevalidator
             violations.Add("patch sets pod securityContext.sysctls — kernel parameters the typed schema has no field for, so the desired spec cannot declare them.");
         }
 
-        if (psc.RunAsGroup == 0 && !resolvedRunAsRoot)
+        if (psc.RunAsGroup == 0 && !resolvedRunAsRoot && desired.Privileges?.RunAsGroup != 0)
         {
-            violations.Add("patch sets pod securityContext.runAsGroup=0 (root group), which the containers inherit and the typed spec did not declare (privileges.runAsRoot).");
+            violations.Add("patch sets pod securityContext.runAsGroup=0 (root group), which the containers inherit and the typed spec did not declare (security.runAsUser or security.runAsGroup 0).");
         }
 
         if (psc.FsGroup is { } fsGroup && !resolvedGroups.Contains(fsGroup))
@@ -505,7 +500,7 @@ internal sealed class KubernetesPatchRevalidator
             violations.Add($"patch mounts volume '{volume.Name}' from a '{kind}' source, which the typed schema never grants (only hostPath, emptyDir, configMap, this workload's own secret or PVC, and projected are permitted).");
         }
 
-        if (string.Equals(volume.EmptyDir?.Medium, "Memory", StringComparison.Ordinal))
+        if (string.Equals(volume.EmptyDir?.Medium, "Memory", StringComparison.Ordinal) && !IsOwnScratch(desired, volume))
         {
             violations.Add($"patch mounts volume '{volume.Name}' as an in-memory emptyDir, which the typed schema never grants.");
         }
@@ -529,6 +524,20 @@ internal sealed class KubernetesPatchRevalidator
         {
             violations.Add($"patch mounts configMap '{configMapName}' (volume '{volume.Name}'), which this workload never declared — in a shared namespace that reads another workload's configuration.");
         }
+    }
+
+    private static bool IsOwnScratch(WorkloadDesiredSpec desired, V1Volume volume)
+    {
+        for (var i = 0; i < desired.ScratchMounts.Count; i++)
+        {
+            if (string.Equals(volume.Name, KubernetesWorkloadRenderer.ScratchVolumeName(i), StringComparison.Ordinal))
+            {
+                return volume.EmptyDir?.SizeLimit is { } limit
+                    && string.Equals(limit.ToString(), new ResourceQuantity(desired.ScratchMounts[i].Size).ToString(), StringComparison.Ordinal);
+            }
+        }
+
+        return false;
     }
 
     private static void ValidateProjectedSources(WorkloadDesiredSpec desired, V1Volume volume, List<string> violations)
@@ -621,6 +630,7 @@ internal sealed class KubernetesPatchRevalidator
         {
             ValidateContainerPorts(c.Name, c.Ports, violations);
             ValidateContainerSecurityContext(priv, desired.AppArmorProfile, resolvedCaps, c.Name, c.SecurityContext, violations);
+            ValidateContainerReadOnlyRoot(desired, c.Name, c.SecurityContext, violations);
             ValidateContainerImageAndEntrypoint(desired, c, violations);
             ValidateContainerEnv(desired, declaredEnv, c, violations);
             ValidateContainerHooksAndProbes(c, violations);
@@ -878,13 +888,22 @@ internal sealed class KubernetesPatchRevalidator
         return upper.StartsWith("CAP_", StringComparison.Ordinal) ? upper[4..] : upper;
     }
 
+    private static void ValidateContainerReadOnlyRoot(
+        WorkloadDesiredSpec desired, string name, V1SecurityContext? sc, List<string> violations)
+    {
+        if (desired.ReadOnlyRootFilesystem && sc?.ReadOnlyRootFilesystem != true)
+        {
+            violations.Add($"patch leaves container '{name}' with a writable root filesystem, but the operator set security.readOnlyRootFilesystem.");
+        }
+    }
+
     private static void ValidateContainerSecurityContext(
         ResolvedPrivileges? priv, string? desiredAppArmorProfile, HashSet<string> resolvedCaps, string name,
         V1SecurityContext? sc, List<string> violations)
     {
         if (sc is null)
         {
-            violations.Add($"patch leaves container '{name}' with no securityContext — the hardened baseline (drop ALL, allowPrivilegeEscalation=false, runAsNonRoot=true) was removed, so the container reverts to the insecure runtime default.");
+            violations.Add($"patch leaves container '{name}' with no securityContext — the hardened baseline (drop ALL, allowPrivilegeEscalation=false, seccomp RuntimeDefault) was removed, so the container reverts to the insecure runtime default.");
             return;
         }
 
@@ -911,14 +930,9 @@ internal sealed class KubernetesPatchRevalidator
 
         if (sc.RunAsUser == 0 && !resolvedRunAsRoot)
         {
-            violations.Add($"patch sets container '{name}' securityContext.runAsUser=0 (root), which the typed spec did not declare (privileges.runAsRoot).");
+            violations.Add($"patch sets container '{name}' securityContext.runAsUser=0 (root), which the typed spec did not declare (security.runAsUser 0).");
         }
 
-        if (!resolvedRunAsRoot && sc.RunAsNonRoot != true)
-        {
-            var actual = sc.RunAsNonRoot is null ? "absent (non-root not enforced)" : "false";
-            violations.Add($"patch leaves container '{name}' securityContext.runAsNonRoot {actual} — the hardened baseline sets it true; removing it reverts to the runtime default, so the container may run as root.");
-        }
     }
 
     private static void ValidateContainerCapabilitiesAndSyscalls(
@@ -951,9 +965,9 @@ internal sealed class KubernetesPatchRevalidator
             violations.Add($"patch sets container '{name}' securityContext.seccompProfile.type='{seccompType}' (not RuntimeDefault/Localhost) — the hardened baseline confines syscalls with RuntimeDefault; Unconfined restores the full syscall surface.");
         }
 
-        if (sc.RunAsGroup == 0 && !resolvedRunAsRoot)
+        if (sc.RunAsGroup == 0 && !resolvedRunAsRoot && priv?.RunAsGroup != 0)
         {
-            violations.Add($"patch sets container '{name}' securityContext.runAsGroup=0 (root group), which the typed spec did not declare (privileges.runAsRoot).");
+            violations.Add($"patch sets container '{name}' securityContext.runAsGroup=0 (root group), which the typed spec did not declare (security.runAsUser or security.runAsGroup 0).");
         }
 
         if (!string.IsNullOrEmpty(sc.ProcMount) && !string.Equals(sc.ProcMount, "Default", StringComparison.Ordinal))
