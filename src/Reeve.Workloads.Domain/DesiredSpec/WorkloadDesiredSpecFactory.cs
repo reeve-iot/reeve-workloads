@@ -385,7 +385,7 @@ public static class WorkloadDesiredSpecFactory
     }
 
     private static void DegradePlacement(
-        ResolvedResources? resources, IReadOnlyDictionary<string, string> nodeSelector, IReadOnlyList<ResolvedVolume> volumes,
+        ResolvedResources? resources, SortedDictionary<string, string> nodeSelector, IReadOnlyList<ResolvedVolume> volumes,
         WorkloadProviderDescriptor provider, List<WorkloadFeatureDegradation> degradations)
     {
         if (resources?.RequestsCpu is { } cpuRequest && !provider.Offers(WorkloadFeature.CpuRequest))

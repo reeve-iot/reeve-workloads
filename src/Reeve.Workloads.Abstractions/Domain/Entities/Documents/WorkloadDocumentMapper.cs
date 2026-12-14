@@ -69,17 +69,17 @@ internal static partial class WorkloadDocumentMapper
         Message = document.Message,
     };
 
+    public static WorkloadAttachmentPin FromDocument(WorkloadAttachmentPinDocument document) => new()
+    {
+        Mode = Parse<WorkloadNetworkMode>(document.Mode),
+        AttachmentNames = [.. document.AttachmentNames],
+    };
+
     public static SpecDegradationDocument Degradation(WorkloadFeatureDegradation degradation) => new()
     {
         Feature = degradation.Feature.ToString(),
         Reason = degradation.Reason.ToString(),
         Message = degradation.Message,
-    };
-
-    public static WorkloadAttachmentPin FromDocument(WorkloadAttachmentPinDocument document) => new()
-    {
-        Mode = Parse<WorkloadNetworkMode>(document.Mode),
-        AttachmentNames = [.. document.AttachmentNames],
     };
 
     public static WorkloadParameterMapDocument ParameterMap(

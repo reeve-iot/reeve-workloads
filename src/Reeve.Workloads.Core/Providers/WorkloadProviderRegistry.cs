@@ -21,6 +21,11 @@ public sealed class WorkloadProviderRegistry : IWorkloadProviderRegistry
         : this(Bounded(providers, timeouts?.Value ?? new WorkloadProviderTimeoutOptions(), loggerFactory))
     {
         var logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<WorkloadProviderRegistry>();
+        if (!logger.IsEnabled(LogLevel.Information))
+        {
+            return;
+        }
+
         foreach (var descriptor in _descriptors)
         {
             logger.LogInformation(
