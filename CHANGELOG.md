@@ -36,6 +36,8 @@ All notable changes to this project are documented in this file. The format foll
   completion, and a liveness probe would only fail them.
 - The kubelet probes the pod's cluster address. A workload on an operator network that listens on its attachment only
   must also listen on the probe port of its cluster interface.
+- An `unsupportedPodPatch` may not set a DaemonSet `updateStrategy.type` other than `RollingUpdate`. Under `OnDelete`
+  the controller replaces no pod after a change, so the workload could never be reported ready on its new revision.
 
 ### Added
 

@@ -1101,6 +1101,12 @@ internal sealed class KubernetesPatchRevalidator
 
     private static void ValidateDaemonSetSingleInstance(V1DaemonSetSpec spec, List<string> violations)
     {
+        var updateType = spec.UpdateStrategy?.Type;
+        if (!string.IsNullOrEmpty(updateType) && !string.Equals(updateType, "RollingUpdate", StringComparison.Ordinal))
+        {
+            violations.Add($"patch changes DaemonSet spec.updateStrategy.type to '{updateType}' — the controller would never replace a pod after a change, so the workload could never be reported ready on the revision it was given; keep 'RollingUpdate'.");
+        }
+
         var maxSurge = spec.UpdateStrategy?.RollingUpdate?.MaxSurge;
         if (maxSurge is not null && IsSurging(maxSurge.Value))
         {
