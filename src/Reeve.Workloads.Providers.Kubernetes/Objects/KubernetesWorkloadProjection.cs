@@ -30,18 +30,29 @@ internal static class KubernetesWorkloadProjection
 
         int? desired;
         int? ready;
+        int? updated;
+        bool rolloutCurrent;
         string kind;
         if (deployment is not null)
         {
             kind = "Deployment";
             desired = deployment.Spec?.Replicas;
             ready = deployment.Status?.ReadyReplicas;
+            updated = deployment.Status?.UpdatedReplicas;
+            rolloutCurrent = ControllerObserved(deployment.Metadata?.Generation, deployment.Status?.ObservedGeneration)
+                && desired is { } d
+                && (updated ?? 0) >= d
+                && (deployment.Status?.Replicas ?? 0) <= (updated ?? 0);
         }
         else
         {
             kind = "DaemonSet";
             desired = daemonSet!.Status?.DesiredNumberScheduled;
             ready = daemonSet.Status?.NumberReady;
+            updated = daemonSet.Status?.UpdatedNumberScheduled;
+            rolloutCurrent = ControllerObserved(daemonSet.Metadata?.Generation, daemonSet.Status?.ObservedGeneration)
+                && desired is { } d
+                && (updated ?? 0) >= d;
         }
 
         return new KubernetesWorkloadRaw
@@ -50,6 +61,8 @@ internal static class KubernetesWorkloadProjection
             Kind = kind,
             DesiredReplicas = desired,
             ReadyReplicas = ready,
+            UpdatedReplicas = updated,
+            RolloutCurrent = rolloutCurrent,
             PodRestartCount = summary.RestartCount,
             ObservedImage = summary.ObservedImage,
             Events = MapEvents(events, deployment, daemonSet, podItems),
@@ -62,6 +75,9 @@ internal static class KubernetesWorkloadProjection
             MissingClaims = missingClaims,
         };
     }
+
+    private static bool ControllerObserved(long? generation, long? observedGeneration)
+        => generation is { } current && observedGeneration is { } observed && observed >= current;
 
     public static List<string> MountedClaimNames(V1Deployment? deployment, V1DaemonSet? daemonSet)
     {

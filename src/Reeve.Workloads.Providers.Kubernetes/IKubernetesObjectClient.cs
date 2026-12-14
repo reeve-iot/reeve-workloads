@@ -260,6 +260,10 @@ internal sealed record KubernetesWorkloadRaw
 
     public int? ReadyReplicas { get; init; }
 
+    public int? UpdatedReplicas { get; init; }
+
+    public bool RolloutCurrent { get; init; } = true;
+
     public int PodRestartCount { get; init; }
 
     public string? ObservedImage { get; init; }
