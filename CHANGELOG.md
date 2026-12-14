@@ -52,10 +52,15 @@ for them, and no provider reads the image to decide.
   sets one of them and also declares the matching reserved parameter is refused. The privilege requirements read root
   and the volume group from the resolved values.
 - The Kubernetes `psa-enforcement` preflight reports, under `restricted`, every workload without a non-root
-  `security.runAsUser`, not only one that runs as root. An `unsupportedPodPatch` may leave `runAsNonRoot` unset or
-  false; it still may not make the container user or group 0 unless the operator chose user 0.
-- The Kubernetes patch revalidator accepts the workload's own scratch `emptyDir` volumes, and flags a patch that
-  raises their `sizeLimit` or makes a read-only root writable again.
+  `security.runAsUser`, not only one that runs as root.
+- The Kubernetes patch revalidator holds every container (init and ephemeral ones included) to the operator's
+  choices. With a `security.runAsUser` set, the effective user (the container's or else the pod's) must be that user,
+  and a non-zero one must keep `runAsNonRoot: true`; with a `security.runAsGroup` set, the effective group must be
+  that group. Without them a patch may still not make the user or group 0. The workload's own scratch volumes must
+  stay `emptyDir` volumes with `medium: Memory` and a `sizeLimit` no larger than declared, and a read-only root may
+  not be made writable again.
+- CodeRabbit flags code and documentation that bind the packages to the Reeve platform: a value that only makes
+  sense for Reeve belongs to the host.
 - SonarQube Cloud reports cognitive complexity (S3776) above 15 on pull requests, in C# and in the Python scripts. The
   spec-hash completeness script is split into smaller functions and reports the same results.
 - Six Kubernetes provider classes (the Helm values renderer, the relocate, adoption and volume resize services, the

@@ -51,7 +51,13 @@ internal static class WorkloadParser
         var privileges = WorkloadPrivilegesParser.Parse(wl, path, errs);
         var volumes = WorkloadVolumesParser.Parse(wl, path, errs);
         var configMapMounts = ConfigMapMountsParser.Parse(wl, path, errs);
-        var scratch = WorkloadScratchParser.Parse(wl, path, volumes, errs);
+        var scratch = WorkloadScratchParser.Parse(
+            wl,
+            path,
+            volumes.Select(v => v.MountPath)
+                .Concat(configMapMounts.Select(m => m.MountPath))
+                .Concat((privileges?.HostPaths ?? []).Select(h => h.MountPath)),
+            errs);
         var health = WorkloadHealthParser.Parse(wl, path, errs);
         RejectEvictedFields(wl, path, errs);
         var extensions = WorkloadExtensionsParser.Parse(wl, path, errs, extensionValidators);

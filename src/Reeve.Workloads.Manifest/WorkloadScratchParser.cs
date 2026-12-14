@@ -13,11 +13,11 @@ internal static class WorkloadScratchParser
     private static readonly HashSet<string> ScratchKeys = new(StringComparer.Ordinal) { MountPathKey, "size" };
 
     internal static List<WorkloadScratchMount> Parse(
-        JsonElement wl, string parent, IReadOnlyList<WorkloadVolume> volumes, List<DeploymentValidationError> errs)
+        JsonElement wl, string parent, IEnumerable<string> otherMountPaths, List<DeploymentValidationError> errs)
     {
         var path = $"{parent}.{ScratchKey}";
         var mounts = new List<WorkloadScratchMount>();
-        var taken = volumes.Select(v => v.MountPath).Where(p => !string.IsNullOrEmpty(p)).ToHashSet(StringComparer.Ordinal);
+        var taken = otherMountPaths.Where(p => !string.IsNullOrEmpty(p)).ToHashSet(StringComparer.Ordinal);
         foreach (var (item, itemPath) in ObjectItems(wl, ScratchKey, path, "scratch directory", errs))
         {
             RejectUnknownKeys(item, itemPath, ScratchKeys, errs);
@@ -28,7 +28,7 @@ internal static class WorkloadScratchParser
             if (!string.IsNullOrEmpty(mountPath) && (mountPath[0] != '/' || mountPath.Split('/').Contains("..")))
                 errs.Add(new($"{itemPath}.mountPath", $"scratch mountPath '{mountPath}' must be an absolute path without '..'.", DeploymentValidationCodes.InvalidMountPath));
             else if (!string.IsNullOrEmpty(mountPath) && !taken.Add(mountPath))
-                errs.Add(new($"{itemPath}.mountPath", $"scratch mountPath '{mountPath}' is already mounted by another scratch directory or a volume of this workload.", DeploymentValidationCodes.DuplicateMountPath));
+                errs.Add(new($"{itemPath}.mountPath", $"scratch mountPath '{mountPath}' is already mounted by another scratch directory, a volume, a configMapMount or a host path of this workload.", DeploymentValidationCodes.DuplicateMountPath));
             if (!string.IsNullOrEmpty(size)
                 && (!WorkloadPathPolicy.IsValidQuantity(size) || !StorageQuantity.TryParseBytes(size, out var bytes) || bytes < 1))
                 errs.Add(new($"{itemPath}.size", $"scratch size '{size}' is not a positive Kubernetes quantity (e.g. 64Mi); a scratch directory is always bounded.", DeploymentValidationCodes.InvalidQuantity));

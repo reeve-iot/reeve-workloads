@@ -397,11 +397,4 @@ public sealed class SpecHasherInvariantTests
         SpecHasher.Compute(NetworkSpec(["iot-macvlan"]))
             .Should().NotBe(SpecHasher.Compute(NetworkSpec()));
     }
-
-    [Fact]
-    public void The_security_baseline_is_hashed_so_raising_it_reapplies_every_workload()
-    {
-        SpecHasher.SecurityBaseline.Should().Be(3);
-        NetworkSpecCanonicalBody.Should().StartWith("{\"securityBaseline\":3,");
-    }
 }

@@ -487,6 +487,31 @@ public sealed class UnsupportedPodPatchTests
         Revalidator.Validate(spec, patched).Should().Contain(v => v.Contains("in-memory emptyDir", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("""{"sizeLimit":"64Mi"}""")]
+    [InlineData("""{"medium":"Memory"}""")]
+    [InlineData("""{}""")]
+    public void Revalidator_flags_a_patch_that_unbounds_a_scratch_directory_or_moves_it_off_memory(string emptyDir)
+    {
+        var spec = ScratchSpec();
+        var index = Pod(Render(spec)).Volumes!.Select((v, i) => (v, i)).Single(x => x.v.EmptyDir is not null).i;
+        var patched = Applier.Apply(Render(spec),
+            $$"""[{"op":"replace","path":"/spec/template/spec/volumes/{{index}}/emptyDir","value":{{emptyDir}}}]""");
+
+        Revalidator.Validate(spec, patched).Should().Contain(v => v.Contains("scratch directory", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Revalidator_does_NOT_flag_a_patch_that_shrinks_a_scratch_directory()
+    {
+        var spec = ScratchSpec();
+        var index = Pod(Render(spec)).Volumes!.Select((v, i) => (v, i)).Single(x => x.v.EmptyDir is not null).i;
+        var patched = Applier.Apply(Render(spec),
+            $$"""[{"op":"replace","path":"/spec/template/spec/volumes/{{index}}/emptyDir/sizeLimit","value":"16Mi"}]""");
+
+        Revalidator.Validate(spec, patched).Should().BeEmpty();
+    }
+
     [Fact]
     public void Revalidator_flags_a_patch_that_makes_the_root_filesystem_writable_against_the_operator()
     {
@@ -525,6 +550,68 @@ public sealed class UnsupportedPodPatchTests
 
         Revalidator.Validate(spec, patched).Should()
             .Contain(v => v.Contains("security.runAsUser", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Revalidator_flags_a_patch_that_removes_the_operators_user_so_the_image_user_runs()
+    {
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = 1000, RunAsGroup = 2000 });
+        var patched = Applier.Apply(Render(spec), """
+            [{"op":"remove","path":"/spec/template/spec/containers/0/securityContext/runAsUser"},
+             {"op":"remove","path":"/spec/template/spec/containers/0/securityContext/runAsNonRoot"},
+             {"op":"remove","path":"/spec/template/spec/containers/0/securityContext/runAsGroup"}]
+            """);
+
+        Revalidator.Validate(spec, Render(spec)).Should().BeEmpty();
+        Revalidator.Validate(spec, patched).Should()
+            .Contain(v => v.Contains("the image's user", StringComparison.Ordinal))
+            .And.Contain(v => v.Contains("runAsNonRoot", StringComparison.Ordinal))
+            .And.Contain(v => v.Contains("security.runAsGroup 2000", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Revalidator_flags_a_patch_that_swaps_the_operators_user_for_another()
+    {
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = 1000 });
+        var patched = Applier.Apply(Render(spec),
+            """[{"op":"replace","path":"/spec/template/spec/containers/0/securityContext/runAsUser","value":1001}]""");
+
+        Revalidator.Validate(spec, patched).Should().Contain(v => v.Contains("user 1001", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Revalidator_accepts_the_operators_user_moved_to_the_pod_level()
+    {
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = 1000 });
+        var patched = Applier.Apply(Render(spec), """
+            [{"op":"remove","path":"/spec/template/spec/containers/0/securityContext/runAsUser"},
+             {"op":"remove","path":"/spec/template/spec/containers/0/securityContext/runAsNonRoot"},
+             {"op":"add","path":"/spec/template/spec/securityContext","value":{"runAsUser":1000,"runAsNonRoot":true}}]
+            """);
+
+        Revalidator.Validate(spec, patched).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Revalidator_flags_an_init_container_a_patch_adds_without_the_operators_user()
+    {
+        var spec = Spec(privileges: new ResolvedPrivileges { RunAsUser = 1000 });
+        var init = new V1Container
+        {
+            Name = "init",
+            Image = spec.Image,
+            SecurityContext = new V1SecurityContext
+            {
+                AllowPrivilegeEscalation = false,
+                Capabilities = new V1Capabilities { Drop = ["ALL"] },
+                SeccompProfile = new V1SeccompProfile { Type = "RuntimeDefault" },
+            },
+        };
+        var rendered = Render(spec);
+        Pod(rendered).InitContainers = [init];
+
+        Revalidator.Validate(spec, rendered).Should()
+            .Contain(v => v.Contains("container 'init'", StringComparison.Ordinal) && v.Contains("security.runAsUser", StringComparison.Ordinal));
     }
 
     [Fact]

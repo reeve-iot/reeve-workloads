@@ -47,8 +47,9 @@ The other traits default to what most runtimes do:
   `security.runAsUser`.
 
 - Every provider renders `WorkloadDesiredSpec.ReadOnlyRootFilesystem` and `ScratchMounts`; there is no flag to opt
-  out. A scratch mount is memory-backed, starts empty on every start and is bounded by `SizeBytes`. A runtime that
-  cannot bound it should refuse the spec rather than mount an unbounded directory.
+  out. A scratch mount is memory-backed and bounded by `SizeBytes`. A workload may not rely on it being empty after a
+  restart: on Kubernetes it keeps its contents until the pod is replaced. A runtime that cannot bound it should refuse
+  the spec rather than mount an unbounded directory.
 
 - `SupportsAppArmorProfiles` is false. Set it only when the provider runs the container under the node AppArmor
   profile that `WorkloadDesiredSpec.AppArmorProfile` names. Without it the reserved `security.appArmorProfile`

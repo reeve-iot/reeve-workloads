@@ -55,9 +55,9 @@ public sealed record WorkloadManifest
     [JsonPropertyName("configMapMount")]
     public IReadOnlyList<ConfigMapMount> ConfigMapMounts { get; init; } = [];
 
-    /// <summary>Writable in-memory directories that live as long as the container, such as <c>/tmp</c>. Each is
-    /// bounded by its size, which counts against the workload's memory. They let a workload run with a read-only
-    /// root filesystem. Optional.</summary>
+    /// <summary>Writable in-memory directories, such as <c>/tmp</c>, that start empty with a new container on Docker
+    /// and with a new pod on Kubernetes. Each is bounded by its size, which counts against the workload's memory. They
+    /// let a workload run with a read-only root filesystem. Optional.</summary>
     [JsonPropertyName("scratch")]
     public IReadOnlyList<WorkloadScratchMount> Scratch { get; init; } = [];
 
@@ -379,8 +379,9 @@ public sealed record WorkloadVolume
     public string AccessMode { get; init; } = "rwo";
 }
 
-/// <summary>A writable in-memory directory that lives as long as the container: tmpfs on Docker, a memory-backed
-/// <c>emptyDir</c> on Kubernetes.</summary>
+/// <summary>A writable in-memory directory: a tmpfs on Docker, which lives as long as the container, and a
+/// memory-backed <c>emptyDir</c> on Kubernetes, which lives as long as the pod and keeps its contents across a
+/// container restart.</summary>
 public sealed record WorkloadScratchMount
 {
     /// <summary>Absolute path the directory is mounted at, e.g. <c>/tmp</c>.</summary>

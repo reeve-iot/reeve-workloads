@@ -236,8 +236,9 @@ or use `connectionMode: remoteKubeconfig`.
 - Read-only root and scratch. `security.readOnlyRootFilesystem` sets the container's `readOnlyRootFilesystem`.
   Each `scratch` directory of a manifest is an `emptyDir` with `medium: Memory` and its size as `sizeLimit`. Its
   bytes count against the container's memory limit, and the kubelet evicts the pod when it fills past the limit.
-  An `unsupportedPodPatch` may not make the root writable again when the operator made it read-only, nor raise a
-  scratch directory's `sizeLimit`.
+  An `unsupportedPodPatch` may not make the root writable again when the operator made it read-only, nor take a
+  scratch directory off memory or raise or remove its `sizeLimit`. Nor may it replace or remove the user and group
+  the operator set, or drop `runAsNonRoot` from a non-zero user, in any container.
 - User namespaces. The reserved `security.userNamespace` parameter runs a workload in its own user namespace. It
   needs Kubernetes 1.33 or newer and nodes whose runtime, kernel and volumes support it. A workload on the host
   network, or one that binds a device (which runs privileged on Kubernetes), runs without it, and the preflight

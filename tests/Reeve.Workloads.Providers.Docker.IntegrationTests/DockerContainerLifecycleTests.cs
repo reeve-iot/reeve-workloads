@@ -377,7 +377,7 @@ public sealed class DockerContainerLifecycleTests : IAsyncLifetime
         {
             "sh", "-c",
             "echo x > /scratch/f && echo SCRATCH_WRITABLE; "
-            + "touch /root-write 2>/dev/null || echo ROOT_READ_ONLY; "
+            + "touch /root-write 2>&1 | grep -q 'Read-only file system' && echo ROOT_READ_ONLY; "
             + "df -k /scratch | tail -1 | awk '{print \"SCRATCH_KB=\" $2}'; sleep 3600",
         };
 

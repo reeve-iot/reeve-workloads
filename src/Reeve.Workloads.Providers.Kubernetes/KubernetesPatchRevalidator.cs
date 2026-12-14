@@ -500,7 +500,11 @@ internal sealed class KubernetesPatchRevalidator
             violations.Add($"patch mounts volume '{volume.Name}' from a '{kind}' source, which the typed schema never grants (only hostPath, emptyDir, configMap, this workload's own secret or PVC, and projected are permitted).");
         }
 
-        if (string.Equals(volume.EmptyDir?.Medium, "Memory", StringComparison.Ordinal) && !IsOwnScratch(desired, volume))
+        if (OwnScratch(desired, volume.Name) is { } scratch)
+        {
+            ValidateOwnScratch(volume, scratch, violations);
+        }
+        else if (string.Equals(volume.EmptyDir?.Medium, KubernetesWorkloadRenderer.ScratchMedium, StringComparison.Ordinal))
         {
             violations.Add($"patch mounts volume '{volume.Name}' as an in-memory emptyDir, which the typed schema never grants.");
         }
@@ -526,18 +530,27 @@ internal sealed class KubernetesPatchRevalidator
         }
     }
 
-    private static bool IsOwnScratch(WorkloadDesiredSpec desired, V1Volume volume)
+    private static ResolvedScratchMount? OwnScratch(WorkloadDesiredSpec desired, string? volumeName)
     {
         for (var i = 0; i < desired.ScratchMounts.Count; i++)
         {
-            if (string.Equals(volume.Name, KubernetesWorkloadRenderer.ScratchVolumeName(i), StringComparison.Ordinal))
+            if (string.Equals(volumeName, KubernetesWorkloadRenderer.ScratchVolumeName(i), StringComparison.Ordinal))
             {
-                return volume.EmptyDir?.SizeLimit is { } limit
-                    && string.Equals(limit.ToString(), new ResourceQuantity(desired.ScratchMounts[i].Size).ToString(), StringComparison.Ordinal);
+                return desired.ScratchMounts[i];
             }
         }
 
-        return false;
+        return null;
+    }
+
+    private static void ValidateOwnScratch(V1Volume volume, ResolvedScratchMount scratch, List<string> violations)
+    {
+        var emptyDir = volume.EmptyDir;
+        var bounded = emptyDir?.SizeLimit is { } limit && limit.ToDecimal() <= scratch.SizeBytes;
+        if (!string.Equals(emptyDir?.Medium, KubernetesWorkloadRenderer.ScratchMedium, StringComparison.Ordinal) || !bounded)
+        {
+            violations.Add($"patch changes scratch directory '{volume.Name}' ({scratch.MountPath}): it must stay an in-memory emptyDir with a sizeLimit of at most {scratch.Size}.");
+        }
     }
 
     private static void ValidateProjectedSources(WorkloadDesiredSpec desired, V1Volume volume, List<string> violations)
@@ -631,6 +644,7 @@ internal sealed class KubernetesPatchRevalidator
             ValidateContainerPorts(c.Name, c.Ports, violations);
             ValidateContainerSecurityContext(priv, desired.AppArmorProfile, resolvedCaps, c.Name, c.SecurityContext, violations);
             ValidateContainerReadOnlyRoot(desired, c.Name, c.SecurityContext, violations);
+            ValidateContainerIdentity(priv, pod.SecurityContext, c.Name, c.SecurityContext, violations);
             ValidateContainerImageAndEntrypoint(desired, c, violations);
             ValidateContainerEnv(desired, declaredEnv, c, violations);
             ValidateContainerHooksAndProbes(c, violations);
@@ -897,6 +911,29 @@ internal sealed class KubernetesPatchRevalidator
         }
     }
 
+    private static void ValidateContainerIdentity(
+        ResolvedPrivileges? priv, V1PodSecurityContext? psc, string name, V1SecurityContext? sc, List<string> violations)
+    {
+        if (priv?.RunAsUser is { } user)
+        {
+            var effectiveUser = sc?.RunAsUser ?? psc?.RunAsUser;
+            if (effectiveUser != user)
+            {
+                violations.Add($"patch runs container '{name}' as {(effectiveUser is { } other ? $"user {other}" : "the image's user")}, but the operator set security.runAsUser {user}.");
+            }
+
+            if (user != 0 && (sc?.RunAsNonRoot ?? psc?.RunAsNonRoot) != true)
+            {
+                violations.Add($"patch leaves container '{name}' without runAsNonRoot, which the operator's non-root security.runAsUser {user} sets.");
+            }
+        }
+
+        if (priv?.RunAsGroup is { } group && (sc?.RunAsGroup ?? psc?.RunAsGroup) is var effectiveGroup && effectiveGroup != group)
+        {
+            violations.Add($"patch runs container '{name}' with {(effectiveGroup is { } other ? $"group {other}" : "the image's group")}, but the operator set security.runAsGroup {group}.");
+        }
+    }
+
     private static void ValidateContainerSecurityContext(
         ResolvedPrivileges? priv, string? desiredAppArmorProfile, HashSet<string> resolvedCaps, string name,
         V1SecurityContext? sc, List<string> violations)
@@ -932,7 +969,6 @@ internal sealed class KubernetesPatchRevalidator
         {
             violations.Add($"patch sets container '{name}' securityContext.runAsUser=0 (root), which the typed spec did not declare (security.runAsUser 0).");
         }
-
     }
 
     private static void ValidateContainerCapabilitiesAndSyscalls(

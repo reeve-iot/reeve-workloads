@@ -39,6 +39,15 @@ reviews:
         Code in src awaits with ConfigureAwait(false). Every desired-spec property
         is either hashed by SpecHasher or listed on a spec-hash-excluded marker
         line, which is a tool directive and stays.
+        The packages serve any host, not only the Reeve platform. Flag anything that
+        binds them to Reeve: a name, env variable, path, port, protocol, credential,
+        default or assumption that only makes sense for Reeve or its plugins, or a
+        workload that is assumed to talk to a Reeve gateway. Such a value belongs to
+        the host and reaches the library through a port, an option or a manifest.
+    - path: "docs/**"
+      instructions: >-
+        The documentation describes a library any host can compose. Flag text that
+        presents a Reeve-specific behaviour or setting as the library's own.
     - path: "src/Reeve.Workloads.EntityFrameworkCore.PostgreSql/Migrations/**"
       instructions: >-
         A merged migration is never edited; a schema change is a new migration.

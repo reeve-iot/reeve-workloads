@@ -22,6 +22,8 @@ public sealed class DeploymentManifestScratchTests
               "image": { "ref": "r", "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000" },
               "kind": "single-node",
               "volumes": [ { "id": "data", "mountPath": "/data", "size": "1Gi", "criticality": "cache" } ],
+              "configMapMount": [ { "mountPath": "/etc/app", "parameter": "appConfig" } ],
+              "parameters": [ { "name": "appConfig", "type": "text" } ],
               "scratch": {{scratchJson}},
               "health": { "mode": "container" },
               "extensions": { "reeve": { "protocol": { "version": "1", "minSupported": "1" } } }
@@ -49,6 +51,7 @@ public sealed class DeploymentManifestScratchTests
     [InlineData("""[{ "mountPath": "tmp", "size": "64Mi" }]""", DeploymentValidationCodes.InvalidMountPath)]
     [InlineData("""[{ "mountPath": "/tmp/../etc", "size": "64Mi" }]""", DeploymentValidationCodes.InvalidMountPath)]
     [InlineData("""[{ "mountPath": "/data", "size": "64Mi" }]""", DeploymentValidationCodes.DuplicateMountPath)]
+    [InlineData("""[{ "mountPath": "/etc/app", "size": "64Mi" }]""", DeploymentValidationCodes.DuplicateMountPath)]
     [InlineData("""[{ "mountPath": "/tmp", "size": "1Mi" }, { "mountPath": "/tmp", "size": "1Mi" }]""", DeploymentValidationCodes.DuplicateMountPath)]
     [InlineData("""[{ "mountPath": "/tmp", "size": "0" }]""", DeploymentValidationCodes.InvalidQuantity)]
     [InlineData("""[{ "mountPath": "/tmp", "size": "lots" }]""", DeploymentValidationCodes.InvalidQuantity)]
