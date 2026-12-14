@@ -98,17 +98,19 @@ internal sealed class BoundedWorkloadProvider : IWorkloadProvider
         return statuses;
     }
 
-    public Task<WorkloadPreflightResult> PreflightAsync(WorkloadDesiredSpec spec, CancellationToken cancellationToken = default)
-        => WithDeadlineAsync(
-            nameof(PreflightAsync), options.CallTimeout, cancellationToken,
-            token => inner.PreflightAsync(spec, token),
-            elapsed => WorkloadPreflightResult.Ok(
-            [
-                PreflightCheck.Fail(
-                    "provider-responsive",
-                    PreflightSeverity.Error,
-                    $"The provider did not answer the preflight within {elapsed}."),
-            ]));
+    public async Task<WorkloadPreflightResult> PreflightAsync(WorkloadDesiredSpec spec, CancellationToken cancellationToken = default)
+        => WorkloadDegradationPreflight.Append(
+            await WithDeadlineAsync(
+                nameof(PreflightAsync), options.CallTimeout, cancellationToken,
+                token => inner.PreflightAsync(spec, token),
+                elapsed => WorkloadPreflightResult.Ok(
+                [
+                    PreflightCheck.Fail(
+                        "provider-responsive",
+                        PreflightSeverity.Error,
+                        $"The provider did not answer the preflight within {elapsed}."),
+                ])).ConfigureAwait(false),
+            spec);
 
     public Task<WorkloadLogs> GetRecentLogsAsync(
         WorkloadRef reference,

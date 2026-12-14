@@ -37,6 +37,18 @@ public sealed class WorkloadStringPairDocument
     public string? Value { get; init; }
 }
 
+/// <summary>The features the instance's desired spec falls back from, in the order the spec factory decided them.</summary>
+public sealed class WorkloadDegradationsDocument : IWorkloadJsonDocument
+{
+    public int SchemaVersion { get; init; } = 1;
+
+    public string? SourceFingerprint { get; init; }
+
+    public bool Unreadable { get; init; }
+
+    public List<SpecDegradationDocument> Entries { get; init; } = [];
+}
+
 /// <summary>The network configuration pinned on an instance. Names stay in declared order.</summary>
 public sealed class WorkloadAttachmentPinDocument : IWorkloadJsonDocument
 {

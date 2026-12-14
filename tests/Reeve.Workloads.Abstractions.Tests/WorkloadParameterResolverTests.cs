@@ -61,12 +61,14 @@ public sealed class WorkloadParameterResolverTests
     }
 
     [Fact]
-    public void User_namespace_redeclaration_on_Docker_is_not_judged_as_a_reserved_boolean()
+    public void User_namespace_redeclaration_is_judged_as_a_reserved_boolean_on_Docker_too()
     {
         var workload = Workload(parameters: [new WorkloadParameter
             { Name = "security.userNamespace", Type = WorkloadParameterType.Boolean, Hint = "author hint" }]);
-        WorkloadParameterResolver.Resolve(workload, Values(("security.userNamespace", "yes")), StandInProviders.Docker)
-            ["security.userNamespace"].Should().Be("yes");
+        var resolve = () => WorkloadParameterResolver.Resolve(workload, Values(("security.userNamespace", "yes")), StandInProviders.Docker);
+
+        resolve.Should().Throw<WorkloadParameterResolutionException>(
+            "the value is stored and falls back on docker, so it must be one a provider with user namespaces could apply");
     }
 
     [Fact]
@@ -117,30 +119,22 @@ public sealed class WorkloadParameterResolverTests
     }
 
     [Fact]
-    public void WithoutUnsupportedReservedParameters_drops_values_only_when_provider_cannot_render_and_name_is_reserved()
+    public void A_reserved_value_the_provider_does_not_apply_is_kept_for_the_spec_factory_to_fall_back_from()
     {
-        var submitted = Values(("security.userNamespace", "true"), ("other", "x"));
-        WorkloadParameterResolver.WithoutUnsupportedReservedParameters(submitted, Workload(), StandInProviders.Docker)
-            .Should().NotContainKey("security.userNamespace").And.ContainKey("other");
-        WorkloadParameterResolver.WithoutUnsupportedReservedParameters(submitted, Workload(), StandInProviders.Kubernetes)
-            .Should().BeSameAs(submitted);
-
-        var declared = Workload(parameters: [new WorkloadParameter
-            { Name = "security.userNamespace", Type = WorkloadParameterType.Boolean, Hint = "h" }]);
-        WorkloadParameterResolver.WithoutUnsupportedReservedParameters(submitted, declared, StandInProviders.Docker)
-            .Should().BeSameAs(submitted);
+        WorkloadParameterResolver.Resolve(Workload(), Values(("security.userNamespace", "true")), StandInProviders.Docker)
+            .Should().Contain("security.userNamespace", "true");
+        WorkloadParameterResolver.Resolve(Workload(), Values(("security.appArmorProfile", "reeve-app")), StandInProviders.Manual)
+            .Should().Contain("security.appArmorProfile", "reeve-app");
     }
 
     [Fact]
-    public void WithoutUnsupportedReservedParameters_drops_an_AppArmor_profile_only_where_the_provider_cannot_render_it()
+    public void A_malformed_reserved_value_is_refused_even_where_the_provider_does_not_apply_it()
     {
-        var submitted = Values(("security.appArmorProfile", "reeve-app"), ("other", "x"));
-        WorkloadParameterResolver.WithoutUnsupportedReservedParameters(submitted, Workload(), StandInProviders.Manual)
-            .Should().NotContainKey("security.appArmorProfile").And.ContainKey("other");
-        WorkloadParameterResolver.WithoutUnsupportedReservedParameters(submitted, Workload(), StandInProviders.Docker)
-            .Should().BeSameAs(submitted);
-        WorkloadParameterResolver.WithoutUnsupportedReservedParameters(submitted, Workload(), StandInProviders.Kubernetes)
-            .Should().BeSameAs(submitted);
+        var userNamespace = () => WorkloadParameterResolver.Resolve(Workload(), Values(("security.userNamespace", "maybe")), StandInProviders.Docker);
+        var appArmor = () => WorkloadParameterResolver.Resolve(Workload(), Values(("security.appArmorProfile", "unconfined")), StandInProviders.Manual);
+
+        userNamespace.Should().Throw<WorkloadParameterResolutionException>().Which.ParameterName.Should().Be("security.userNamespace");
+        appArmor.Should().Throw<WorkloadParameterResolutionException>().Which.ParameterName.Should().Be("security.appArmorProfile");
     }
 
     [Fact]

@@ -640,7 +640,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
 
         if (!CanApplyFrom(instance.State))
         {
-            instance.SetDesiredSpecHash(desired.SpecHash, attempt.Now);
+            instance.SetDesiredSpec(desired, attempt.Now);
             logger.StateCannotApplyRuntime(instance.Id, instance.State);
             return ApplyGateResult.Short(DeferredOutcome(
                 instance,
@@ -685,7 +685,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         var message = referenceCheck.PendingState is { } pending
             ? $"Password reference rollout state is unavailable ({pending}); restore the Data Protection key ring and approve or pin the reference before applying."
             : $"Password parameter '{changedParameter}' reference value changed; roll out to apply.";
-        instance.SetDesiredSpecHash(attempt.Desired.SpecHash, attempt.Now);
+        instance.SetDesiredSpec(attempt.Desired, attempt.Now);
         TransitionSafely(instance, WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired,
             message, attempt.Now);
         logger.LogWarning("Workload {InstanceId} is held: {Message}", instance.Id, message);
@@ -706,6 +706,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         ApplyAttempt attempt, bool referencesChecked, CancellationToken cancellationToken)
     {
         var instance = attempt.Instance;
+        instance.RecordDegradations(attempt.Desired, attempt.Now);
         if (instance.AppliedSpecHash is not null
             && Materializes(attempt.Desired.Provider)
             && HasAdoptedClaim(attempt.Desired))
@@ -764,7 +765,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
 
         if (!instance.CanMutate)
         {
-            instance.SetDesiredSpecHash(attempt.Desired.SpecHash, attempt.Now);
+            instance.SetDesiredSpec(attempt.Desired, attempt.Now);
             var held = DeferredOutcome(instance, WorkloadReconcileReason.UnknownNoMutation,
                 "Instance cannot mutate in its current state — desired spec recorded as pending.");
             return instance.State == WorkloadInstanceState.Unknown
@@ -778,7 +779,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
     private static ApplyGateResult DeferRead(
         ApplyAttempt attempt, WorkloadReconcileReason reason, string message)
     {
-        attempt.Instance.SetDesiredSpecHash(attempt.Desired.SpecHash, attempt.Now);
+        attempt.Instance.SetDesiredSpec(attempt.Desired, attempt.Now);
         return ApplyGateResult.DeferredButRead(DeferredOutcome(attempt.Instance, reason, message));
     }
 
@@ -820,7 +821,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
     private ApplyGateResult HoldOnUnresolvedRestoreBinding(ApplyAttempt attempt)
     {
         var instance = attempt.Instance;
-        instance.SetDesiredSpecHash(attempt.Desired.SpecHash, attempt.Now);
+        instance.SetDesiredSpec(attempt.Desired, attempt.Now);
         logger.UnresolvedRestoreBindingHold(instance.Id);
         const string restoreHoldMessage =
             "Restore could not be applied — the instance is held and will NOT deploy a fresh empty volume. " +
@@ -842,7 +843,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         }
 
         var instance = attempt.Instance;
-        instance.SetDesiredSpecHash(attempt.Desired.SpecHash, attempt.Now);
+        instance.SetDesiredSpec(attempt.Desired, attempt.Now);
         var summary = string.Join(", ", missingRequired);
         logger.MissingRequiredParameters(instance.Id, summary);
         TransitionSafely(instance, WorkloadInstanceState.PendingConfiguration, WorkloadStateReason.ConfigRequired,
@@ -862,7 +863,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             instance.SetProvider(desired.Provider, now);
         }
 
-        instance.SetDesiredSpecHash(desired.SpecHash, now);
+        instance.SetDesiredSpec(desired, now);
         if (instance.State == WorkloadInstanceState.PendingConfiguration)
         {
             TransitionSafely(instance, WorkloadInstanceState.Deploying, WorkloadStateReason.Provisioning,
@@ -1138,7 +1139,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         WorkloadReconcileReason reason,
         string message)
     {
-        instance.SetDesiredSpecHash(desired.SpecHash, clock.UtcNow);
+        instance.SetDesiredSpec(desired, clock.UtcNow);
         return DeferredOutcome(instance, reason, message);
     }
 
@@ -1172,6 +1173,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
     {
         var now = clock.UtcNow;
         var runId = instance.PendingScanRunId;
+        instance.RecordDegradations(desired, now);
 
         WorkloadPreflightResult preflight;
         try
@@ -1230,7 +1232,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             instance.SetProvider(scanSpec.Provider, now);
         }
 
-        instance.SetDesiredSpecHash(scanSpec.SpecHash, now);
+        instance.SetDesiredSpec(scanSpec, now);
 
         if (referenceRolloutGuard is not null)
         {
@@ -1702,6 +1704,11 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             && Materializes(instance.Provider ?? inputs.EffectiveProvider.Id))
         {
             return ExternallyManagedObserved(status);
+        }
+
+        if (instance.GetDegradations().FirstOrDefault(d => d.Feature == WorkloadFeature.ScanPerNode) is { } skipped)
+        {
+            return (WorkloadInstanceState.Healthy, WorkloadStateReason.HealthObserved, skipped.Message);
         }
 
         if (status.Phase == WorkloadProviderPhase.Running)

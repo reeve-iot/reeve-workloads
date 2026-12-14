@@ -282,12 +282,22 @@ public sealed class WorkloadScanTriggerTests
         await provider.DidNotReceiveWithAnyArgs().GetStatusAsync(default, default);
     }
 
-    [Theory]
-    [MemberData(nameof(MaterialisingProviders))]
-    public async Task A_scan_with_no_nodes_still_answers_NoTargets_on_a_provider_that_can_scan(
-        WorkloadProviderDescriptor declared)
+    [Fact]
+    public async Task A_docker_scan_is_refused_because_the_scan_is_skipped_there()
     {
-        var instance = Seed(declared: declared);
+        var instance = Seed(declared: DockerProvider.Descriptor);
+
+        var result = await ScanAsync();
+
+        result.Outcome.Should().Be(WorkloadOperationOutcome.ProviderCannotScan);
+        await provider.DidNotReceiveWithAnyArgs().PreflightAsync(default!, default);
+        await AssertMarkerUnsetAsync(instance);
+    }
+
+    [Fact]
+    public async Task A_scan_with_no_nodes_still_answers_NoTargets_on_a_provider_that_can_scan()
+    {
+        var instance = Seed(declared: KubernetesProvider.Descriptor);
         provider.PreflightAsync(Arg.Any<WorkloadDesiredSpec>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Preflight(ready: [])));
 
@@ -297,12 +307,10 @@ public sealed class WorkloadScanTriggerTests
         await AssertMarkerUnsetAsync(instance);
     }
 
-    [Theory]
-    [MemberData(nameof(MaterialisingProviders))]
-    public async Task A_scan_with_targets_still_starts_a_run_on_a_provider_that_can_scan(
-        WorkloadProviderDescriptor declared)
+    [Fact]
+    public async Task A_scan_with_targets_still_starts_a_run_on_a_provider_that_can_scan()
     {
-        var instance = Seed(declared: declared);
+        var instance = Seed(declared: KubernetesProvider.Descriptor);
 
         var result = await ScanAsync();
 
@@ -325,12 +333,6 @@ public sealed class WorkloadScanTriggerTests
             Arg.Is<WorkloadReconcileRequestMessage>(m => m.InstanceId == InstanceId && m.Reason == "workload-resume"),
             Arg.Any<CancellationToken>());
     }
-
-    public static TheoryData<WorkloadProviderDescriptor> MaterialisingProviders => new()
-    {
-        KubernetesProvider.Descriptor,
-        DockerProvider.Descriptor,
-    };
 
     [Fact]
     public async Task A_pending_marker_refuses_a_second_run_without_asking_the_provider()

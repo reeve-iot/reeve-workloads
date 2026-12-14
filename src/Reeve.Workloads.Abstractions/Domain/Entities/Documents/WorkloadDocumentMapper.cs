@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
+using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Domain.Network;
+using Reeve.Workloads.Abstractions.Providers;
 
 namespace Reeve.Workloads.Abstractions.Domain.Entities.Documents;
 
@@ -57,10 +59,27 @@ internal static partial class WorkloadDocumentMapper
             })
             .ToList();
 
+    public static IReadOnlyList<WorkloadFeatureDegradation> FromDocument(WorkloadDegradationsDocument document)
+        => document.Entries.Select(FromDocument).ToList();
+
+    public static WorkloadFeatureDegradation FromDocument(SpecDegradationDocument document) => new()
+    {
+        Feature = Parse<WorkloadFeature>(document.Feature),
+        Reason = Parse<WorkloadDegradationReason>(document.Reason),
+        Message = document.Message,
+    };
+
     public static WorkloadAttachmentPin FromDocument(WorkloadAttachmentPinDocument document) => new()
     {
         Mode = Parse<WorkloadNetworkMode>(document.Mode),
         AttachmentNames = [.. document.AttachmentNames],
+    };
+
+    public static SpecDegradationDocument Degradation(WorkloadFeatureDegradation degradation) => new()
+    {
+        Feature = degradation.Feature.ToString(),
+        Reason = degradation.Reason.ToString(),
+        Message = degradation.Message,
     };
 
     public static WorkloadParameterMapDocument ParameterMap(

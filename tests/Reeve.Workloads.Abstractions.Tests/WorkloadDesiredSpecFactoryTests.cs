@@ -164,7 +164,7 @@ public sealed class WorkloadDesiredSpecFactoryTests
     {
         var spec = ComputeWith(MqttWorkload(), new Dictionary<string, string?> { ["security.userNamespace"] = "true" });
         spec.UserNamespace.Should().BeTrue();
-        spec.UserNamespaceSkippedForHostNetwork.Should().BeFalse();
+        spec.Degradations.Should().BeEmpty();
         spec.Privileges.Should().BeNull();
     }
 
@@ -338,10 +338,20 @@ public sealed class WorkloadDesiredSpecFactoryTests
     }
 
     [Fact]
-    public void A_stored_AppArmor_profile_on_a_provider_that_cannot_render_it_is_ignored()
-        => Compute(MqttWorkload(), resolved: new Dictionary<string, string?> { ["security.appArmorProfile"] = "reeve-bluetooth" },
-                provider: StandInProviders.Manual)
-            .AppArmorProfile.Should().BeNull();
+    public void A_stored_AppArmor_profile_on_a_provider_that_cannot_render_it_falls_back_and_is_reported()
+    {
+        var spec = Compute(MqttWorkload(), resolved: new Dictionary<string, string?> { ["security.appArmorProfile"] = "reeve-bluetooth" },
+            provider: StandInProviders.Manual);
+        var unpinned = Compute(MqttWorkload(), resolved: new Dictionary<string, string?>(), provider: StandInProviders.Manual);
+
+        spec.AppArmorProfile.Should().BeNull();
+        spec.SpecHash.Should().Be(unpinned.SpecHash);
+        spec.Degradations.Should().ContainSingle().Which.Should().Match<WorkloadFeatureDegradation>(d =>
+            d.Feature == WorkloadFeature.AppArmor
+            && d.Reason == WorkloadDegradationReason.ProviderUnsupported
+            && d.Weight == WorkloadFeatureWeight.Security
+            && d.Message.Contains("reeve-bluetooth"));
+    }
 
     [Fact]
     public void A_user_namespace_requested_on_a_host_network_is_skipped_and_reported()
@@ -355,24 +365,29 @@ public sealed class WorkloadDesiredSpecFactoryTests
             ["network.mode"] = "cluster",
         });
         on.UserNamespace.Should().BeFalse();
-        on.UserNamespaceSkippedForHostNetwork.Should().BeTrue();
+        on.Degradations.Should().ContainSingle().Which.Should().Match<WorkloadFeatureDegradation>(d =>
+            d.Feature == WorkloadFeature.UserNamespace && d.Reason == WorkloadDegradationReason.HostNetwork);
         on.SpecHash.Should().Be(off.SpecHash);
         movedToCluster.UserNamespace.Should().BeTrue();
-        movedToCluster.UserNamespaceSkippedForHostNetwork.Should().BeFalse();
+        movedToCluster.Degradations.Should().BeEmpty();
     }
 
     [Theory]
     [InlineData("docker")]
     [InlineData("manual")]
-    public void A_stored_user_namespace_on_a_provider_without_the_trait_is_ignored(string providerId)
+    public void A_stored_user_namespace_on_a_provider_without_the_feature_falls_back_and_is_reported(string providerId)
     {
         var provider = providerId == "docker" ? StandInProviders.Docker : StandInProviders.Manual;
         var spec = Compute(MqttWorkload(), resolved: new Dictionary<string, string?>
         {
             ["security.userNamespace"] = "true",
         }, provider: provider);
+        var off = Compute(MqttWorkload(), resolved: new Dictionary<string, string?>(), provider: provider);
+
         spec.UserNamespace.Should().BeFalse();
-        spec.UserNamespaceSkippedForHostNetwork.Should().BeFalse();
+        spec.SpecHash.Should().Be(off.SpecHash);
+        spec.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.UserNamespace)
+            .Which.Reason.Should().Be(WorkloadDegradationReason.ProviderUnsupported);
     }
 
     [Fact]
@@ -1157,11 +1172,11 @@ public sealed class WorkloadDesiredSpecFactoryTests
         var unbound = ComputeWith(wl, new Dictionary<string, string?> { ["security.userNamespace"] = "true" });
 
         on.UserNamespace.Should().BeFalse("a privileged container in a user namespace holds no host privilege to open the device");
-        on.UserNamespaceSkippedForDevicePassthrough.Should().BeTrue();
-        on.UserNamespaceSkippedForHostNetwork.Should().BeFalse();
+        on.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.UserNamespace)
+            .Which.Reason.Should().Be(WorkloadDegradationReason.DevicePassthrough);
         on.SpecHash.Should().Be(off.SpecHash);
         unbound.UserNamespace.Should().BeTrue();
-        unbound.UserNamespaceSkippedForDevicePassthrough.Should().BeFalse();
+        unbound.Degradations.Should().NotContain(d => d.Feature == WorkloadFeature.UserNamespace);
     }
 
     [Theory]
@@ -2171,5 +2186,122 @@ public sealed class WorkloadDesiredSpecFactoryTests
         spec.ConfigMapMounts.Should().ContainSingle()
             .Which.Should().Be(new ResolvedConfigMapMount { MountPath = "/named", ConfigMapName = "matter-paa" });
     }
-}
 
+    [Fact]
+    public void A_per_node_workload_on_docker_runs_as_one_instance_and_says_so()
+    {
+        var spec = Compute(MqttWorkload() with { Kind = WorkloadKind.PerNode }, resolved: new Dictionary<string, string?>(),
+            provider: StandInProviders.Docker);
+
+        spec.Kind.Should().Be(WorkloadKind.Service);
+        spec.Degradations.Should().ContainSingle().Which.Should().Match<WorkloadFeatureDegradation>(d =>
+            d.Feature == WorkloadFeature.PerNode && d.Reason == WorkloadDegradationReason.ProviderUnsupported);
+    }
+
+    [Fact]
+    public void A_scan_per_node_workload_on_docker_keeps_its_kind_and_records_the_skipped_scan()
+    {
+        var spec = Compute(MqttWorkload() with { Kind = WorkloadKind.ScanPerNode }, resolved: new Dictionary<string, string?>(),
+            provider: StandInProviders.Docker);
+
+        spec.Kind.Should().Be(WorkloadKind.ScanPerNode);
+        spec.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.ScanPerNode);
+    }
+
+    [Fact]
+    public void Http_health_on_docker_falls_back_to_the_container_state()
+    {
+        var wl = MqttWorkload() with
+        {
+            Health = new WorkloadHealth
+            {
+                Mode = WorkloadHealthMode.Http,
+                Http = new WorkloadHttpProbe { Port = 8080, LivenessPath = "/healthz" },
+            },
+        };
+
+        var docker = Compute(wl, resolved: new Dictionary<string, string?>(), provider: StandInProviders.Docker);
+        var kubernetes = Compute(wl, resolved: new Dictionary<string, string?>(), provider: StandInProviders.Kubernetes);
+
+        docker.Health.Mode.Should().Be(WorkloadHealthMode.Container);
+        docker.Health.Http.Should().BeNull();
+        docker.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.HttpHealth)
+            .Which.Weight.Should().Be(WorkloadFeatureWeight.Functional);
+        kubernetes.Health.Should().Be(wl.Health);
+        kubernetes.Degradations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_pod_patch_and_operator_config_maps_on_docker_are_skipped_and_reported()
+    {
+        var wl = MqttWorkload() with
+        {
+            UnsupportedPodPatch = PodPatch(EnvPatch),
+            ConfigMapMounts = [new ConfigMapMount { MountPath = "/etc/app", Parameter = "appConfig" }],
+        };
+        var resolved = new Dictionary<string, string?> { ["appConfig"] = "app-config" };
+
+        var docker = Compute(wl, resolved: resolved, provider: StandInProviders.Docker);
+        var kubernetes = Compute(wl, resolved: resolved, provider: StandInProviders.Kubernetes);
+
+        docker.UnsupportedPodPatch.Should().BeNull();
+        docker.ConfigMapMounts.Should().BeEmpty();
+        docker.Degradations.Select(d => d.Feature).Should().BeEquivalentTo([WorkloadFeature.PodPatch, WorkloadFeature.ConfigMapMounts]);
+        docker.Degradations.Single(d => d.Feature == WorkloadFeature.ConfigMapMounts).Message.Should().Contain("app-config");
+        kubernetes.UnsupportedPodPatch.Should().NotBeNull();
+        kubernetes.ConfigMapMounts.Should().ContainSingle();
+        kubernetes.Degradations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void What_docker_ignores_is_only_reported_and_leaves_the_rendered_values_and_hash_alone()
+    {
+        var wl = MqttWorkload() with
+        {
+            Resources = new WorkloadResources { Requests = new ResourceQuantities { Cpu = "250m" } },
+            Volumes = [new WorkloadVolume { Id = "data", MountPath = "/data", Size = "1Gi", Criticality = VolumeCriticality.Recoverable }],
+        };
+        var resolved = new Dictionary<string, string?> { ["nodeSelector"] = "zone=attic" };
+
+        var spec = Compute(wl, resolved: resolved, provider: StandInProviders.Docker);
+
+        spec.Resources!.RequestsCpu.Should().Be("250m");
+        spec.NodeSelector.Should().Contain("zone", "attic");
+        spec.Volumes.Should().ContainSingle().Which.Size.Should().Be("1Gi");
+        spec.Degradations.Select(d => (d.Feature, d.Weight)).Should().BeEquivalentTo(
+        [
+            (WorkloadFeature.CpuRequest, WorkloadFeatureWeight.Performance),
+            (WorkloadFeature.NodeSelector, WorkloadFeatureWeight.None),
+            (WorkloadFeature.SizedVolumes, WorkloadFeatureWeight.None),
+        ]);
+        spec.SpecHash.Should().Be(SpecHasher.Compute(spec with { Degradations = [] }, null));
+    }
+
+    [Fact]
+    public void A_host_port_on_kubernetes_is_not_published_and_is_reported()
+    {
+        var wl = MqttWorkload() with
+        {
+            Network = new WorkloadNetwork { Ports = [new WorkloadPort { Name = "http", Port = 8080, Protocol = "TCP" }] },
+        };
+        var withPort = Compute(wl, resolved: new Dictionary<string, string?> { ["port.http.hostPort"] = "18080" },
+            provider: StandInProviders.Kubernetes);
+        var without = Compute(wl, resolved: new Dictionary<string, string?>(), provider: StandInProviders.Kubernetes);
+
+        withPort.Network!.Ports.Single().HostPort.Should().BeNull();
+        withPort.SpecHash.Should().Be(without.SpecHash);
+        withPort.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.HostPort)
+            .Which.Message.Should().Contain("18080");
+    }
+
+    [Fact]
+    public void A_feature_that_depends_on_the_installation_is_rendered_as_requested()
+    {
+        var spec = ComputeWith(MqttWorkload(), new Dictionary<string, string?> { ["security.appArmorProfile"] = "reeve-app" },
+            StandInProviders.Docker);
+
+        StandInProviders.Docker.SupportOf(WorkloadFeature.AppArmor).Should().Be(WorkloadFeatureSupport.DependsOnInstallation);
+        spec.AppArmorProfile.Should().Be("reeve-app");
+        spec.Degradations.Should().BeEmpty();
+    }
+}

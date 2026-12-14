@@ -43,6 +43,7 @@ public sealed class WorkloadsDatabaseConventionsTests
             ("workload_instances", "parameters_document"),
             ("workload_instances", "retained_volumes_snapshot_document"),
             ("workload_instances", "attachment_pin_document"),
+            ("workload_instances", "degradations_document"),
             ("workload_update_intents", "target_specs_document"),
             ("workload_update_intents", "previous_specs_document"),
             ("workload_update_intents", "previous_parameters_document"),

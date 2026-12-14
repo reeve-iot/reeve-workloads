@@ -69,8 +69,19 @@ public sealed class SpecHasherInvariantTests
         => SpecHasher.Compute(BaseSpec() with { UserNamespace = true }).Should().NotBe(SpecHasher.Compute(BaseSpec()));
 
     [Fact]
-    public void The_skip_report_does_not_move_the_hash()
-        => SpecHasher.Compute(BaseSpec() with { UserNamespaceSkippedForHostNetwork = true })
+    public void A_degradation_report_does_not_move_the_hash()
+        => SpecHasher.Compute(BaseSpec() with
+            {
+                Degradations =
+                [
+                    new WorkloadFeatureDegradation
+                    {
+                        Feature = WorkloadFeature.UserNamespace,
+                        Reason = WorkloadDegradationReason.HostNetwork,
+                        Message = "skipped",
+                    },
+                ],
+            })
             .Should().Be(SpecHasher.Compute(BaseSpec()));
 
     private static ResolvedEnvVar Flagged(string name, string? value)

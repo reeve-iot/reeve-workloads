@@ -55,9 +55,6 @@ public static class WorkloadParameterMaskPolicy
     private static readonly WorkloadProviderDescriptor EveryConditionalName = new()
     {
         Id = WorkloadProviderId.Parse("any"),
-        PublishesHostPorts = true,
-        SupportsUserNamespaces = true,
-        SupportsAppArmorProfiles = true,
     };
 
     /// <summary>Projects <paramref name="resolved"/> for a read surface: every non-empty value not in

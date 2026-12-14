@@ -438,7 +438,7 @@ public sealed class WorkloadParameterEditServiceTests
     }
 
     [Fact]
-    public async Task A_Docker_edit_drops_a_user_namespace_value()
+    public async Task A_Docker_edit_keeps_a_user_namespace_value_for_the_spec_to_fall_back_from()
     {
         var instance = SeedHealthy(new Dictionary<string, string?> { ["serialPort"] = "/dev/ttyUSB0" });
         inputsProvider.Provider = DockerProvider.Descriptor;
@@ -448,7 +448,7 @@ public sealed class WorkloadParameterEditServiceTests
 
         result.Outcome.Should().Be(WorkloadParameterEditOutcome.Success);
         (await repository.GetByIdAsync(instance.Id))!.GetResolvedParameters()
-            .Should().NotContainKey("security.userNamespace");
+            .Should().Contain("security.userNamespace", "true");
     }
 
     [Fact]
@@ -469,7 +469,7 @@ public sealed class WorkloadParameterEditServiceTests
     }
 
     [Fact]
-    public async Task A_Manual_edit_drops_an_AppArmor_profile_value()
+    public async Task A_Manual_edit_keeps_an_AppArmor_profile_value_for_the_spec_to_fall_back_from()
     {
         var instance = SeedHealthy(new Dictionary<string, string?> { ["serialPort"] = "/dev/ttyUSB0" });
         inputsProvider.Provider = ManualProvider.Descriptor;
@@ -479,7 +479,7 @@ public sealed class WorkloadParameterEditServiceTests
 
         result.Outcome.Should().Be(WorkloadParameterEditOutcome.Success);
         (await repository.GetByIdAsync(instance.Id))!.GetResolvedParameters()
-            .Should().NotContainKey("security.appArmorProfile");
+            .Should().Contain("security.appArmorProfile", "reeve-app");
     }
 
     [Fact]

@@ -133,6 +133,27 @@ public sealed class DockerStaticValidationTests
         checks.Should().NotBeEmpty().And.OnlyContain(c => !c.Passed && c.Severity == PreflightSeverity.Error);
     }
 
+    [Fact]
+    public void A_scan_per_node_spec_that_records_the_skipped_scan_passes_and_one_that_does_not_is_refused()
+    {
+        var skipped = Spec(kind: WorkloadKind.ScanPerNode) with
+        {
+            Degradations =
+            [
+                new WorkloadFeatureDegradation
+                {
+                    Feature = WorkloadFeature.ScanPerNode,
+                    Reason = WorkloadDegradationReason.ProviderUnsupported,
+                    Message = "the scan is skipped",
+                },
+            ],
+        };
+
+        BlockingErrors(Validator.Validate(skipped)).Should().BeEmpty();
+        BlockingErrors(Validator.Validate(Spec(kind: WorkloadKind.ScanPerNode))).Select(c => c.Id)
+            .Should().ContainSingle().Which.Should().Be(DockerDeploymentValidator.ScanPerNodeRejectionId);
+    }
+
     private static IReadOnlyList<PreflightCheck> BlockingErrors(IReadOnlyList<PreflightCheck> checks) =>
         checks.Where(c => !c.Passed && c.Severity == PreflightSeverity.Error).ToList();
 

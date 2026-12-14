@@ -18,6 +18,11 @@ internal sealed class DockerDeploymentValidator : IDockerDeploymentValidator
 
     public const string HttpHealthRejectionId = "docker-rejects-http-health";
 
+    private const string NotFromFactory =
+        "The spec factory of this release falls back from this on docker, so the spec was computed elsewhere: frozen by an update that started under an earlier release, or written by hand.";
+
+    private const string Recompute = "Start the update again so this release recomputes the spec for the docker provider.";
+
     public IReadOnlyList<PreflightCheck> Validate(WorkloadDesiredSpec spec)
     {
         System.ArgumentNullException.ThrowIfNull(spec);
@@ -26,32 +31,17 @@ internal sealed class DockerDeploymentValidator : IDockerDeploymentValidator
 
         if (spec.Kind == WorkloadKind.PerNode)
         {
-            checks.Add(PreflightCheck.Fail(
-                PerNodeRejectionId,
-                PreflightSeverity.Error,
-                "This workload is 'per-node' (a DaemonSet across every matching node), which the single-host docker "
-                    + "provider cannot materialize. per-node scheduling requires the kubernetes provider.",
-                fixSnippet: "Set the workload kind to 'service' or 'single-node', or deploy it on the kubernetes provider."));
+            checks.Add(Refuse(PerNodeRejectionId, "The spec is 'per-node' (one replica on every matching node)."));
         }
 
-        if (spec.Kind == WorkloadKind.ScanPerNode)
+        if (spec.Kind == WorkloadKind.ScanPerNode && !SkipsScan(spec))
         {
-            checks.Add(PreflightCheck.Fail(
-                ScanPerNodeRejectionId,
-                PreflightSeverity.Error,
-                "This workload is 'scan-per-node' (a run-once Job scheduled onto every matching node), which the "
-                    + "single-host docker provider cannot materialize. scan-per-node scheduling requires the kubernetes provider.",
-                fixSnippet: "Set the workload kind to 'service' or 'single-node', or deploy it on the kubernetes provider."));
+            checks.Add(Refuse(ScanPerNodeRejectionId, "The spec is 'scan-per-node' (a run-once job on every matching node) and does not record the scan as skipped."));
         }
 
         if (spec.UnsupportedPodPatch is not null)
         {
-            checks.Add(PreflightCheck.Fail(
-                UnsupportedPodPatchRejectionId,
-                PreflightSeverity.Error,
-                "This workload declares an 'unsupportedPodPatch' (a Kubernetes-only RFC 6902 patch against the rendered "
-                    + "pod spec). The docker provider renders a container, not a pod, so the patch cannot be applied.",
-                fixSnippet: "Remove 'unsupportedPodPatch' from the manifest, or deploy this workload on the kubernetes provider."));
+            checks.Add(Refuse(UnsupportedPodPatchRejectionId, "The spec carries an 'unsupportedPodPatch', a patch against a Kubernetes pod spec."));
         }
 
         var operatorMounts = spec.ConfigMapMounts
@@ -60,24 +50,21 @@ internal sealed class DockerDeploymentValidator : IDockerDeploymentValidator
         if (operatorMounts.Count > 0)
         {
             var names = string.Join(", ", operatorMounts.Select(m => $"'{m.ConfigMapName}' at {m.MountPath}"));
-            checks.Add(PreflightCheck.Fail(
-                OperatorConfigMapRejectionId,
-                PreflightSeverity.Error,
-                $"This workload mounts an operator-provided ConfigMap ({names}), which has no docker equivalent — docker "
-                    + "has no ConfigMap object to project into the container.",
-                fixSnippet: "Clear the configMapMount parameter(s), or deploy this workload on the kubernetes provider."));
+            checks.Add(Refuse(OperatorConfigMapRejectionId, $"The spec mounts an operator-provided ConfigMap ({names}), which has no docker equivalent."));
         }
 
         if (spec.Health.Mode == WorkloadHealthMode.Http)
         {
-            checks.Add(PreflightCheck.Fail(
-                HttpHealthRejectionId,
-                PreflightSeverity.Error,
-                "This workload uses 'http' health, but the docker provider cannot drive an http readiness/liveness probe. "
-                    + "Use 'container' health (provider-ready), or a health mode your host observes, under docker.",
-                fixSnippet: "Set health.mode to 'container' or to a mode your host observes, or deploy this workload on the kubernetes provider."));
+            checks.Add(Refuse(HttpHealthRejectionId, "The spec asks for 'http' health, which the docker provider cannot probe."));
         }
 
         return checks;
     }
+
+    internal static bool SkipsScan(WorkloadDesiredSpec spec)
+        => spec.Kind == WorkloadKind.ScanPerNode
+            && spec.Degradations.Any(degradation => degradation.Feature == WorkloadFeature.ScanPerNode);
+
+    private static PreflightCheck Refuse(string id, string what)
+        => PreflightCheck.Fail(id, PreflightSeverity.Error, $"{what} {NotFromFactory}", fixSnippet: Recompute);
 }

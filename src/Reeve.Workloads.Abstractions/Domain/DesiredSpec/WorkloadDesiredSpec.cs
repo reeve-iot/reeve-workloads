@@ -70,17 +70,10 @@ public sealed record WorkloadDesiredSpec
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool UserNamespace { get; init; }
 
-    /// <summary>A report that a requested user namespace was skipped for host networking. Excluded from the hash.</summary>
-    [JsonPropertyName("userNamespaceSkippedForHostNetwork")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool UserNamespaceSkippedForHostNetwork { get; init; }
-
-    /// <summary>A report that a requested user namespace was skipped because the workload binds a device on a provider
-    /// that opens it only from a privileged container, and a privileged container in a user namespace holds no host
-    /// privilege. Excluded from the hash.</summary>
-    [JsonPropertyName("userNamespaceSkippedForDevicePassthrough")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool UserNamespaceSkippedForDevicePassthrough { get; init; }
+    /// <summary>The features this workload asked for that the spec falls back from, each with its reason. A report:
+    /// the effective values are the spec's other fields. Excluded from the hash.</summary>
+    [JsonPropertyName("degradations")]
+    public IReadOnlyList<WorkloadFeatureDegradation> Degradations { get; init; } = [];
 
     /// <summary>The node AppArmor profile the operator chose for the container, or null for the runtime's default.
     /// Hashed only when set.</summary>

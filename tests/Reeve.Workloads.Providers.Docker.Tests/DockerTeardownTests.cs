@@ -11,6 +11,8 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
+using Reeve.Workloads.Abstractions.Contracts.Deployment;
+using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Providers.Docker;
 using Xunit;
@@ -89,6 +91,67 @@ public sealed class DockerTeardownTests
             .Should().ThrowAsync<InvalidOperationException>().WithMessage("*volume is in use*");
     }
 
+    [Fact]
+    public async Task A_skipped_scan_removes_the_containers_of_an_earlier_spec_and_keeps_its_volumes()
+    {
+        var result = await BuildProvider().ApplyAsync(SkippedScan(), progress: null);
+
+        result.Succeeded.Should().BeTrue();
+        result.AppliedSpecHash.Should().Be("scan-hash");
+        await containers.Received(1).RemoveContainerAsync(Arg.Any<IDockerClient>(), "c1", Arg.Any<CancellationToken>());
+        await volumes.DidNotReceive().RemoveVolumesAsync(Arg.Any<IDockerClient>(), Arg.Any<WorkloadRef>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_skipped_scan_whose_old_container_cannot_be_removed_is_not_reported_applied()
+    {
+        containers.RemoveContainerAsync(Arg.Any<IDockerClient>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(DockerOperationResult.Fail(DockerFailureKind.Error, "removal in progress")));
+
+        var result = await BuildProvider().ApplyAsync(SkippedScan(), progress: null);
+
+        result.Succeeded.Should().BeFalse();
+        result.Message.Should().Contain("wl-matter").And.Contain("removal in progress");
+    }
+
+    [Fact]
+    public async Task A_skipped_scan_on_an_unreachable_daemon_is_not_reported_applied()
+    {
+        containers.FindContainersAsync(Arg.Any<IDockerClient>(), Arg.Any<WorkloadRef>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new HttpRequestException("connection refused"));
+
+        var result = await BuildProvider().ApplyAsync(SkippedScan(), progress: null);
+
+        result.Succeeded.Should().BeFalse();
+        result.Reason.Should().Be(WorkloadApplyReason.ProviderUnreachable);
+    }
+
+    private static WorkloadDesiredSpec SkippedScan() => new()
+    {
+        GroupInstanceId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+        GroupId = "com.reeve.matter",
+        WorkloadId = "matter",
+        InstanceId = InstanceId,
+        Inst8 = "11111111",
+        Provider = DockerProvider.Id,
+        ResourceName = "reeve-matter-11111111",
+        SecretName = "reeve-matter-11111111-secret",
+        Labels = new Dictionary<string, string>(),
+        Image = "ghcr.io/reeve/matter@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        Kind = WorkloadKind.ScanPerNode,
+        Health = new WorkloadHealth { Mode = WorkloadHealthMode.Container },
+        Degradations =
+        [
+            new WorkloadFeatureDegradation
+            {
+                Feature = WorkloadFeature.ScanPerNode,
+                Reason = WorkloadDegradationReason.ProviderUnsupported,
+                Message = "the scan is skipped",
+            },
+        ],
+        SpecHash = "scan-hash",
+    };
+
     private static WorkloadRef Reference() => new()
     {
         InstanceId = InstanceId,
@@ -122,7 +185,7 @@ public sealed class DockerTeardownTests
             containers,
             Substitute.For<IDockerPrivilegeRenderer>(),
             new DockerResourceRenderer(),
-            Substitute.For<IDockerDeploymentValidator>(),
+            new DockerDeploymentValidator(),
             Substitute.For<IDockerDaemonGate>(),
             Substitute.For<IDockerJournaledRecreate>(),
             Substitute.For<IDockerLogReader>(),

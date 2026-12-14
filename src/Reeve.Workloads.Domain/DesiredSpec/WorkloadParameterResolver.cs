@@ -79,8 +79,8 @@ public static partial class WorkloadParameterResolver
             EnforcePathPolicies(workload, resolved);
 
             EnforceNetworkAttachmentGrammar(workload, resolved, provider);
-            EnforceUserNamespace(resolved, provider);
-            EnforceAppArmorProfile(resolved, provider);
+            EnforceUserNamespace(resolved);
+            EnforceAppArmorProfile(resolved);
             EnforceRunAs(resolved, provider);
             EnforceBoolean(resolved, ReadOnlyRootFilesystemParameterName);
             EnforceHostPorts(workload, resolved);
@@ -120,10 +120,13 @@ public static partial class WorkloadParameterResolver
         HashSet<string> declaredNames,
         Dictionary<string, string?> resolved)
     {
-        foreach (var (name, _) in WorkloadReservedParameters.For(workload, provider))
+        foreach (var (name, _) in WorkloadReservedParameters.For(workload))
         {
-            if (!declaredNames.Contains(name))
-                resolved[name] = ResolveOne(name, WorkloadReservedParameters.SynthesizedDefault(workload, name), operatorValues);
+            if (declaredNames.Contains(name))
+                continue;
+            if (!WorkloadReservedParameters.AppliesOn(name, provider) && !operatorValues.ContainsKey(name))
+                continue;
+            resolved[name] = ResolveOne(name, WorkloadReservedParameters.SynthesizedDefault(workload, name), operatorValues);
         }
     }
 
@@ -226,33 +229,6 @@ public static partial class WorkloadParameterResolver
     /// <summary>The reserved group that owns the workload's volumes and that its container joins, set by the operator.
     /// A manifest's <c>privileges.fsGroup</c> is its suggested value.</summary>
     public const string FsGroupParameterName = "security.fsGroup";
-
-    /// <summary>Drops a submitted <c>security.userNamespace</c> or <c>security.appArmorProfile</c> the provider cannot
-    /// render, unless the manifest declares the name.</summary>
-    public static IReadOnlyDictionary<string, string?> WithoutUnsupportedReservedParameters(
-        IReadOnlyDictionary<string, string?> values, WorkloadManifest workload, WorkloadProviderDescriptor provider)
-    {
-        ArgumentNullException.ThrowIfNull(values);
-        ArgumentNullException.ThrowIfNull(workload);
-        ArgumentNullException.ThrowIfNull(provider);
-
-        var unsupported = new List<string>(2);
-        if (!provider.SupportsUserNamespaces)
-            unsupported.Add(UserNamespaceParameterName);
-        if (!provider.SupportsAppArmorProfiles)
-            unsupported.Add(AppArmorProfileParameterName);
-
-        var dropped = unsupported
-            .Where(name => values.ContainsKey(name)
-                && !workload.Parameters.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal)))
-            .ToList();
-        if (dropped.Count == 0)
-            return values;
-        var kept = new Dictionary<string, string?>(values, StringComparer.Ordinal);
-        foreach (var name in dropped)
-            kept.Remove(name);
-        return kept;
-    }
 
     /// <summary>The always-available operator resource-override reserved names.</summary>
     public static readonly IReadOnlyList<string> ResourceOverrideParameterNames =
@@ -389,18 +365,17 @@ public static partial class WorkloadParameterResolver
         }
     }
 
-    private static void EnforceUserNamespace(Dictionary<string, string?> resolved, WorkloadProviderDescriptor provider)
+    private static void EnforceUserNamespace(Dictionary<string, string?> resolved)
     {
-        if (provider.SupportsUserNamespaces
-            && resolved.TryGetValue(UserNamespaceParameterName, out var raw)
+        if (resolved.TryGetValue(UserNamespaceParameterName, out var raw)
             && !string.IsNullOrWhiteSpace(raw)
             && !bool.TryParse(raw, out _))
             throw new WorkloadParameterResolutionException(UserNamespaceParameterName, $"value '{raw}' is not 'true' or 'false'.");
     }
 
-    private static void EnforceAppArmorProfile(Dictionary<string, string?> resolved, WorkloadProviderDescriptor provider)
+    private static void EnforceAppArmorProfile(Dictionary<string, string?> resolved)
     {
-        if (!provider.SupportsAppArmorProfiles || AppArmorProfile(resolved) is not { } profile)
+        if (AppArmorProfile(resolved) is not { } profile)
             return;
         if (profile.Length > MaxAppArmorProfileLength || !AppArmorProfileRegex().IsMatch(profile))
             throw new WorkloadParameterResolutionException(AppArmorProfileParameterName,

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using AwesomeAssertions;
 using static Reeve.Workloads.Core.Tests.Rendering.ArtifactSpecFactory;
+using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
@@ -269,7 +270,7 @@ public sealed class HelmValuesArtifactRendererTests
     {
         var untouched = Renderer.Render(Spec(), External()).PrimaryContent;
         Renderer.Render(Spec() with { UserNamespace = false }, External()).PrimaryContent.Should().Be(untouched);
-        Renderer.Render(Spec() with { UserNamespaceSkippedForHostNetwork = true }, External()).PrimaryContent.Should().Be(untouched);
+        Renderer.Render(Spec() with { Degradations = [new WorkloadFeatureDegradation { Feature = WorkloadFeature.UserNamespace, Reason = WorkloadDegradationReason.HostNetwork, Message = "skipped" }] }, External()).PrimaryContent.Should().Be(untouched);
         untouched.Should().NotContain("hostUsers");
         untouched.Should().NotContain("securityContext");
     }

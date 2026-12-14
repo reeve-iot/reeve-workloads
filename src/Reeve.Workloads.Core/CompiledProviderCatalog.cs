@@ -21,6 +21,7 @@ public sealed class CompiledProviderCatalog : ICompiledProviderCatalog
             Provider = d.Id,
             DisplayName = d.Label,
             CompiledIn = true,
+            Features = WorkloadFeatures.All.ToDictionary(WorkloadFeatures.Wire, d.SupportOf, StringComparer.Ordinal),
         })];
 
     public bool IsCompiledIn(WorkloadProviderId provider)

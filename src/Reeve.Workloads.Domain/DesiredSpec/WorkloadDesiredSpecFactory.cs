@@ -78,15 +78,15 @@ public static class WorkloadDesiredSpecFactory
 
         var resources = ResolveResources(workload.Resources, resolvedParameters);
 
-        var network = ResolveNetwork(workload.Network, resolvedParameters, provider);
+        var degradations = new List<WorkloadFeatureDegradation>();
 
-        var userNamespaceRequested = provider.SupportsUserNamespaces
-            && WorkloadParameterResolver.IsUserNamespaceRequested(resolvedParameters);
-        var userNamespaceSkipped = userNamespaceRequested && network?.HostNetwork == true;
+        var network = ResolveNetwork(workload.Network, resolvedParameters, provider, degradations);
 
         var privileges = ResolvePrivileges(workload, provider, pluginTypeId, resolvedParameters);
-        var userNamespaceSkippedForDevices = userNamespaceRequested
-            && WorkloadDevicePassthrough.NeedsPrivileged(provider, privileges?.DevicePaths.Count ?? 0);
+
+        var userNamespace = ResolveUserNamespace(resolvedParameters, provider, network, privileges, degradations);
+
+        var appArmorProfile = ResolveAppArmorProfile(resolvedParameters, provider, degradations);
 
         var nodeSelector = ResolveNodeSelector(workload, resolvedParameters);
 
@@ -99,6 +99,12 @@ public static class WorkloadDesiredSpecFactory
         var unsupportedPodPatch = workload.UnsupportedPodPatch is { } patch
             ? new UnsupportedPodPatchSpec { PatchJson = patch.Body.GetRawText() }
             : null;
+
+        var kind = DegradeKind(workload.Kind, provider, degradations);
+        DegradePlacement(resources, nodeSelector, volumes, provider, degradations);
+        configMapMounts = DegradeConfigMapMounts(configMapMounts, provider, degradations);
+        var health = DegradeHealth(workload.Health, provider, degradations);
+        unsupportedPodPatch = DegradePodPatch(unsupportedPodPatch, provider, degradations);
 
         var resourceName = namer.ObjectName(subject);
         var secretName = namer.SecretName(subject);
@@ -116,20 +122,19 @@ public static class WorkloadDesiredSpecFactory
             Labels = new Dictionary<string, string>(),
             Image = image,
             Platforms = workload.Image.Platforms,
-            Kind = workload.Kind,
+            Kind = kind,
             NodeSelector = nodeSelector,
             Resources = resources,
             Network = network,
             Privileges = privileges,
-            UserNamespace = userNamespaceRequested && !userNamespaceSkipped && !userNamespaceSkippedForDevices,
-            UserNamespaceSkippedForHostNetwork = userNamespaceSkipped,
-            UserNamespaceSkippedForDevicePassthrough = userNamespaceSkippedForDevices,
-            AppArmorProfile = provider.SupportsAppArmorProfiles ? WorkloadParameterResolver.AppArmorProfile(resolvedParameters) : null,
+            UserNamespace = userNamespace,
+            Degradations = degradations,
+            AppArmorProfile = appArmorProfile,
             ReadOnlyRootFilesystem = WorkloadParameterResolver.IsReadOnlyRootFilesystem(resolvedParameters),
             Volumes = volumes,
             ConfigMapMounts = configMapMounts,
             ScratchMounts = ResolveScratchMounts(workload),
-            Health = workload.Health,
+            Health = health,
             Observability = workload.Observability,
             Env = env,
             HostRequirements = workload.HostRequirements,
@@ -268,22 +273,35 @@ public static class WorkloadDesiredSpecFactory
     }
 
     private static ResolvedNetwork? ResolveNetwork(
-        WorkloadNetwork? net, IReadOnlyDictionary<string, string?> resolved, WorkloadProviderDescriptor provider)
+        WorkloadNetwork? net, IReadOnlyDictionary<string, string?> resolved, WorkloadProviderDescriptor provider,
+        List<WorkloadFeatureDegradation> degradations)
     {
         if (net is null)
             return null;
 
+        var publishesHostPorts = provider.Offers(WorkloadFeature.HostPort);
+        var unpublished = new List<string>();
         var ports = new List<ResolvedPort>();
         foreach (var p in net.Ports)
         {
             int? hostPort = null;
-            if (provider.PublishesHostPorts && !string.IsNullOrEmpty(p.Name)
+            if (!string.IsNullOrEmpty(p.Name)
                 && resolved.TryGetValue($"port.{p.Name}.hostPort", out var hp)
                 && int.TryParse(hp, out var parsed))
             {
-                hostPort = parsed;
+                if (publishesHostPorts)
+                    hostPort = parsed;
+                else
+                    unpublished.Add($"{p.Name} on {parsed}");
             }
             ports.Add(new ResolvedPort { Name = p.Name, Port = p.Port, Protocol = p.Protocol, HostPort = hostPort });
+        }
+
+        if (unpublished.Count > 0)
+        {
+            degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.HostPort, provider,
+                $"The operator asked to publish port {string.Join(", ", unpublished)} on the host",
+                "the port is reachable only the way the provider exposes the workload"));
         }
 
         var mode = ResolveNetworkMode(net, resolved);
@@ -301,6 +319,129 @@ public static class WorkloadDesiredSpecFactory
             Ipv6Required = net.Ipv6Required,
             Ports = ports,
         };
+    }
+
+    private static bool ResolveUserNamespace(
+        IReadOnlyDictionary<string, string?> resolved, WorkloadProviderDescriptor provider, ResolvedNetwork? network,
+        ResolvedPrivileges? privileges, List<WorkloadFeatureDegradation> degradations)
+    {
+        if (!WorkloadParameterResolver.IsUserNamespaceRequested(resolved))
+            return false;
+
+        if (!provider.Offers(WorkloadFeature.UserNamespace))
+        {
+            degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.UserNamespace, provider,
+                "security.userNamespace is on", "the workload runs without a user namespace"));
+            return false;
+        }
+
+        if (network?.HostNetwork == true)
+        {
+            degradations.Add(WorkloadFeatureDegradations.UserNamespaceSkippedForHostNetwork());
+            return false;
+        }
+
+        if (WorkloadDevicePassthrough.NeedsPrivileged(provider, privileges?.DevicePaths.Count ?? 0))
+        {
+            degradations.Add(WorkloadFeatureDegradations.UserNamespaceSkippedForDevicePassthrough());
+            return false;
+        }
+
+        return true;
+    }
+
+    private static string? ResolveAppArmorProfile(
+        IReadOnlyDictionary<string, string?> resolved, WorkloadProviderDescriptor provider,
+        List<WorkloadFeatureDegradation> degradations)
+    {
+        if (WorkloadParameterResolver.AppArmorProfile(resolved) is not { } profile)
+            return null;
+
+        if (provider.Offers(WorkloadFeature.AppArmor))
+            return profile;
+
+        degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.AppArmor, provider,
+            $"security.appArmorProfile asks for the node profile '{profile}'", "the container runs under the runtime's default profile"));
+        return null;
+    }
+
+    private static WorkloadKind DegradeKind(
+        WorkloadKind kind, WorkloadProviderDescriptor provider, List<WorkloadFeatureDegradation> degradations)
+    {
+        if (kind == WorkloadKind.PerNode && !provider.Offers(WorkloadFeature.PerNode))
+        {
+            degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.PerNode, provider,
+                "This workload is per-node, one replica on every matching node", "it runs as one instance"));
+            return WorkloadKind.Service;
+        }
+
+        if (kind == WorkloadKind.ScanPerNode && !provider.Offers(WorkloadFeature.ScanPerNode))
+        {
+            degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.ScanPerNode, provider,
+                "This workload is scan-per-node, a run-once job on every matching node", "the scan is skipped"));
+        }
+
+        return kind;
+    }
+
+    private static void DegradePlacement(
+        ResolvedResources? resources, SortedDictionary<string, string> nodeSelector, IReadOnlyList<ResolvedVolume> volumes,
+        WorkloadProviderDescriptor provider, List<WorkloadFeatureDegradation> degradations)
+    {
+        if (resources?.RequestsCpu is { } cpuRequest && !provider.Offers(WorkloadFeature.CpuRequest))
+        {
+            degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.CpuRequest, provider,
+                $"The workload requests {cpuRequest} CPU", "only the CPU limit applies"));
+        }
+
+        if (nodeSelector.Count > 0 && !provider.Offers(WorkloadFeature.NodeSelector))
+        {
+            degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.NodeSelector, provider,
+                $"The workload selects nodes by {string.Join(", ", nodeSelector.Select(pair => $"{pair.Key}={pair.Value}"))}",
+                "it runs on the provider's one host, and the selector is ignored"));
+        }
+
+        var sized = volumes.Where(volume => !volume.ExistingClaim).ToList();
+        if (sized.Count > 0 && !provider.Offers(WorkloadFeature.SizedVolumes))
+        {
+            degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.SizedVolumes, provider,
+                $"The workload sizes its volumes ({string.Join(", ", sized.Select(volume => $"{volume.Id} {volume.Size}"))})",
+                "the volumes have no size limit"));
+        }
+    }
+
+    private static List<ResolvedConfigMapMount> DegradeConfigMapMounts(
+        List<ResolvedConfigMapMount> mounts, WorkloadProviderDescriptor provider, List<WorkloadFeatureDegradation> degradations)
+    {
+        if (mounts.Count == 0 || provider.Offers(WorkloadFeature.ConfigMapMounts))
+            return mounts;
+
+        degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.ConfigMapMounts, provider,
+            $"The operator mounts ConfigMap {string.Join(", ", mounts.Select(mount => $"'{mount.ConfigMapName}' at {mount.MountPath}"))}",
+            "the mounts are skipped"));
+        return [];
+    }
+
+    private static WorkloadHealth DegradeHealth(
+        WorkloadHealth health, WorkloadProviderDescriptor provider, List<WorkloadFeatureDegradation> degradations)
+    {
+        if (health.Mode != WorkloadHealthMode.Http || provider.Offers(WorkloadFeature.HttpHealth))
+            return health;
+
+        degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.HttpHealth, provider,
+            "The workload's health is checked over http", "its health follows the container's state"));
+        return new WorkloadHealth { Mode = WorkloadHealthMode.Container };
+    }
+
+    private static UnsupportedPodPatchSpec? DegradePodPatch(
+        UnsupportedPodPatchSpec? patch, WorkloadProviderDescriptor provider, List<WorkloadFeatureDegradation> degradations)
+    {
+        if (patch is null || provider.Offers(WorkloadFeature.PodPatch))
+            return patch;
+
+        degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.PodPatch, provider,
+            "The workload declares an unsupportedPodPatch", "the patch is skipped"));
+        return null;
     }
 
     private static WorkloadNetworkMode ResolveNetworkMode(

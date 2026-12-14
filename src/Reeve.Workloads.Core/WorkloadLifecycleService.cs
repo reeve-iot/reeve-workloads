@@ -452,11 +452,9 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         }
 
         var validation = await ValidateParametersAsync(instance, resolvedParameters, cancellationToken).ConfigureAwait(false);
-        var applicable = validation.Applicable ?? resolvedParameters;
-
         var toPersist = validation.Manifest is { } gidManifest && validation.Resolved is { } gidResolved
-            ? await deviceGroupIdWriter.ApplyAsync(gidManifest, applicable, gidResolved, cancellationToken).ConfigureAwait(false)
-            : applicable;
+            ? await deviceGroupIdWriter.ApplyAsync(gidManifest, resolvedParameters, gidResolved, cancellationToken).ConfigureAwait(false)
+            : resolvedParameters;
 
         var now = clock.UtcNow;
         var stored = instance.GetResolvedParameters();
@@ -507,8 +505,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
     private readonly record struct ParameterValidation(
         bool ExistingClaimsClaimed,
         WorkloadManifest? Manifest,
-        IReadOnlyDictionary<string, string?>? Resolved,
-        IReadOnlyDictionary<string, string?>? Applicable);
+        IReadOnlyDictionary<string, string?>? Resolved);
 
     private async Task<ParameterValidation> ValidateParametersAsync(
         WorkloadInstance instance,
@@ -539,22 +536,21 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
                     "volume — retry once the plugin's manifest is available, or install without restoring.");
             }
 
-            return new ParameterValidation(false, null, null, null);
+            return new ParameterValidation(false, null, null);
         }
 
         var provider = await ResolveEffectiveProviderAsync(instance, cancellationToken).ConfigureAwait(false);
-        var applicable = WorkloadParameterResolver.WithoutUnsupportedReservedParameters(resolvedParameters, manifest, provider);
         IReadOnlyDictionary<string, string?> resolved;
         try
         {
-            resolved = WorkloadParameterResolver.Resolve(manifest, applicable, provider);
+            resolved = WorkloadParameterResolver.Resolve(manifest, resolvedParameters, provider);
         }
         catch (WorkloadParameterResolutionException ex)
         {
             throw new WorkloadParameterValidationException(ex.Message, ex);
         }
 
-        WorkloadParameterAcceptList.ThrowIfUndeclared(instance.WorkloadId, applicable.Keys, resolved);
+        WorkloadParameterAcceptList.ThrowIfUndeclared(instance.WorkloadId, resolvedParameters.Keys, resolved);
 
         var invalidPlacement = new List<string>();
         foreach (var name in WorkloadDesiredSpecFactory.NodeSelectorParameterNames(manifest))
@@ -584,7 +580,7 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         }
 
         var claimed = await ValidateExistingClaimsAsync(instance, resolvedParameters, cancellationToken).ConfigureAwait(false);
-        return new ParameterValidation(claimed, manifest, resolved, applicable);
+        return new ParameterValidation(claimed, manifest, resolved);
     }
 
     private async Task<bool> ValidateExistingClaimsAsync(

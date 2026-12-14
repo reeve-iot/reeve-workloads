@@ -302,6 +302,12 @@ internal sealed class WorkloadOperationsService : IWorkloadOperationsService
             return ScanStage<ScanTarget>.Refuse(WorkloadOperationResult.ProviderCannotScan(declared.Label));
         }
 
+        if (!declared.Offers(WorkloadFeature.ScanPerNode))
+        {
+            logger.ScanRefusedProviderLacksScanPerNode(instance.Id, declared.Label);
+            return ScanStage<ScanTarget>.Refuse(WorkloadOperationResult.ProviderCannotScan(declared.Label));
+        }
+
         if (instance.HasPendingScanRun
             || await IsScanInFlightAsync(instance, provider, cancellationToken).ConfigureAwait(false))
         {
@@ -462,6 +468,13 @@ internal static partial class WorkloadOperationsServiceLog
             + "runtime, so it can create no per-node Job; ProviderCannotScan, no run-id minted, marker left unset, "
             + "provider not consulted.")]
     internal static partial void ScanRefusedProviderMaterializesNothing(this ILogger logger, Guid instanceId, string provider);
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message =
+            "workloads.scan: instance={InstanceId} refused — provider '{Provider}' does not offer workload.scanPerNode, "
+            + "so the workload runs with its scan skipped; ProviderCannotScan, no run-id minted, marker left unset.")]
+    internal static partial void ScanRefusedProviderLacksScanPerNode(this ILogger logger, Guid instanceId, string provider);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "workloads.scan: instance={InstanceId} refused — a scan run is already in progress (pending-marker or ≥1 active Job); no new run-id minted.")]
     internal static partial void ScanRefusedAlreadyInProgress(this ILogger logger, Guid instanceId);

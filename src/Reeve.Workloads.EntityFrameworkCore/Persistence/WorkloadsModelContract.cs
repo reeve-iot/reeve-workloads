@@ -23,6 +23,7 @@ public static class WorkloadsModelContract
         new(typeof(WorkloadInstance), nameof(WorkloadInstance.ParametersDocument)),
         new(typeof(WorkloadInstance), nameof(WorkloadInstance.RetainedVolumesSnapshotDocument)),
         new(typeof(WorkloadInstance), nameof(WorkloadInstance.AttachmentPinDocument)),
+        new(typeof(WorkloadInstance), nameof(WorkloadInstance.DegradationsDocument)),
         new(typeof(WorkloadUpdateIntent), nameof(WorkloadUpdateIntent.TargetSpecsDocument)),
         new(typeof(WorkloadUpdateIntent), nameof(WorkloadUpdateIntent.PreviousSpecsDocument)),
         new(typeof(WorkloadUpdateIntent), nameof(WorkloadUpdateIntent.PreviousParametersDocument)),

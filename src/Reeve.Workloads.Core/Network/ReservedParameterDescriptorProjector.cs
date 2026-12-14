@@ -17,12 +17,9 @@ namespace Reeve.Workloads.Core.Network;
 /// how each is presented (hint, default shown, whether the wizard renders it) and the device index and group-id keys.</summary>
 public static class ReservedParameterDescriptorProjector
 {
-    /// <summary>Reserved names whose site-2 synthesis is provider-conditional. The host-port pattern matches the
-    /// parser's reserved-name rule; the user-namespace name is provider-trait-gated.</summary>
-    public static bool IsProviderConditional(string name)
-        => WorkloadReservedParameters.IsHostPortParameter(name)
-            || string.Equals(name, WorkloadParameterResolver.UserNamespaceParameterName, StringComparison.Ordinal)
-            || string.Equals(name, WorkloadParameterResolver.AppArmorProfileParameterName, StringComparison.Ordinal);
+    /// <summary>Reserved names whose value only some providers apply: the host ports, the user namespace and the
+    /// AppArmor profile, each a <see cref="WorkloadFeature"/> a provider declares.</summary>
+    public static bool IsProviderConditional(string name) => WorkloadReservedParameters.FeatureOf(name) is not null;
 
     /// <summary>Projects every reserved parameter the workload synthesizes. A null provider is a DIFFERENT answer:
     /// conditional names are OMITTED, never projected false, which would be the Kubernetes answer respelled.</summary>
@@ -32,21 +29,17 @@ public static class ReservedParameterDescriptorProjector
     {
         ArgumentNullException.ThrowIfNull(workload);
 
-        var synthesized = provider is null
-            ? null
-            : WorkloadReservedParameters.For(workload, provider)
-                .Select(pair => pair.Key)
-                .ToHashSet(StringComparer.Ordinal);
         var descriptors = new List<WorkloadReservedParameterDescriptor>();
 
-        foreach (var (name, type) in WorkloadReservedParameters.For(workload, provider: null))
+        foreach (var (name, type) in WorkloadReservedParameters.For(workload))
         {
-            if (synthesized is null && IsProviderConditional(name))
+            if (provider is null && IsProviderConditional(name))
             {
                 continue;
             }
 
-            descriptors.Add(Describe(workload, name, type, provider, synthesized?.Contains(name) ?? true));
+            descriptors.Add(Describe(workload, name, type, provider,
+                provider is null || WorkloadReservedParameters.AppliesOn(name, provider)));
         }
 
         AddDeviceKeys(workload, descriptors);

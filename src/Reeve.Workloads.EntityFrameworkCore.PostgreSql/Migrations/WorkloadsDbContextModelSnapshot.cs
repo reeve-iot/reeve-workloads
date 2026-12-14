@@ -17,7 +17,7 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214101219_WorkloadOperatorSecurityContext";
+    public override string LastMigrationId => "20261214205213_WorkloadFeatureDegradations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -344,6 +344,33 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
 
                         b1
                             .ToJson("attachment_pin_document")
+                            .HasColumnType("jsonb");
+                    });
+
+                b.ComplexProperty(typeof(Dictionary<string, object>), "DegradationsDocument", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance.DegradationsDocument#WorkloadDegradationsDocument", b1 =>
+                    {
+                        b1.Property<int>("SchemaVersion");
+
+                        b1.Property<string>("SourceFingerprint");
+
+                        b1.Property<bool>("Unreadable");
+
+                        b1.ComplexCollection(typeof(List<Dictionary<string, object>>), "Entries", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance.DegradationsDocument#WorkloadDegradationsDocument.Entries#SpecDegradationDocument", b2 =>
+                            {
+                                b2.IsRequired();
+
+                                b2.Property<string>("Feature")
+                                    .IsRequired();
+
+                                b2.Property<string>("Message")
+                                    .IsRequired();
+
+                                b2.Property<string>("Reason")
+                                    .IsRequired();
+                            });
+
+                        b1
+                            .ToJson("degradations_document")
                             .HasColumnType("jsonb");
                     });
 
@@ -733,6 +760,18 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
                                             .IsRequired();
                                     });
 
+                                b2.ComplexCollection(typeof(List<Dictionary<string, object>>), "Degradations", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.PreviousSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Degradations#SpecDegradationDocument", b3 =>
+                                    {
+                                        b3.Property<string>("Feature")
+                                            .IsRequired();
+
+                                        b3.Property<string>("Message")
+                                            .IsRequired();
+
+                                        b3.Property<string>("Reason")
+                                            .IsRequired();
+                                    });
+
                                 b2.ComplexCollection(typeof(List<Dictionary<string, object>>), "Env", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.PreviousSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Env#SpecEnvVarDocument", b3 =>
                                     {
                                         b3.IsRequired();
@@ -1074,6 +1113,18 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
                                             .IsRequired();
 
                                         b3.Property<string>("MountPath")
+                                            .IsRequired();
+                                    });
+
+                                b2.ComplexCollection(typeof(List<Dictionary<string, object>>), "Degradations", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.TargetSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Degradations#SpecDegradationDocument", b3 =>
+                                    {
+                                        b3.Property<string>("Feature")
+                                            .IsRequired();
+
+                                        b3.Property<string>("Message")
+                                            .IsRequired();
+
+                                        b3.Property<string>("Reason")
                                             .IsRequired();
                                     });
 

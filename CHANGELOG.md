@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+A provider declares which features it supports, and a workload that asks for one its provider lacks runs with a
+fallback that is reported, instead of being refused or silently ignored.
+
 ### Fixed
 
 - Kubernetes renders `http` health. The workload container gets an `httpGet` liveness probe for `health.http.livenessPath`
@@ -38,6 +41,23 @@ All notable changes to this project are documented in this file. The format foll
   completion, and a liveness probe would only fail them.
 - The kubelet probes the pod's cluster address. A workload on an operator network that listens on its attachment only
   must also listen on the probe port of its cluster interface.
+- `WorkloadProviderDescriptor.PublishesHostPorts`, `SupportsCpuRequests`, `SupportsUserNamespaces` and
+  `SupportsAppArmorProfiles` are replaced by `Features`. A provider of your own declares
+  `WorkloadFeature.HostPort`, `CpuRequest`, `UserNamespace` and `AppArmor` there, and every other feature it renders,
+  such as `PerNode`, `HttpHealth`, `ConfigMapMounts` and `PodPatch`. A feature it leaves out falls back, so a workload
+  that used it is applied again without it. The registry refuses at startup a provider that declares a feature or
+  support value this build does not know.
+- Docker no longer refuses a per-node workload, an operator ConfigMap mount, an `unsupportedPodPatch` or `http`
+  health. A per-node workload runs as one instance, the mounts and the patch are skipped, and health follows the
+  container's state; each such workload is applied once after the upgrade. A `scan-per-node` workload on Docker
+  creates nothing, is `Healthy` with a message that the scan is skipped, and a scan run is refused with
+  `ProviderCannotScan`.
+- `WorkloadDesiredSpec.UserNamespaceSkippedForHostNetwork` and `UserNamespaceSkippedForDevicePassthrough` are
+  replaced by `WorkloadDesiredSpec.Degradations` entries with the reasons `hostNetwork` and `devicePassthrough`. The
+  Kubernetes `user-namespaces` preflight check runs only for a workload that gets a user namespace.
+- `WorkloadParameterResolver.WithoutUnsupportedReservedParameters` is removed. A `security.userNamespace`,
+  `security.appArmorProfile` or `port.{name}.hostPort` value is stored on every provider and validated like
+  anywhere else, so a malformed one is refused on a provider that does not apply it too.
 - An `unsupportedPodPatch` may not set a DaemonSet `updateStrategy.type` other than `RollingUpdate`. Under `OnDelete`
   the controller replaces no pod after a change, so the workload could never be reported ready on its new revision.
   A workload whose patch sets such a strategy is refused at its next apply, a rollback to a release that carried it
@@ -46,6 +66,20 @@ All notable changes to this project are documented in this file. The format foll
 ### Added
 
 - `DeploymentValidationCodes.InvalidHealthPath`.
+- `WorkloadFeature`, `WorkloadFeatureSupport`, `WorkloadFeatureWeight` and `WorkloadFeatures`: the feature catalog,
+  what a provider declares for each feature, and what a fallback costs. `WorkloadProviderDescriptor.SupportOf` and
+  `Offers` read a descriptor's map, and `WorkloadProviderInfo.Features` reports it by wire name.
+- `WorkloadDesiredSpec.Degradations` lists the features the spec falls back from, each a `WorkloadFeatureDegradation`
+  with its feature, reason, weight and an operator-facing message. The spec hash does not cover it.
+- The preflight of every provider carries a `feature-degraded:<feature>` check per degradation: a warning when the
+  workload loses function or isolation, a passing note otherwise, never a blocking error. It replaces the Docker
+  `docker-node-selector` check.
+- `WorkloadInstance.SetDesiredSpec` records the desired spec's hash and degradations, `RecordDegradations` records
+  only the degradations, `GetDegradations()` reads them, and `WorkloadInstanceSummary.Degradations` carries them to the
+  operator surface. The engine records them on every pass, also for an instance whose spec is already applied.
+- Update intents freeze the degradations with their target and previous specs. A document an earlier release froze
+  reads its user-namespace skip flags as degradations.
+- The migration `WorkloadFeatureDegradations` adds the `degradations_document` column to `workload_instances`.
 - Compose artifacts of a workload under `http` health carry a note naming the probe, because compose gets no
   `healthcheck:`.
 

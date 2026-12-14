@@ -1150,20 +1150,6 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
     }
 
     [Fact]
-    public void A_user_namespace_skipped_for_a_bound_device_is_a_warning_and_never_blocks()
-    {
-        var spec = Spec(privileges: new ResolvedPrivileges { DevicePassthroughPrivileged = true, DevicePaths = new[] { "/dev/ttyUSB0" } })
-            with { UserNamespaceSkippedForDevicePassthrough = true };
-        var r = Checker.Check(spec, Settings(), Cluster(nodes: new[] { Node("n1", "amd64") }, serverVersion: new System.Version(1, 35)));
-        var check = Find(r, "user-namespaces");
-
-        check.Passed.Should().BeFalse();
-        check.Severity.Should().Be(PreflightSeverity.Warning);
-        check.Message.Should().Contain("binds a device");
-        r.HasBlockingError.Should().BeFalse();
-    }
-
-    [Fact]
     public void A_workload_without_devices_gets_no_device_passthrough_check()
         => Checker.Check(Spec(), Settings(), Cluster(nodes: new[] { Node("n1", "amd64") }))
             .Checks.Should().NotContain(c => c.Id == "device-passthrough");
@@ -1226,20 +1212,6 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
     public void User_namespaces_check_runs_only_when_the_spec_asks()
         => Checker.Check(Spec(), Settings(), Cluster(nodes: new[] { Node("n1", "amd64", userNamespaces: false) }))
             .Checks.Should().NotContain(c => c.Id == "user-namespaces");
-
-    [Fact]
-    public void A_skipped_host_networked_workload_is_a_warning_and_never_blocks()
-    {
-        var spec = Spec(network: new ResolvedNetwork { HostNetwork = true, Mode = WorkloadNetworkMode.HostNetwork })
-            with { UserNamespaceSkippedForHostNetwork = true };
-        var r = Checker.Check(spec, Settings(), Cluster(serverVersion: new System.Version(1, 35)));
-        var check = Find(r, "user-namespaces");
-
-        check.Passed.Should().BeFalse();
-        check.Severity.Should().Be(PreflightSeverity.Warning);
-        check.Message.Should().Contain("host network");
-        r.HasBlockingError.Should().BeFalse();
-    }
 
     [Theory]
     [InlineData(32, false)]

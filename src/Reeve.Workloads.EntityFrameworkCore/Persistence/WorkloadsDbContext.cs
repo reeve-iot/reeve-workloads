@@ -126,6 +126,11 @@ public class WorkloadsDbContext : DbContext
                 });
                 builder.ComplexProperty(entity => entity.AttachmentPinDocument, document =>
                     document.ToJson());
+                builder.ComplexProperty(entity => entity.DegradationsDocument, document =>
+                {
+                    document.ToJson();
+                    document.ComplexCollection(degradations => degradations.Entries);
+                });
             }
             builder.Property(entity => entity.RestoreBindingUnresolved).IsRequired().HasDefaultValue(false);
             builder.Property(entity => entity.LastHealthyAtUtc);
@@ -266,6 +271,7 @@ public class WorkloadsDbContext : DbContext
                     spec.ComplexCollection(workload => workload.Env);
                     spec.ComplexCollection(workload => workload.ProvisionedCredentials);
                     spec.ComplexCollection(workload => workload.HostRequirements);
+                    spec.ComplexCollection(workload => workload.Degradations);
                 });
             }
 

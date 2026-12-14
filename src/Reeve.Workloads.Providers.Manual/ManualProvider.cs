@@ -23,5 +23,18 @@ public static class ManualProvider
         SchedulesAcrossNodes = false,
         DevicePassthroughRequiresPrivileged = true,
         SetsGroupOnlyWithUser = true,
+        Features = new Dictionary<WorkloadFeature, WorkloadFeatureSupport>
+        {
+            [WorkloadFeature.PerNode] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.ScanPerNode] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.CpuRequest] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.NodeSelector] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.OperatorNetworks] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.SizedVolumes] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.StorageClass] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.ConfigMapMounts] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.HttpHealth] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.PodPatch] = WorkloadFeatureSupport.Supported,
+        },
     };
 }
