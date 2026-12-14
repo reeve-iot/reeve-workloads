@@ -82,11 +82,14 @@ public sealed class WorkloadSpecDocument
     /// <summary>Nullable so older rows omit it; written as true or null, never false.</summary>
     public bool? UserNamespace { get; init; }
 
-    /// <summary>Skip report, written as true or null, never false.</summary>
+    /// <summary>Read from rows an earlier release wrote, as a <c>hostNetwork</c> degradation; never written.</summary>
     public bool? UserNamespaceSkippedForHostNetwork { get; init; }
 
-    /// <summary>Skip report, written as true or null, never false.</summary>
+    /// <summary>Read from rows an earlier release wrote, as a <c>devicePassthrough</c> degradation; never written.</summary>
     public bool? UserNamespaceSkippedForDevicePassthrough { get; init; }
+
+    /// <summary>The features the spec falls back from, frozen with it. Null when there are none.</summary>
+    public List<SpecDegradationDocument>? Degradations { get; init; }
 
     /// <summary>Nullable so older rows omit it; null when the container runs under the runtime's default profile.</summary>
     public string? AppArmorProfile { get; init; }
@@ -308,6 +311,17 @@ public sealed class SpecProvisionedCredentialDocument
     public string CredentialId { get; init; } = string.Empty;
 
     public string Name { get; init; } = string.Empty;
+}
+
+public sealed class SpecDegradationDocument
+{
+    /// <summary>A <c>WorkloadFeature</c> member name.</summary>
+    public string Feature { get; init; } = string.Empty;
+
+    /// <summary>A <c>WorkloadDegradationReason</c> member name.</summary>
+    public string Reason { get; init; } = string.Empty;
+
+    public string Message { get; init; } = string.Empty;
 }
 
 public sealed class SpecHostRequirementDocument

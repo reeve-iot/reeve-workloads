@@ -7,6 +7,7 @@ using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Domain.Entities.Documents;
+using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Abstractions.Update;
 using Xunit;
 using static Reeve.Workloads.Abstractions.Tests.WorkloadUpdateDocumentFixtures;
@@ -75,20 +76,50 @@ public sealed partial class WorkloadUpdateDocumentMapperTests
     }
 
     [Fact]
-    public void User_namespace_fields_round_trip_and_off_is_not_written()
+    public void The_user_namespace_round_trips_and_off_is_not_written()
     {
         var off = Specs()["matter"];
         var on = off with { UserNamespace = true };
-        var skipped = off with { UserNamespaceSkippedForHostNetwork = true };
         WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = off })
-            .Workloads.Single().Should().Match<WorkloadSpecDocument>(d => d.UserNamespace == null && d.UserNamespaceSkippedForHostNetwork == null);
+            .Workloads.Single().UserNamespace.Should().BeNull();
 
-        var onBack = WorkloadDocumentMapper.FromDocument(WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = on }))["matter"];
-        var skippedBack = WorkloadDocumentMapper.FromDocument(WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = skipped }))["matter"];
-        onBack.UserNamespace.Should().BeTrue();
-        onBack.UserNamespaceSkippedForHostNetwork.Should().BeFalse();
-        skippedBack.UserNamespace.Should().BeFalse();
-        skippedBack.UserNamespaceSkippedForHostNetwork.Should().BeTrue();
+        WorkloadDocumentMapper.FromDocument(WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = on }))
+            ["matter"].UserNamespace.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Degradations_round_trip_and_none_are_not_written()
+    {
+        var none = Specs()["matter"];
+        var degraded = none with
+        {
+            Degradations =
+            [
+                new WorkloadFeatureDegradation { Feature = WorkloadFeature.HttpHealth, Reason = WorkloadDegradationReason.ProviderUnsupported, Message = "container health" },
+                new WorkloadFeatureDegradation { Feature = WorkloadFeature.UserNamespace, Reason = WorkloadDegradationReason.HostNetwork, Message = "host network" },
+            ],
+        };
+
+        WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = none })
+            .Workloads.Single().Degradations.Should().BeNull();
+        WorkloadDocumentMapper.FromDocument(WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = degraded }))
+            ["matter"].Degradations.Should().Equal(degraded.Degradations);
+    }
+
+    [Fact]
+    public void A_user_namespace_skip_an_earlier_release_froze_reads_as_a_degradation()
+    {
+        var document = WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = Specs()["matter"] });
+        var node = JsonSerializer.SerializeToNode(document)!;
+        node["Workloads"]![0]!["UserNamespaceSkippedForHostNetwork"] = true;
+        node["Workloads"]![0]!["UserNamespaceSkippedForDevicePassthrough"] = true;
+        var earlier = node.Deserialize<WorkloadSpecMapDocument>()!;
+
+        WorkloadDocumentMapper.FromDocument(earlier)["matter"].Degradations
+            .Select(d => (d.Feature, d.Reason))
+            .Should().Equal(
+                (WorkloadFeature.UserNamespace, WorkloadDegradationReason.HostNetwork),
+                (WorkloadFeature.UserNamespace, WorkloadDegradationReason.DevicePassthrough));
     }
 
     [Fact]
@@ -137,16 +168,13 @@ public sealed partial class WorkloadUpdateDocumentMapperTests
         var on = off with
         {
             Privileges = off.Privileges! with { DevicePassthroughPrivileged = true },
-            UserNamespaceSkippedForDevicePassthrough = true,
         };
 
         WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["zigbee"] = off })
-            .Workloads.Single().Should().Match<WorkloadSpecDocument>(d =>
-                d.UserNamespaceSkippedForDevicePassthrough == null && d.Privileges!.DevicePassthroughPrivileged == null);
+            .Workloads.Single().Privileges!.DevicePassthroughPrivileged.Should().BeNull();
 
         var back = WorkloadDocumentMapper.FromDocument(WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["zigbee"] = on }))["zigbee"];
         back.Privileges!.DevicePassthroughPrivileged.Should().BeTrue();
-        back.UserNamespaceSkippedForDevicePassthrough.Should().BeTrue();
     }
 
     [Fact]

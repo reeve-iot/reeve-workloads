@@ -23,10 +23,15 @@ public static class NomadProvider
         Id = Id,
         DisplayName = "Nomad",
         LocationNoun = "Nomad cluster",
-        PublishesHostPorts = true,               // port.{name}.hostPort is a real operator parameter
-        SupportsCpuRequests = true,              // a CPU reservation distinct from its limit
         SchedulesAcrossNodes = true,             // node eligibility is a real axis
         RequiresRfc1123AttachmentNames = false,
+        Features = new Dictionary<WorkloadFeature, WorkloadFeatureSupport>
+        {
+            [WorkloadFeature.HostPort] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.CpuRequest] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.HttpHealth] = WorkloadFeatureSupport.Supported,
+            // …every feature the provider renders
+        },
     };
 }
 ```
@@ -38,10 +43,6 @@ The other traits default to what most runtimes do:
 - `ReadsStatusInBatches` is covered [below](#batched-status-reads).
 - `DevicePassthroughRequiresPrivileged` is false. Set it when the runtime can hand a container a host device only by
   running it privileged.
-- `SupportsUserNamespaces` is false. Set it only when the provider renders the user-namespace setting that the
-  reserved `security.userNamespace` parameter asks for. Without it the parameter is not offered, and a submitted value
-  is dropped unless the manifest declares a parameter of that name.
-
 - `SetsGroupOnlyWithUser` is false. Set it when the runtime can set a container's primary group only together with
   its user, as Docker's `user: uid:gid` does. The resolver then refuses a `security.runAsGroup` that comes without a
   `security.runAsUser`.
@@ -51,14 +52,37 @@ The other traits default to what most runtimes do:
   restart: on Kubernetes it keeps its contents until the pod is replaced. A runtime that cannot bound it should refuse
   the spec rather than mount an unbounded directory.
 
-- `SupportsAppArmorProfiles` is false. Set it only when the provider runs the container under the node AppArmor
-  profile that `WorkloadDesiredSpec.AppArmorProfile` names. Without it the reserved `security.appArmorProfile`
-  parameter is not offered and the spec never carries a profile.
-
 With `DevicePassthroughRequiresPrivileged`, a workload that binds a device requires privileged mode. Its desired spec
 carries `ResolvedPrivileges.DevicePassthroughPrivileged` next to the declared `Privileged`. A renderer that needs the
 privilege reads `EffectivePrivileged`. One whose runtime grants the device itself, such as a Compose `devices:` entry,
 reads `Privileged`. The factory also skips a requested user namespace for such a workload and reports it.
+
+## Features
+
+`Features` declares, for each `WorkloadFeature`, whether the provider renders it. A feature the map leaves out is
+`Unsupported`. The catalog is closed: the registry refuses at startup a provider that declares a value this build does
+not know, and logs every provider's resolved map.
+
+| Support | Meaning |
+| --- | --- |
+| `Unsupported` | The provider cannot do it. A workload that asks for it gets the feature's fallback. |
+| `Supported` | The provider does it on every installation. |
+| `DependsOnInstallation` | The provider can do it where the installation has what it needs. It is rendered as requested. |
+
+An unsupported feature never stops a deployment. The spec factory applies the feature's fallback to the desired spec
+and records a `WorkloadFeatureDegradation` in `WorkloadDesiredSpec.Degradations`. The operator's stored value stays as
+it is, and the fallback is reported in the preflight and on the instance
+([architecture](architecture.md#provider-features)). What the provider receives depends on the feature:
+
+- The factory takes the field out: host ports are not published, the user namespace and AppArmor profile are unset,
+  ConfigMap mounts and `UnsupportedPodPatch` are empty, health is `container`, and a per-node workload is a `service`.
+- The field stays and the provider ignores it: `Resources.RequestsCpu`, `NodeSelector` and a volume's `Size`.
+- A `scan-per-node` workload keeps its kind and carries a `workload.scanPerNode` degradation. The provider creates
+  nothing for it, and the engine reports the instance `Healthy` with the skip as its message.
+
+Declare every feature the provider renders. A feature left out falls back, so a workload that used it changes its
+spec hash and is applied again without it. A descriptor copied from a shipped preset
+(`KubernetesProvider.Descriptor with { Id = … }`) inherits its map.
 
 ## Registration
 

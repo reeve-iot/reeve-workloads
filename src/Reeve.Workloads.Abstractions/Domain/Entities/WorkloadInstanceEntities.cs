@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
+using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Domain.Entities.Documents;
 using Reeve.Workloads.Abstractions.Domain.Network;
 using Reeve.Workloads.Abstractions.Providers;
@@ -249,6 +250,9 @@ public sealed class WorkloadInstance
 
     /// <summary>The retained-volume snapshot, as the typed document that now stores it.</summary>
     public RetainedVolumesSnapshotDocument? RetainedVolumesSnapshotDocument { get; private set; }
+
+    /// <summary>The features the desired spec last recorded for this instance falls back from, or null when none.</summary>
+    public WorkloadDegradationsDocument? DegradationsDocument { get; private set; }
 
     /// <summary>The network configuration the host accepted for this instance, or null when none is pinned. Not part
     /// of the desired spec, so pinning never moves a hash and never restarts the workload.</summary>
@@ -516,6 +520,48 @@ public sealed class WorkloadInstance
         DesiredSpecHash = normalized;
         UpdatedAtUtc = nowUtc;
     }
+
+    /// <summary>Records the desired spec's hash and the features it falls back from. Does not itself transition state.</summary>
+    public void SetDesiredSpec(WorkloadDesiredSpec desired, DateTimeOffset nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(desired);
+        SetDesiredSpecHash(desired.SpecHash, nowUtc);
+        RecordDegradations(desired, nowUtc);
+    }
+
+    /// <summary>Records the features the desired spec falls back from, leaving its hash alone. A stored entry this
+    /// build cannot read is replaced rather than parsed. Does not itself transition state.</summary>
+    public void RecordDegradations(WorkloadDesiredSpec desired, DateTimeOffset nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(desired);
+        var entries = desired.Degradations.Select(WorkloadDocumentMapper.Degradation).ToList();
+        if (DegradationsDocument is { Unreadable: false } stored
+            ? stored.Entries.SequenceEqual(entries, SpecDegradationDocumentComparer.Instance)
+            : entries.Count == 0 && DegradationsDocument is null)
+        {
+            return;
+        }
+
+        DegradationsDocument = entries.Count == 0 ? null : new WorkloadDegradationsDocument { Entries = entries };
+        UpdatedAtUtc = nowUtc;
+    }
+
+    private sealed class SpecDegradationDocumentComparer : IEqualityComparer<SpecDegradationDocument>
+    {
+        public static readonly SpecDegradationDocumentComparer Instance = new();
+
+        public bool Equals(SpecDegradationDocument? x, SpecDegradationDocument? y)
+            => x is not null && y is not null
+                && string.Equals(x.Feature, y.Feature, StringComparison.Ordinal)
+                && string.Equals(x.Reason, y.Reason, StringComparison.Ordinal)
+                && string.Equals(x.Message, y.Message, StringComparison.Ordinal);
+
+        public int GetHashCode(SpecDegradationDocument obj) => HashCode.Combine(obj.Feature, obj.Reason, obj.Message);
+    }
+
+    /// <summary>The features the desired spec last recorded for this instance falls back from; empty when none.</summary>
+    public IReadOnlyList<WorkloadFeatureDegradation> GetDegradations()
+        => DegradationsDocument is { Unreadable: false } document ? WorkloadDocumentMapper.FromDocument(document) : [];
 
     /// <summary>Records the spec hash last successfully applied to the provider. Does not itself transition state.</summary>
     public void SetAppliedSpecHash(string? appliedSpecHash, DateTimeOffset nowUtc)

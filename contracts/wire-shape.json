@@ -979,6 +979,13 @@
           "nullable": true
         },
         {
+          "wire": "degradations",
+          "clr": "Degradations",
+          "kind": "array",
+          "required": false,
+          "nullable": false
+        },
+        {
           "wire": "desiredSpecHash",
           "clr": "DesiredSpecHash",
           "kind": "string",
@@ -1996,6 +2003,13 @@
           "kind": "string",
           "required": false,
           "nullable": true
+        },
+        {
+          "wire": "features",
+          "clr": "Features",
+          "kind": "record",
+          "required": false,
+          "nullable": false
         },
         {
           "wire": "provider",

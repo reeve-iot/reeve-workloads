@@ -192,9 +192,9 @@ one provider, and the settings choose where new installs land.
 
 - **Docker** runs workloads as containers on one daemon, so it belongs to a single host replica. It attaches
   workloads to one network, mounts persistent storage as named volumes, hands volumes to the volume group with a
-  short-lived helper container, and attaches operator networks in declared order. It cannot honour per-node workloads,
-  operator ConfigMap mounts, `unsupportedPodPatch` or HTTP health checks, and rejects them. Registry credentials are
-  never sent to a loopback registry.
+  short-lived helper container, and attaches operator networks in declared order. Per-node workloads, scans per node,
+  operator ConfigMap mounts, `unsupportedPodPatch` and HTTP health checks fall back as
+  [provider features](#provider-features) describe. Registry credentials are never sent to a loopback registry.
 - **Kubernetes** applies Secrets, a Deployment, DaemonSet or scan Jobs and a Service with server-side apply, creates
   PersistentVolumeClaims once and only grows them, and watches them by label. Every container gets a hardened security
   context. Under `http` health the workload container gets an `httpGet` liveness probe for the `livenessPath` and a
@@ -212,6 +212,44 @@ one provider, and the settings choose where new installs land.
   `startupProbe` with a note that the chart must wire them, and Compose emits no `healthcheck:` (it would run inside the container, with a
   client Reeve cannot know the image ships) and names the probe in a note instead. Nothing live reads as `Pending`, never as failed or
   absent, and an update parks until the operator redeploys.
+
+### Provider features
+
+Not every provider can do everything a manifest asks. Each provider declares its support for a closed catalog of
+features in `WorkloadProviderDescriptor.Features`: `unsupported`, `supported` or `dependsOnInstallation`. The last means
+the provider can do it where the installation has what it needs, such as Multus for operator networks on Kubernetes;
+such a feature is rendered as requested. `WorkloadProviderInfo.Features` in the settings response reports every
+provider's map by wire name.
+
+A feature the provider does not support never stops a deployment. The spec factory applies the fallback below to the
+desired spec and records why in `WorkloadDesiredSpec.Degradations`. The operator's value stays stored, so the workload
+gets the feature back on a provider that has it.
+
+| Feature | Fallback | Not supported by |
+| --- | --- | --- |
+| `workload.perNode` | One instance on the single host | Docker |
+| `workload.scanPerNode` | The scan is skipped; the instance is `Healthy` and says so, and a scan run is refused | Docker |
+| `resources.cpuRequest` | Only the CPU limit applies | Docker |
+| `placement.nodeSelector` | The selector is ignored | Docker |
+| `network.hostPort` | The port is not published on the host | Kubernetes, Manual |
+| `security.userNamespace` | The workload runs without a user namespace | Docker, Manual |
+| `security.appArmor` | The runtime's default profile | Manual |
+| `storage.sizedVolumes` | The volume has no size limit | Docker |
+| `config.configMapMounts` | The mount is skipped | Docker |
+| `health.http` | Health follows the container's state | Docker |
+| `escape.podPatch` | The patch is skipped | Docker |
+
+`network.operatorNetworks` and `storage.storageClass` are in the catalog without a fallback the factory applies. An
+operator network is an isolation boundary, so an instance whose networks cannot be attached is parked rather than
+moved to another network.
+
+On the shipped providers a fallback changes the spec hash only where the provider used to refuse the workload. Where
+the provider ignored the value, the spec is unchanged and only the report is added. The engine records the
+degradations of an instance whose hash did not change on its next pass. A degradation is reported in three places: the
+preflight carries one `feature-degraded:<feature>` check per degradation, a warning when the workload loses function
+or isolation and a passing note otherwise, and never a blocking error; `WorkloadInstance.GetDegradations()` returns
+those of the instance's last desired spec, which the host projects as `WorkloadInstanceSummary.Degradations`; and an
+update intent freezes them with its specs.
 
 ## Security model
 
@@ -251,7 +289,8 @@ one provider, and the settings choose where new installs land.
   binary or file capabilities. Kubernetes Pod Security Admission allows both at `baseline`, not at `restricted`, and
   the preflight says so.
 - A container runs under the container runtime's default AppArmor profile, or under the node profile the operator
-  names in the reserved `security.appArmorProfile` parameter on Docker and Kubernetes. Reeve neither writes nor reads
+  names in the reserved `security.appArmorProfile` parameter on Docker and Kubernetes. On Manual the value stays
+  stored and the runtime's default applies, which is reported as a degradation. Reeve neither writes nor reads
   the profile: loading it on the node, and what it allows, is the operator's. Because Reeve cannot see what a profile
   allows, a new or different profile is an escalation in the privilege requirements, and dropping it a narrowing. A
   manifest cannot give the parameter a default, `unconfined` is refused, and a Kubernetes patch may name no node

@@ -101,7 +101,8 @@ internal sealed class BoundedWorkloadProvider : IWorkloadProvider
     public Task<WorkloadPreflightResult> PreflightAsync(WorkloadDesiredSpec spec, CancellationToken cancellationToken = default)
         => WithDeadlineAsync(
             nameof(PreflightAsync), options.CallTimeout, cancellationToken,
-            token => inner.PreflightAsync(spec, token),
+            async token => WorkloadDegradationPreflight.Append(
+                await inner.PreflightAsync(spec, token).ConfigureAwait(false), spec),
             elapsed => WorkloadPreflightResult.Ok(
             [
                 PreflightCheck.Fail(

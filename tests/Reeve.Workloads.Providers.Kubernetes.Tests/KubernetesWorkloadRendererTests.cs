@@ -210,7 +210,7 @@ public sealed class KubernetesWorkloadRendererTests
     public void A_skipped_host_networked_workload_renders_without_hostUsers_and_its_sibling_does()
     {
         var hostNetworked = Spec(network: new ResolvedNetwork { HostNetwork = true, Mode = WorkloadNetworkMode.HostNetwork })
-            with { UserNamespaceSkippedForHostNetwork = true };
+            with { Degradations = [new WorkloadFeatureDegradation { Feature = WorkloadFeature.UserNamespace, Reason = WorkloadDegradationReason.HostNetwork, Message = "skipped" }] };
         var sibling = Spec() with { UserNamespace = true };
 
         var hostPod = PodSpec(Renderer.Render(hostNetworked, Ctx));

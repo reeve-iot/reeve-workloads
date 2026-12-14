@@ -28,7 +28,7 @@ public sealed class ReservedParameterDescriptorProjectorTests
 
     [Theory]
     [MemberData(nameof(Providers))]
-    public void A_provider_is_offered_exactly_the_names_its_resolver_synthesizes(string providerName)
+    public void A_provider_is_offered_exactly_the_names_its_resolver_synthesizes_without_an_operator_value(string providerName)
     {
         var provider = Describe(providerName);
 
@@ -37,7 +37,8 @@ public sealed class ReservedParameterDescriptorProjectorTests
             .Select(descriptor => descriptor.Name);
 
         applicable.Should().BeEquivalentTo(
-            WorkloadReservedParameters.For(EveryReservedName, provider).Select(pair => pair.Key),
+            WorkloadParameterResolver.Resolve(EveryReservedName, new Dictionary<string, string?>(), provider).Keys
+                .Where(name => WorkloadReservedParameters.For(EveryReservedName).Any(pair => pair.Key == name)),
             "the wizard offers what the resolver synthesizes, from the same producer");
     }
 
@@ -48,7 +49,7 @@ public sealed class ReservedParameterDescriptorProjectorTests
             .Select(descriptor => (descriptor.Name, descriptor.Type));
 
         projected.Should().BeEquivalentTo(
-            WorkloadReservedParameters.For(EveryReservedName, provider: null)
+            WorkloadReservedParameters.For(EveryReservedName)
                 .Where(pair => !ReservedParameterDescriptorProjector.IsProviderConditional(pair.Key))
                 .Select(pair => (pair.Key, pair.Value)));
     }

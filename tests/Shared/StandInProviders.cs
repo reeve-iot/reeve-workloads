@@ -17,8 +17,21 @@ internal static class StandInProviders
         DisplayName = "Kubernetes",
         LocationNoun = "cluster",
         ReadsStatusInBatches = true,
-        SupportsUserNamespaces = true,
-        SupportsAppArmorProfiles = true,
+        Features = new Dictionary<WorkloadFeature, WorkloadFeatureSupport>
+        {
+            [WorkloadFeature.PerNode] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.ScanPerNode] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.CpuRequest] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.NodeSelector] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.OperatorNetworks] = WorkloadFeatureSupport.DependsOnInstallation,
+            [WorkloadFeature.UserNamespace] = WorkloadFeatureSupport.DependsOnInstallation,
+            [WorkloadFeature.AppArmor] = WorkloadFeatureSupport.DependsOnInstallation,
+            [WorkloadFeature.SizedVolumes] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.StorageClass] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.ConfigMapMounts] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.HttpHealth] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.PodPatch] = WorkloadFeatureSupport.DependsOnInstallation,
+        },
         DevicePassthroughRequiresPrivileged = true,
     };
 
@@ -28,11 +41,14 @@ internal static class StandInProviders
         DisplayName = "Docker",
         LocationNoun = "docker host",
         RequiresRfc1123AttachmentNames = false,
-        PublishesHostPorts = true,
-        SupportsCpuRequests = false,
         SchedulesAcrossNodes = false,
         ReadsStatusInBatches = true,
-        SupportsAppArmorProfiles = true,
+        Features = new Dictionary<WorkloadFeature, WorkloadFeatureSupport>
+        {
+            [WorkloadFeature.HostPort] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.OperatorNetworks] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.AppArmor] = WorkloadFeatureSupport.DependsOnInstallation,
+        },
         SetsGroupOnlyWithUser = true,
     };
 
@@ -45,6 +61,19 @@ internal static class StandInProviders
         SchedulesAcrossNodes = false,
         DevicePassthroughRequiresPrivileged = true,
         SetsGroupOnlyWithUser = true,
+        Features = new Dictionary<WorkloadFeature, WorkloadFeatureSupport>
+        {
+            [WorkloadFeature.PerNode] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.ScanPerNode] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.CpuRequest] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.NodeSelector] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.OperatorNetworks] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.SizedVolumes] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.StorageClass] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.ConfigMapMounts] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.HttpHealth] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.PodPatch] = WorkloadFeatureSupport.Supported,
+        },
     };
 
     public static WorkloadProviderDescriptor For(WorkloadProviderId id)

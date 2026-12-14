@@ -7,14 +7,13 @@ using Reeve.Workloads.Domain.Network;
 namespace Reeve.Workloads.Domain.DesiredSpec;
 
 /// <summary>The one producer of the reserved parameter names a workload synthesizes, with each name's fixed type. The
-/// resolver synthesizes exactly these for its provider; the parser reserves them for every provider, so a manifest
-/// cannot declare one with another type. Device index and group-id keys are reserved by their '[' and ':' instead.</summary>
+/// parser reserves them for every provider, so a manifest cannot declare one with another type. A name whose feature
+/// the provider does not offer is still accepted and stored: the spec factory falls back from it and reports so. Device
+/// index and group-id keys are reserved by their '[' and ':' instead.</summary>
 internal static class WorkloadReservedParameters
 {
-    /// <summary>The reserved names of <paramref name="workload"/> and their types, in synthesis order. A null
-    /// <paramref name="provider"/> includes the names only some providers synthesize.</summary>
-    internal static IReadOnlyList<KeyValuePair<string, WorkloadParameterType>> For(
-        WorkloadManifest workload, WorkloadProviderDescriptor? provider)
+    /// <summary>The reserved names of <paramref name="workload"/> and their types, in synthesis order.</summary>
+    internal static IReadOnlyList<KeyValuePair<string, WorkloadParameterType>> For(WorkloadManifest workload)
     {
         ArgumentNullException.ThrowIfNull(workload);
         var names = new List<KeyValuePair<string, WorkloadParameterType>>();
@@ -29,11 +28,9 @@ internal static class WorkloadReservedParameters
 
         Add(WorkloadParameterResolver.NodeSelectorParameterName, WorkloadParameterType.NodeSelector);
 
-        if (provider is null || provider.SupportsUserNamespaces)
-            Add(WorkloadParameterResolver.UserNamespaceParameterName, WorkloadParameterType.Boolean);
+        Add(WorkloadParameterResolver.UserNamespaceParameterName, WorkloadParameterType.Boolean);
 
-        if (provider is null || provider.SupportsAppArmorProfiles)
-            Add(WorkloadParameterResolver.AppArmorProfileParameterName, WorkloadParameterType.Text);
+        Add(WorkloadParameterResolver.AppArmorProfileParameterName, WorkloadParameterType.Text);
 
         foreach (var name in WorkloadRunAs.ParameterNames)
             Add(name, WorkloadParameterType.Integer);
@@ -41,23 +38,31 @@ internal static class WorkloadReservedParameters
         Add(WorkloadParameterResolver.ReadOnlyRootFilesystemParameterName, WorkloadParameterType.Boolean);
 
         if (workload.Network is { } network)
-            AddNetworkNames(names, network, provider);
+            AddNetworkNames(names, network);
 
         AddVolumeNames(names, workload);
 
         return names;
     }
 
+    /// <summary>The feature a reserved name feeds, for the names only some providers apply; null for the rest.</summary>
+    internal static WorkloadFeature? FeatureOf(string name)
+        => IsHostPortParameter(name) ? WorkloadFeature.HostPort
+            : string.Equals(name, WorkloadParameterResolver.UserNamespaceParameterName, StringComparison.Ordinal) ? WorkloadFeature.UserNamespace
+            : string.Equals(name, WorkloadParameterResolver.AppArmorProfileParameterName, StringComparison.Ordinal) ? WorkloadFeature.AppArmor
+            : null;
+
+    /// <summary>True when <paramref name="provider"/> applies the value of the reserved <paramref name="name"/>.</summary>
+    internal static bool AppliesOn(string name, WorkloadProviderDescriptor provider)
+        => FeatureOf(name) is not { } feature || provider.Offers(feature);
+
     private static void AddNetworkNames(
-        List<KeyValuePair<string, WorkloadParameterType>> names, WorkloadNetwork network, WorkloadProviderDescriptor? provider)
+        List<KeyValuePair<string, WorkloadParameterType>> names, WorkloadNetwork network)
     {
-        if (provider is null || provider.PublishesHostPorts)
+        foreach (var port in network.Ports)
         {
-            foreach (var port in network.Ports)
-            {
-                if (!string.IsNullOrEmpty(port.Name))
-                    names.Add(new(HostPortParameter(port.Name), WorkloadParameterType.Integer));
-            }
+            if (!string.IsNullOrEmpty(port.Name))
+                names.Add(new(HostPortParameter(port.Name), WorkloadParameterType.Integer));
         }
 
         if (network.HostNetwork || network.Attachments.Count > 0)

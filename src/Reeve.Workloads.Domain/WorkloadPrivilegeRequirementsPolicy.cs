@@ -224,7 +224,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
             return declared with
             {
                 Privileged = declared.Privileged || WorkloadDevicePassthrough.NeedsPrivileged(provider, declared.DevicePaths.Count),
-                AppArmorProfile = provider.SupportsAppArmorProfiles ? declared.AppArmorProfile : null,
+                AppArmorProfile = provider.Offers(WorkloadFeature.AppArmor) ? declared.AppArmorProfile : null,
             };
         }
 

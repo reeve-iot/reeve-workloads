@@ -168,7 +168,6 @@ internal sealed class WorkloadParameterEditService : IWorkloadParameterEditServi
 
         var manifest = inputs.WorkloadManifest;
         var provider = inputs.EffectiveProvider;
-        newValues = WorkloadParameterResolver.WithoutUnsupportedReservedParameters(newValues, manifest, provider);
 
         var activeIntentId = await intentProvider
             .GetActiveIntentIdAsync(instance.GroupInstanceId, cancellationToken)

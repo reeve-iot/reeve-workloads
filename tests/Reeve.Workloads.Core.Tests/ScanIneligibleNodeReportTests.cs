@@ -282,7 +282,7 @@ public sealed class ScanIneligibleNodeReportTests
 
     private sealed class RecordingScanProvider : IWorkloadProvider
     {
-        public WorkloadProviderDescriptor Descriptor { get; } = new() { Id = KubernetesProvider.Id };
+        public WorkloadProviderDescriptor Descriptor { get; } = KubernetesProvider.Descriptor;
 
         public WorkloadPreflightResult Preflight { get; set; } = WorkloadPreflightResult.Ok();
 

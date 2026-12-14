@@ -86,6 +86,11 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
             return WorkloadApplyResult.Failed(WorkloadApplyReason.Rejected, staticReject);
         }
 
+        if (DockerDeploymentValidator.SkipsScan(spec))
+        {
+            return WorkloadApplyResult.Applied(spec.SpecHash, "The scan is skipped on docker; nothing was created.");
+        }
+
         var credentials = WorkloadSpecCredentials.Of(spec);
         if (credentials.Refusal is { } credentialReject)
         {

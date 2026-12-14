@@ -19,6 +19,7 @@ internal static class WorkloadDocumentStringColumns
     {
         [typeof(WorkloadStringMapDocument)] = (builder, column) => Map(builder, column, Json.WorkloadStringMapDocument),
         [typeof(WorkloadAttachmentPinDocument)] = (builder, column) => Map(builder, column, Json.WorkloadAttachmentPinDocument),
+        [typeof(WorkloadDegradationsDocument)] = (builder, column) => Map(builder, column, Json.WorkloadDegradationsDocument),
         [typeof(RetainedVolumesSnapshotDocument)] = (builder, column) => Map(builder, column, Json.RetainedVolumesSnapshotDocument),
         [typeof(WorkloadSpecMapDocument)] = (builder, column) => Map(builder, column, Json.WorkloadSpecMapDocument),
         [typeof(WorkloadParameterMapDocument)] = (builder, column) => Map(builder, column, Json.WorkloadParameterMapDocument),
@@ -72,6 +73,7 @@ internal static class WorkloadDocumentStringColumns
 [JsonSourceGenerationOptions(JsonSerializerDefaults.General, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(WorkloadStringMapDocument))]
 [JsonSerializable(typeof(WorkloadAttachmentPinDocument))]
+[JsonSerializable(typeof(WorkloadDegradationsDocument))]
 [JsonSerializable(typeof(RetainedVolumesSnapshotDocument))]
 [JsonSerializable(typeof(WorkloadSpecMapDocument))]
 [JsonSerializable(typeof(WorkloadParameterMapDocument))]

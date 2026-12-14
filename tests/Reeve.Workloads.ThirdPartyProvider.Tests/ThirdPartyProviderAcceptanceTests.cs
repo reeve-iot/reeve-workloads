@@ -46,7 +46,7 @@ public sealed class ThirdPartyProviderAcceptanceTests
         var registry = host.GetRequiredService<IWorkloadProviderRegistry>();
 
         registry.TryResolve(NomadProvider.Id).Should().NotBeNull();
-        registry.Describe(NomadProvider.Id).PublishesHostPorts.Should().BeTrue();
+        registry.Describe(NomadProvider.Id).SupportOf(WorkloadFeature.HostPort).Should().Be(WorkloadFeatureSupport.Supported);
         registry.Describe(NomadProvider.Id).RequiresRfc1123AttachmentNames.Should().BeFalse();
     }
 

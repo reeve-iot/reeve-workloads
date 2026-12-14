@@ -13,8 +13,20 @@ public static class NomadProvider
         Id = Id,
         DisplayName = "Nomad",
         LocationNoun = "Nomad cluster",
-        PublishesHostPorts = true,
-        SupportsCpuRequests = true,
+        Features = new Dictionary<WorkloadFeature, WorkloadFeatureSupport>
+        {
+            [WorkloadFeature.PerNode] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.ScanPerNode] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.CpuRequest] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.NodeSelector] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.HostPort] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.OperatorNetworks] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.SizedVolumes] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.StorageClass] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.ConfigMapMounts] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.HttpHealth] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.PodPatch] = WorkloadFeatureSupport.Supported,
+        },
         SchedulesAcrossNodes = true,
         RequiresRfc1123AttachmentNames = false,
     };

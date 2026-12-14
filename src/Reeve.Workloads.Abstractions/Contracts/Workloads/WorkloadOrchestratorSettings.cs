@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Reeve.Workloads.Abstractions.Providers;
 
 namespace Reeve.Workloads.Abstractions.Contracts;
 
@@ -163,6 +164,13 @@ public sealed record WorkloadProviderInfo
     /// <summary>Operator-facing reason the provider is unavailable, when <see cref="CompiledIn"/> is false; null otherwise.</summary>
     [JsonPropertyName("unavailableReason")]
     public string? UnavailableReason { get; init; }
+
+    /// <summary>What the provider type declares for every feature of the catalog, keyed by the feature's wire name
+    /// (such as <c>security.userNamespace</c>). A workload that asks for a feature the provider does not support runs
+    /// with the feature's fallback; <c>dependsOnInstallation</c> means the provider can do it where the installation
+    /// has what it needs.</summary>
+    [JsonPropertyName("features")]
+    public IReadOnlyDictionary<string, WorkloadFeatureSupport> Features { get; init; } = new Dictionary<string, WorkloadFeatureSupport>();
 }
 
 /// <summary>GET response: the current settings (secrets masked), the effective/auto-detected provider,

@@ -97,7 +97,7 @@ internal sealed class KubernetesWorkloadPreflightChecker
             checks.Add(UnresolvedDeviceGroup(groupPriv));
         }
 
-        if (spec.UserNamespace || spec.UserNamespaceSkippedForHostNetwork || spec.UserNamespaceSkippedForDevicePassthrough)
+        if (spec.UserNamespace)
         {
             checks.Add(CheckUserNamespaces(spec, cluster));
         }
@@ -261,25 +261,6 @@ internal sealed class KubernetesWorkloadPreflightChecker
 
     private static PreflightCheck CheckUserNamespaces(WorkloadDesiredSpec spec, KubernetesClusterInspection cluster)
     {
-        if (spec.UserNamespaceSkippedForHostNetwork)
-        {
-            return PreflightCheck.Fail(
-                UserNamespacesId,
-                PreflightSeverity.Warning,
-                "security.userNamespace is on, but this workload runs on the host network, which Kubernetes cannot combine with a user namespace; it runs without one.",
-                fixSnippet: "Set network.mode to cluster or operatorNetwork for this workload to give it a user namespace.");
-        }
-
-        if (spec.UserNamespaceSkippedForDevicePassthrough)
-        {
-            return PreflightCheck.Fail(
-                UserNamespacesId,
-                PreflightSeverity.Warning,
-                "security.userNamespace is on, but this workload binds a device, which Kubernetes opens only from a privileged " +
-                "container, and a privileged container in a user namespace holds no host privilege; it runs without one.",
-                fixSnippet: "Leave the device slots unbound for this workload to give it a user namespace.");
-        }
-
         var problems = new List<string>();
         if (cluster.ServerVersion is { } version && version < UserNamespacesOnByDefault)
         {

@@ -108,8 +108,7 @@ public static class SpecHasher
             // spec-hash-excluded: WorkloadDesiredSpec.PendingScanRunId -- a SEPARATE gating axis the engine reads directly: Jobs are created iff it is non-null, which drift must not second-guess.
             // spec-hash-excluded: WorkloadDesiredSpec.ScanReadyNodeNames -- a live node set is a runtime input; a node rebooting would otherwise read as a configuration change.
             // spec-hash-excluded: WorkloadDesiredSpec.ScanIneligibleNodeNames -- a REPORT only. The fan-out renders ScanReadyNodeNames, and a node in neither list is simply not Ready.
-            // spec-hash-excluded: WorkloadDesiredSpec.UserNamespaceSkippedForHostNetwork -- report only; rendered value is UserNamespace.
-            // spec-hash-excluded: WorkloadDesiredSpec.UserNamespaceSkippedForDevicePassthrough -- report only; rendered value is UserNamespace.
+            // spec-hash-excluded: WorkloadDesiredSpec.Degradations -- report only; the effective values are the spec's other fields, and a reworded message must not roll the pod.
             // spec-hash-excluded: WorkloadDesiredSpec.SpecHash -- self-referential; the hash cannot contain itself.
             // spec-hash-excluded: WorkloadDesiredSpec.ProvisionedCredentials -- provisioned outside spec.Env at apply.
 

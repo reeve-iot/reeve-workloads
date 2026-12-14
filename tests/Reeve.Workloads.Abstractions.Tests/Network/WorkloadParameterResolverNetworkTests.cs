@@ -99,7 +99,7 @@ public sealed class WorkloadParameterResolverNetworkTests
         resolved.Should().ContainKey("resources.requests.memory");
         resolved.Should().ContainKey("resources.limits.cpu");
         resolved.Should().ContainKey("resources.limits.memory");
-        if (provider.PublishesHostPorts)
+        if (provider.Offers(WorkloadFeature.HostPort))
             resolved.Should().ContainKey("port.http.hostPort");
         else
             resolved.Should().NotContainKey("port.http.hostPort");

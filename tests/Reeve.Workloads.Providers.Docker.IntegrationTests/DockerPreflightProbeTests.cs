@@ -114,42 +114,6 @@ public sealed class DockerPreflightProbeTests
         result.Which.SocketReachable.Should().BeFalse();
     }
 
-    [Fact]
-    public void NodeSelector_present_yields_an_info_check_never_an_error()
-    {
-        var spec = SpecWithNodeSelector(new Dictionary<string, string> { ["kubernetes.io/hostname"] = "edge-1" });
-
-        var check = DockerPreflight.NodeSelectorInfoCheck(spec);
-
-        check.Should().NotBeNull("a declared nodeSelector must never be silently dropped");
-        check!.Severity.Should().Be(PreflightSeverity.Info, "docker is a single host — a selector is informational, never blocking");
-        check.Passed.Should().BeTrue();
-        check.Message.Should().Contain("edge-1");
-    }
-
-    [Fact]
-    public void NodeSelector_absent_yields_no_check()
-    {
-        var spec = SpecWithNodeSelector(new Dictionary<string, string>());
-
-        DockerPreflight.NodeSelectorInfoCheck(spec).Should().BeNull("an empty selector has nothing to surface");
-    }
-
-    [Fact]
-    public async Task Probe_with_a_nodeSelector_surfaces_the_node_selector_info_check_through_the_wired_path()
-    {
-        var client = ClientReturningVersion(Version(apiVersion: "1.51", arch: "amd64", os: "linux"));
-        var sut = new DockerPreflight(FactoryFor(client));
-        var spec = Spec(nodeSelector: new Dictionary<string, string> { ["reeve-iot.dev/ble"] = "true" });
-
-        var result = await sut.ProbeAsync(SettingsWith(), spec, CancellationToken.None);
-
-        var check = result.Checks.Should().ContainSingle(c => c.Id == DockerPreflight.NodeSelectorCheckId).Which;
-        check.Severity.Should().Be(PreflightSeverity.Info, "a docker-honourable nodeSelector is surfaced, never blocking");
-        check.Passed.Should().BeTrue();
-        result.HasBlockingError.Should().BeFalse("an INFO disposition never blocks a reachable modern daemon");
-    }
-
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
@@ -182,7 +146,7 @@ public sealed class DockerPreflightProbeTests
     }
 
     [Fact]
-    public async Task Probe_with_no_selector_and_no_mdns_surfaces_neither_info_check()
+    public async Task Probe_without_mdns_or_ipv6_surfaces_no_mdns_ipv6_info_check()
     {
         var client = ClientReturningVersion(Version(apiVersion: "1.51", arch: "amd64", os: "linux"));
         var sut = new DockerPreflight(FactoryFor(client));
@@ -190,12 +154,11 @@ public sealed class DockerPreflightProbeTests
 
         var result = await sut.ProbeAsync(SettingsWith(), spec, CancellationToken.None);
 
-        result.Checks.Should().NotContain(c => c.Id == DockerPreflight.NodeSelectorCheckId);
         result.Checks.Should().NotContain(c => c.Id == DockerPreflight.MdnsIpv6CheckId);
     }
 
     [Fact]
-    public async Task Provider_preflight_surfaces_both_info_dispositions_on_the_live_path()
+    public async Task Provider_preflight_surfaces_the_mdns_ipv6_disposition_on_the_live_path()
     {
         var client = ClientReturningVersion(Version(apiVersion: "1.51", arch: "amd64", os: "linux"));
         var provider = BuildProvider(client);
@@ -206,15 +169,12 @@ public sealed class DockerPreflightProbeTests
         var result = await provider.PreflightAsync(spec, CancellationToken.None);
 
         result.Checks.Should().Contain(
-            c => c.Id == DockerPreflight.NodeSelectorCheckId && c.Severity == PreflightSeverity.Info && c.Passed,
-            "PreflightAsync must surface the nodeSelector INFO disposition");
-        result.Checks.Should().Contain(
             c => c.Id == DockerPreflight.MdnsIpv6CheckId && c.Severity == PreflightSeverity.Info && c.Passed,
             "PreflightAsync must surface the mdns/ipv6 INFO disposition");
     }
 
     [Fact]
-    public async Task Provider_preflight_omits_the_info_dispositions_when_neither_applies()
+    public async Task Provider_preflight_omits_the_mdns_ipv6_disposition_on_the_host_network()
     {
         var client = ClientReturningVersion(Version(apiVersion: "1.51", arch: "amd64", os: "linux"));
         var provider = BuildProvider(client);
@@ -222,7 +182,6 @@ public sealed class DockerPreflightProbeTests
 
         var result = await provider.PreflightAsync(spec, CancellationToken.None);
 
-        result.Checks.Should().NotContain(c => c.Id == DockerPreflight.NodeSelectorCheckId);
         result.Checks.Should().NotContain(c => c.Id == DockerPreflight.MdnsIpv6CheckId);
     }
 
@@ -337,9 +296,6 @@ public sealed class DockerPreflightProbeTests
         return client;
     }
 
-    private static WorkloadDesiredSpec SpecWithNodeSelector(IReadOnlyDictionary<string, string> nodeSelector)
-        => Spec(nodeSelector: nodeSelector);
-
     private static WorkloadDesiredSpec Spec(
         IReadOnlyDictionary<string, string>? nodeSelector = null,
         ResolvedNetwork? network = null)
@@ -413,7 +369,6 @@ public sealed class DockerPreflightProbeTests
         public async Task<WorkloadOrchestratorSettings> GetDecryptedSettingsAsync(
             CancellationToken cancellationToken = default)
             => (await GetAsync(cancellationToken)).Settings;
-
 
         public Task<WorkloadProviderProbeResult> TestAsync(
             WorkloadProviderId? requestedProvider, CancellationToken cancellationToken = default)

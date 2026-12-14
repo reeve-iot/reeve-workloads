@@ -42,6 +42,35 @@ public sealed class WorkloadReconcileEngineManualTests
     }
 
     [Fact]
+    public async Task An_instance_already_in_sync_records_and_then_clears_what_its_spec_falls_back_from()
+    {
+        var instance = NewInstance();
+        var harness = new ManualHarness("hash-live");
+        harness.PreApply(instance, "hash-live");
+        harness.Provider.SimulateReady(instance.Id);
+        var skipped = new WorkloadFeatureDegradation
+        {
+            Feature = WorkloadFeature.UserNamespace,
+            Reason = WorkloadDegradationReason.ProviderUnsupported,
+            Message = "security.userNamespace is skipped.",
+        };
+        harness.Degradations = [skipped];
+        var engine = harness.Build();
+
+        await engine.ReconcileInstanceAsync(instance);
+
+        instance.AppliedSpecHash.Should().Be("hash-live", "the fallback leaves the hash alone, so nothing is applied");
+        instance.GetDegradations().Should().Equal(skipped);
+        harness.Repository.Saved.Should().Contain(instance.Id, "the recorded fallback is written back");
+
+        harness.Degradations = [];
+        await engine.ReconcileInstanceAsync(instance);
+
+        instance.GetDegradations().Should().BeEmpty();
+        instance.DegradationsDocument.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Manual_provider_without_a_live_session_does_not_become_ExternallyManaged()
     {
         var instance = NewInstance();
@@ -233,6 +262,8 @@ public sealed class WorkloadReconcileEngineManualTests
 
         public WorkloadFleetStatusCache? FleetStatus { get; set; }
 
+        public IReadOnlyList<WorkloadFeatureDegradation> Degradations { get; set; } = [];
+
         public void PreApply(WorkloadInstance instance, string hash)
         {
             var spec = SpecFor(instance.Id, hash);
@@ -244,7 +275,7 @@ public sealed class WorkloadReconcileEngineManualTests
         public WorkloadReconcileEngine Build()
         {
             var inputsProvider = new ManualInputsProvider();
-            var resolver = new PinnedResolver(desiredHash);
+            var resolver = new PinnedResolver(desiredHash, () => Degradations);
             var registry = new SingleProviderRegistry(ManualProvider.Id, Provider);
             return new WorkloadReconcileEngine(
                 inputsProvider,
@@ -324,11 +355,11 @@ public sealed class WorkloadReconcileEngineManualTests
                 });
         }
 
-        private sealed class PinnedResolver(string hash) : IDesiredSpecResolver
+        private sealed class PinnedResolver(string hash, Func<IReadOnlyList<WorkloadFeatureDegradation>> degradations) : IDesiredSpecResolver
         {
             public Task<WorkloadDesiredSpec> ResolveAsync(
                 Guid pluginInstanceId, string workloadId, Func<WorkloadDesiredSpec> computeFresh, CancellationToken cancellationToken)
-                => Task.FromResult(computeFresh() with { SpecHash = hash });
+                => Task.FromResult(computeFresh() with { SpecHash = hash, Degradations = degradations() });
         }
 
         private sealed class SingleProviderRegistry(WorkloadProviderId kind, IWorkloadProvider provider) : IWorkloadProviderRegistry
@@ -371,7 +402,13 @@ public sealed class WorkloadReconcileEngineManualTests
 
             public Task AddAsync(WorkloadInstance instance, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-            public Task UpdateAsync(WorkloadInstance instance, CancellationToken cancellationToken = default) => Task.CompletedTask;
+            public List<Guid> Saved { get; } = [];
+
+            public Task UpdateAsync(WorkloadInstance instance, CancellationToken cancellationToken = default)
+            {
+                Saved.Add(instance.Id);
+                return Task.CompletedTask;
+            }
 
             public Task<bool> TrySetRestoreBindingUnresolvedAsync(Guid workloadInstanceId, DateTimeOffset nowUtc, CancellationToken cancellationToken = default) => Task.FromResult(false);
 

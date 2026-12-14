@@ -10,19 +10,22 @@ public static class DockerProvider
     /// <summary>Docker socket orchestration.</summary>
     public static WorkloadProviderId Id { get; } = WorkloadProviderId.Parse("docker");
 
-    /// <summary>Docker publishes host ports, needs no RFC 1123 attachment names, has container CPU LIMITS but no
-    /// requests, and is one host. How it names volumes is its namer's business, not a trait.</summary>
+    /// <summary>Docker publishes host ports, attaches operator networks, runs AppArmor profiles where the host has AppArmor,
+    /// needs no RFC 1123 attachment names, has container CPU LIMITS but no requests, and is one host. How it names volumes is its namer's business, not a trait.</summary>
     public static WorkloadProviderDescriptor Descriptor { get; } = new()
     {
         Id = Id,
         DisplayName = "Docker",
         LocationNoun = "docker host",
         RequiresRfc1123AttachmentNames = false,
-        PublishesHostPorts = true,
-        SupportsCpuRequests = false,
         SchedulesAcrossNodes = false,
         ReadsStatusInBatches = true,
-        SupportsAppArmorProfiles = true,
+        Features = new Dictionary<WorkloadFeature, WorkloadFeatureSupport>
+        {
+            [WorkloadFeature.HostPort] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.OperatorNetworks] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.AppArmor] = WorkloadFeatureSupport.DependsOnInstallation,
+        },
         SetsGroupOnlyWithUser = true,
     };
 }

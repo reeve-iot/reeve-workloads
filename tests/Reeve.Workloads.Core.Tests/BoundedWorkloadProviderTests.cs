@@ -154,6 +154,39 @@ public sealed class BoundedWorkloadProviderTests
         inner.SingleCalls.Should().Be(0);
     }
 
+    [Fact]
+    public async Task Every_degradation_reaches_the_preflight_and_none_blocks()
+    {
+        var provider = Bounded(new AnsweringProvider());
+        var spec = Spec() with
+        {
+            Degradations =
+            [
+                new WorkloadFeatureDegradation
+                {
+                    Feature = WorkloadFeature.UserNamespace,
+                    Reason = WorkloadDegradationReason.HostNetwork,
+                    Message = "security.userNamespace is on, but this workload runs on the host network.",
+                },
+                new WorkloadFeatureDegradation
+                {
+                    Feature = WorkloadFeature.SizedVolumes,
+                    Reason = WorkloadDegradationReason.ProviderUnsupported,
+                    Message = "The volumes have no size limit.",
+                },
+            ],
+        };
+
+        var result = await provider.PreflightAsync(spec);
+
+        result.HasBlockingError.Should().BeFalse("an unavailable feature falls back; it never stops a deploy");
+        result.Checks.Should().ContainSingle(c => c.Id == "feature-degraded:security.userNamespace")
+            .Which.Should().Match<PreflightCheck>(c =>
+                !c.Passed && c.Severity == PreflightSeverity.Warning && c.Message.Contains("host network"));
+        result.Checks.Should().ContainSingle(c => c.Id == "feature-degraded:storage.sizedVolumes")
+            .Which.Should().Match<PreflightCheck>(c => c.Passed && c.Severity == PreflightSeverity.Info);
+    }
+
     private static IWorkloadProvider Bounded(IWorkloadProvider inner, TimeSpan? timeout = null)
         => new BoundedWorkloadProvider(
             inner,
