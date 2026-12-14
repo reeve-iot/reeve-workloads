@@ -73,6 +73,8 @@ internal static class WorkloadHealthParser
     {
         if (mode == WorkloadHealthMode.Http && httpProbe is null)
             errs.Add(new($"{path}.http", "health.mode 'http' requires an 'http' probe object.", DeploymentValidationCodes.InvalidHealthShape));
+        if (mode == WorkloadHealthMode.Http && httpProbe is { LivenessPath: null, ReadinessPath: null })
+            errs.Add(new($"{path}.http", "health.mode 'http' requires a 'livenessPath', a 'readinessPath' or both: without one nothing is probed.", DeploymentValidationCodes.InvalidHealthShape));
         if (mode == WorkloadHealthMode.Container && httpPresent)
             errs.Add(new($"{path}.http", "health.mode 'container' uses no sub-fields ('http' belongs to http and to a host health mode).", DeploymentValidationCodes.InvalidHealthShape));
         if (heartbeatPresent)
@@ -88,9 +90,18 @@ internal static class WorkloadHealthParser
         return new WorkloadHttpProbe
         {
             Port = ReadRequiredInt(http, "port", $"{path}.port", errs) ?? 0,
-            LivenessPath = ReadOptionalStringChecked(http, "livenessPath", $"{path}.livenessPath", errs),
-            ReadinessPath = ReadOptionalStringChecked(http, "readinessPath", $"{path}.readinessPath", errs),
+            LivenessPath = ReadProbePath(http, "livenessPath", path, errs),
+            ReadinessPath = ReadProbePath(http, "readinessPath", path, errs),
         };
+    }
+
+    private static string? ReadProbePath(JsonElement http, string field, string parent, List<DeploymentValidationError> errs)
+    {
+        var path = $"{parent}.{field}";
+        var value = ReadOptionalStringChecked(http, field, path, errs);
+        if (value is not null && (value.Length == 0 || value[0] != '/'))
+            errs.Add(new(path, $"health.http.{field} '{value}' must start with '/'.", DeploymentValidationCodes.InvalidHealthPath));
+        return value;
     }
 
     private static WorkloadHealthMode? ParseHealthMode(string? s)

@@ -24,6 +24,8 @@ public static class SpecHasher
     /// container as the user the operator sets, or as its image's, instead of a fixed non-root fallback.</summary>
     internal const int SecurityBaseline = 3;
 
+    internal const int HttpProbeBaseline = 1;
+
     /// <summary>A <see cref="ResolvedEnvKind.SpecHash"/> env is hashed by name only, so this may be called BEFORE
     /// the spec's own SpecHash is filled in. Returns lowercase hex, no prefix.</summary>
     public static string Compute(WorkloadDesiredSpec spec)
@@ -295,6 +297,8 @@ public static class SpecHasher
     {
         w.WriteStartObject("health");
         w.WriteString("mode", health.Mode.Value);
+        if (health.Mode == WorkloadHealthMode.Http)
+            w.WriteNumber("httpProbeBaseline", HttpProbeBaseline);
         w.WriteNumber("heartbeatSeconds", health.HeartbeatSeconds);
         if (health.Http is { } http)
         {

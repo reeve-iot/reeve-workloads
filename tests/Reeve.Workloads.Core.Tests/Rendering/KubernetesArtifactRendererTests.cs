@@ -390,4 +390,31 @@ public sealed class KubernetesArtifactRendererTests
         everything.Should().NotContain(IsolationCopy);
         everything.Should().NotContain(LateralReachCopy);
     }
+
+    [Fact]
+    public void Http_health_renders_the_liveness_and_readiness_probes_into_the_manual_manifest()
+    {
+        var spec = Spec() with
+        {
+            Health = new WorkloadHealth
+            {
+                Mode = WorkloadHealthMode.Http,
+                Http = new WorkloadHttpProbe { Port = 8080, LivenessPath = "/healthz", ReadinessPath = "/readyz" },
+            },
+        };
+
+        var content = Renderer.Render(spec, External()).PrimaryContent;
+
+        var container = k8s.KubernetesYaml.LoadAllFromString(content).OfType<k8s.Models.V1Deployment>().Single()
+            .Spec.Template.Spec.Containers.Single();
+        container.LivenessProbe.HttpGet.Path.Should().Be("/healthz");
+        container.LivenessProbe.HttpGet.Port.Value.Should().Be("8080");
+        container.ReadinessProbe.HttpGet.Path.Should().Be("/readyz");
+        container.ReadinessProbe.HttpGet.Port.Value.Should().Be("8080");
+    }
+
+    [Fact]
+    public void Container_health_renders_no_probe_into_the_manual_manifest()
+        => Renderer.Render(Spec(), External()).PrimaryContent
+            .Should().NotContain("livenessProbe").And.NotContain("readinessProbe");
 }

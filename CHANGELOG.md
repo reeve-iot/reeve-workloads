@@ -4,6 +4,33 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- Kubernetes renders `http` health. The workload container gets an `httpGet` liveness probe for `health.http.livenessPath`
+  and a readiness probe for `health.http.readinessPath` on `health.http.port`, so the instance is `Healthy` only once
+  its readiness path answers and the kubelet restarts it when its liveness path stops answering. Before, no probe was
+  rendered and the workload counted as ready as soon as its container started. The Manual provider's Kubernetes
+  manifest carries the same probes, and its Helm values carry them as `livenessProbe` and `readinessProbe`.
+- The Kubernetes patch revalidator accepts the probes the renderer puts on the workload container and refuses an
+  `unsupportedPodPatch` that changes or removes them.
+
+### Breaking changes
+
+- The spec hash of a workload under `http` health carries an HTTP-probe baseline, so every such workload is applied
+  once more after the upgrade and picks up its probes. A workload whose declared paths do not answer is restarted by
+  its liveness probe and never becomes ready: fix the paths in the manifest.
+- `health.mode: http` needs a `livenessPath`, a `readinessPath` or both (`DEPLOYMENT_INVALID_HEALTH_SHAPE`), and a
+  `livenessPath` or `readinessPath` under any mode must start with `/` (`DEPLOYMENT_INVALID_HEALTH_PATH`). A manifest
+  that broke either rule was accepted and nothing was probed.
+
+### Added
+
+- `DeploymentValidationCodes.InvalidHealthPath`.
+- Compose artifacts of a workload under `http` health carry a note naming the probe, because compose gets no
+  `healthcheck:`.
+
 ## 1.7.0 - 2026-12-14
 
 The user, group and read-only root of a container are the operator's choice. A manifest suggests them and may ask

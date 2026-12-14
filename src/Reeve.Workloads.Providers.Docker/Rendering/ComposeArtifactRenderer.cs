@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using Reeve.Workloads.Abstractions.Contracts;
+using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Domain.Network;
@@ -349,6 +350,7 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         notes.AddRange(AttachmentNotes(spec.Network));
         notes.AddRange(UnwiredNetworkFeatureNotes(spec.Network));
         notes.AddRange(ResourceConstraintNotes(spec.Resources));
+        notes.AddRange(HttpHealthNotes(spec.Health));
 
         return notes;
     }
@@ -420,6 +422,22 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
                 + " but is not host-networked — full macvlan/IPv6 compose config is out of scope; "
                 + "wire a macvlan/IPv6-enabled network yourself if the sidecar needs it.";
         }
+    }
+
+    private static IEnumerable<string> HttpHealthNotes(WorkloadHealth health)
+    {
+        if (health.Mode != WorkloadHealthMode.Http || health.Http is not { } http)
+        {
+            yield break;
+        }
+
+        var paths = new List<string>();
+        if (!string.IsNullOrEmpty(http.LivenessPath)) paths.Add($"liveness {http.LivenessPath}");
+        if (!string.IsNullOrEmpty(http.ReadinessPath)) paths.Add($"readiness {http.ReadinessPath}");
+        yield return "This workload's health is an http probe on port " + http.Port.ToString(CultureInfo.InvariantCulture)
+            + " (" + string.Join(", ", paths) + "), and no `healthcheck:` is emitted: compose runs a check inside the "
+            + "container, and Reeve cannot know which http client the image ships. Add a `healthcheck:` that requests "
+            + "these paths with a tool the image contains, or `docker compose ps` reports the service up whether it answers or not.";
     }
 
     private static IEnumerable<string> ResourceConstraintNotes(ResolvedResources? r)

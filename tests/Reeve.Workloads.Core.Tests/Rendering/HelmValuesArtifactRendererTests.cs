@@ -532,4 +532,34 @@ public sealed class HelmValuesArtifactRendererTests
 
         content.Should().NotContain("podSecurityContext");
     }
+
+    [Fact]
+    public void Http_health_lands_in_the_values_as_probes_and_tells_the_chart_to_wire_them()
+    {
+        var spec = Spec() with
+        {
+            Health = new WorkloadHealth
+            {
+                Mode = WorkloadHealthMode.Http,
+                Http = new WorkloadHttpProbe { Port = 8080, LivenessPath = "/healthz", ReadinessPath = "/readyz" },
+            },
+        };
+
+        var artifact = Renderer.Render(spec, External());
+
+        artifact.PrimaryContent.Should().Contain(
+            "livenessProbe:\n  httpGet:\n    path: \"/healthz\"\n    port: 8080\n    scheme: HTTP\n");
+        artifact.PrimaryContent.Should().Contain(
+            "readinessProbe:\n  httpGet:\n    path: \"/readyz\"\n    port: 8080\n    scheme: HTTP");
+        artifact.Notes.Should().ContainSingle(n => n.Contains("MUST set the `livenessProbe:` and `readinessProbe:` values"));
+    }
+
+    [Fact]
+    public void Container_health_leaves_the_probes_and_their_note_out_of_the_values()
+    {
+        var artifact = Renderer.Render(Spec(), External());
+
+        artifact.PrimaryContent.Should().NotContain("livenessProbe").And.NotContain("readinessProbe");
+        artifact.Notes.Should().NotContain(n => n.Contains("livenessProbe"));
+    }
 }

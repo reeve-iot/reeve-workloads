@@ -311,7 +311,7 @@ public sealed class WorkloadHostBootstrapStepTests
               "id": "w", "displayName": "W",
               "image": { "ref": "registry.example.com/reeve/w", "digest": "sha256:{{new string('0', 64)}}" },
               "kind": "service",
-              "health": { "mode": "http", "http": { "port": 8080 } }{{envJson}}
+              "health": { "mode": "http", "http": { "port": 8080, "readinessPath": "/readyz" } }{{envJson}}
             } ] }
             """);
         DeploymentManifestParser.Parse(
