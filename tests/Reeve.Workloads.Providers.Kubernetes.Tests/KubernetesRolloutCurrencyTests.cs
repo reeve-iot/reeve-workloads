@@ -134,6 +134,18 @@ public sealed class KubernetesRolloutCurrencyTests
     }
 
     [Fact]
+    public void A_per_node_daemonset_with_a_crashing_pod_beside_ready_ones_fails()
+    {
+        var status = KubernetesStatusMapper.Map(KubernetesWorkloadProjection.Build(
+            null, DaemonSet(generation: 2, observedGeneration: 2, desired: 3, updated: 3, ready: 2),
+            PodsWithOneCrashing(3), events: null, jobs: [], podsRead: true, existingClaims: null));
+
+        status.Phase.Should().Be(WorkloadProviderPhase.Failed);
+        status.ProviderReady.Should().BeFalse();
+        status.ReadyReplicas.Should().BeNull();
+    }
+
+    [Fact]
     public void A_deployment_with_no_replica_ready_and_a_crashing_pod_fails()
     {
         var status = KubernetesStatusMapper.Map(KubernetesWorkloadProjection.Build(

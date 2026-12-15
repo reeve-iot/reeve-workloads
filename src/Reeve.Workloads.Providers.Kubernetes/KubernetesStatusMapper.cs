@@ -180,7 +180,7 @@ internal static partial class KubernetesStatusMapper
     }
 
     private static bool PartlyServes(KubernetesWorkloadRaw raw)
-        => raw is { RolloutCurrent: true, DesiredReplicas: > 1 and var desired, ReadyReplicas: >= 1 and var ready }
+        => raw is { Kind: "Deployment", RolloutCurrent: true, DesiredReplicas: > 1 and var desired, ReadyReplicas: >= 1 and var ready }
            && ready < desired;
 
     private static string Progress(KubernetesWorkloadRaw raw)

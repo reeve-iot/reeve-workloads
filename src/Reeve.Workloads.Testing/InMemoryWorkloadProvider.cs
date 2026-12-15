@@ -370,13 +370,14 @@ public sealed class InMemoryWorkloadProvider : IWorkloadProvider
 
     /// <summary>Flips a live instance to provider-ready Ready with only <paramref name="ready"/> of its
     /// <paramref name="desired"/> replicas ready, as a provider reports a multi-replica workload that serves with less
-    /// capacity than asked. No-op if untracked.</summary>
-    public void SimulatePartlyReady(Guid instanceId, int ready, int desired)
+    /// capacity than asked. <paramref name="message"/> replaces the default "<c>2 of 3 replicas ready.</c>" text, as a
+    /// provider adds why the missing replicas do not start. No-op if untracked.</summary>
+    public void SimulatePartlyReady(Guid instanceId, int ready, int desired, string? message = null)
     {
         lock (_gate)
         {
             SetStatus(instanceId, WorkloadProviderPhase.Ready, providerReady: true,
-                message: $"{ready} of {desired} replicas ready.");
+                message: message ?? $"{ready} of {desired} replicas ready.");
             if (_instances.TryGetValue(instanceId, out var record))
             {
                 record.ReadyReplicas = ready;

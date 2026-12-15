@@ -240,11 +240,13 @@ or use `connectionMode: remoteKubeconfig`.
   scratch directory off memory or raise or remove its `sizeLimit`. Nor may it replace or remove the user and group
   the operator set, or drop `runAsNonRoot` from a non-zero user, in any container.
 - Replicas. The reserved `workload.replicas` parameter, 1 by default, runs a `service` workload as that many pods,
-  up to 20. A value outside 1 to 20 is refused when it is set. A workload that mounts a volume, binds a device or
-  runs on the host network runs one replica whatever the value, and the preflight warns about it. More than one
+  up to 20. A value outside 1 to 20 is refused when it is set. A workload that mounts a volume, binds a device, runs
+  on the host network or carries an `unsupportedPodPatch` that touches the replica count, rollout strategy or
+  replica-count annotation runs one replica whatever the value, and the preflight warns about it. More than one
   replica rolls with `RollingUpdate`, so set it only for a workload whose copies can run side by side: two versions
   serve together during an update. Changing the count replaces every pod, and going down to one stops the workload
-  briefly. While only some replicas are ready the instance is `Degraded` and its message says how many are.
+  briefly. While only some replicas are ready the instance is not healthy: it stays `Deploying` until the deploy
+  stall bound, or is `Degraded` once it has been healthy, and its message says how many are ready.
 - User namespaces. The reserved `security.userNamespace` parameter runs a workload in its own user namespace. It
   needs Kubernetes 1.33 or newer and nodes whose runtime, kernel and volumes support it. A workload on the host
   network, or one that binds a device (which runs privileged on Kubernetes), runs without it, and the preflight

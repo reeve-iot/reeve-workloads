@@ -259,8 +259,10 @@ gets the feature back on a provider that has it.
 
 A workload also runs one replica, whatever `workload.replicas` asks and whatever the provider, when it mounts a volume
 (a claim is `ReadWriteOnce`, so a second pod could not mount it), binds a device or runs on the host network (a second
-pod on the node would need the same ports). The factory records that as a `workload.replicas` degradation with the
-reason `persistentVolume`, `devicePassthrough` or `hostNetwork`. A stored value outside 1 to
+pod on the node would need the same ports), and when its `unsupportedPodPatch` touches the replica count, the
+rollout strategy or the replica-count annotation, which a multi-replica Deployment must keep as rendered. The factory
+records that as a `workload.replicas` degradation with the reason `persistentVolume`, `devicePassthrough`,
+`hostNetwork` or `podPatch`. A stored value outside 1 to
 20, which only data written around the resolver can hold, also runs one replica and is reported with the reason
 `invalidValue`.
 

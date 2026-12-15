@@ -1785,9 +1785,9 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             return ClassifyNotHealthy(instance, inputs, status, contribution, Materializes(providerKind));
         }
 
-        if (target == WorkloadInstanceState.Healthy && UnreadyReplicas(status) is not null)
+        if (target == WorkloadInstanceState.Healthy && UnreadyReplicas(status) is { } unreadyReplicas)
         {
-            return ClassifyNotReady(instance, status, Materializes(providerKind), inputs.WorkloadManifest.HostRequirements);
+            return ClassifyNotReady(instance, status, Materializes(providerKind), inputs.WorkloadManifest.HostRequirements, unreadyReplicas);
         }
 
         return target == WorkloadInstanceState.Healthy
@@ -1832,10 +1832,10 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             && clock.UtcNow - (instance.DeployStartedAtUtc ?? instance.LastTransitionAtUtc) > options.DeployStalledAfter;
 
     private (WorkloadInstanceState, WorkloadStateReason, string?) ClassifyNotReady(
-        WorkloadInstance instance, WorkloadStatus status, bool materializes, IReadOnlyList<HostRequirement> hostRequirements)
+        WorkloadInstance instance, WorkloadStatus status, bool materializes, IReadOnlyList<HostRequirement> hostRequirements,
+        string? unreadyReplicas = null)
     {
         var deployStartedAt = instance.DeployStartedAtUtc ?? instance.LastTransitionAtUtc;
-        var unreadyReplicas = UnreadyReplicas(status);
         var providerDetail = unreadyReplicas
             ?? (status.ProviderReady || string.IsNullOrWhiteSpace(status.Message) ? null : status.Message);
         if (instance.LastHealthyAtUtc is { } lastHealthy && lastHealthy >= deployStartedAt)
@@ -1862,7 +1862,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
 
     private static string? UnreadyReplicas(WorkloadStatus status)
         => status is { ReadyReplicas: { } ready, DesiredReplicas: { } wanted } && ready < wanted
-            ? $"{ready} of {wanted} replicas ready."
+            ? string.IsNullOrWhiteSpace(status.Message) ? $"{ready} of {wanted} replicas ready." : status.Message
             : null;
 
     private static string? EnrichDegradedMessageWithHostRequirements(

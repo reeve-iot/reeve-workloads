@@ -49,4 +49,9 @@ public enum WorkloadDegradationReason
     /// <summary>The stored value is not one the library accepts, so the feature's fallback applies.</summary>
     [JsonStringEnumMemberName("invalidValue")]
     InvalidValue = 5,
+
+    /// <summary>The workload's <c>unsupportedPodPatch</c> rewrites what the feature renders (for replicas: the replica
+    /// count, the rollout strategy or the annotation a resume reads), so the feature's fallback applies.</summary>
+    [JsonStringEnumMemberName("podPatch")]
+    PodPatch = 6,
 }

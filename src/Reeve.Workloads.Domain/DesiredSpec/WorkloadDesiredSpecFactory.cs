@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -106,7 +107,7 @@ public static class WorkloadDesiredSpecFactory
         var health = DegradeHealth(workload.Health, provider, degradations);
         unsupportedPodPatch = DegradePodPatch(unsupportedPodPatch, provider, degradations);
         var replicas = workload.Kind == WorkloadKind.Service
-            ? ResolveReplicas(resolvedParameters, provider, volumes, privileges, network, degradations)
+            ? ResolveReplicas(resolvedParameters, provider, volumes, privileges, network, unsupportedPodPatch, degradations)
             : 1;
 
         var resourceName = namer.ObjectName(subject);
@@ -417,7 +418,7 @@ public static class WorkloadDesiredSpecFactory
     private static int ResolveReplicas(
         IReadOnlyDictionary<string, string?> resolvedParameters, WorkloadProviderDescriptor provider,
         List<ResolvedVolume> volumes, ResolvedPrivileges? privileges, ResolvedNetwork? network,
-        List<WorkloadFeatureDegradation> degradations)
+        UnsupportedPodPatchSpec? podPatch, List<WorkloadFeatureDegradation> degradations)
     {
         var requested = WorkloadParameterResolver.RequestedReplicas(resolvedParameters);
         if (requested is null or 1)
@@ -461,8 +462,49 @@ public static class WorkloadDesiredSpecFactory
             return 1;
         }
 
+        if (podPatch is not null && PatchRewritesReplicaRollout(podPatch.PatchJson))
+        {
+            degradations.Add(WorkloadFeatureDegradations.Replicas(WorkloadDegradationReason.PodPatch,
+                $"{asked}, but the workload's unsupportedPodPatch rewrites the replica count, the rollout strategy or the "
+                + "annotations a multi-replica Deployment carries; it runs one replica."));
+            return 1;
+        }
+
         return requested.Value;
     }
+
+    private static readonly string[] ReplicaRolloutPointers =
+    [
+        "/spec/replicas",
+        "/spec/strategy",
+        "/metadata/annotations/reeve-iot.dev~1replicas",
+    ];
+
+    private static bool PatchRewritesReplicaRollout(string patchJson)
+    {
+        using var document = JsonDocument.Parse(patchJson);
+        if (document.RootElement.ValueKind != JsonValueKind.Array)
+            return true;
+
+        foreach (var operation in document.RootElement.EnumerateArray())
+        {
+            foreach (var member in new[] { "path", "from" })
+            {
+                if (operation.ValueKind == JsonValueKind.Object
+                    && operation.TryGetProperty(member, out var pointer)
+                    && pointer.ValueKind == JsonValueKind.String
+                    && ReplicaRolloutPointers.Any(target => Overlaps(pointer.GetString()!, target)))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool Overlaps(string pointer, string target)
+        => string.Equals(pointer, target, StringComparison.Ordinal)
+           || target.StartsWith(pointer + "/", StringComparison.Ordinal)
+           || pointer.StartsWith(target + "/", StringComparison.Ordinal);
 
     private static List<ResolvedConfigMapMount> DegradeConfigMapMounts(
         List<ResolvedConfigMapMount> mounts, WorkloadProviderDescriptor provider, List<WorkloadFeatureDegradation> degradations)

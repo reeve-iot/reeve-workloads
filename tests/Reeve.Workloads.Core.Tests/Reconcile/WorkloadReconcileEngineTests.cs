@@ -477,17 +477,18 @@ public sealed class WorkloadReconcileEngineTests
     }
 
     [Fact]
-    public async Task A_deploy_that_stalls_with_only_some_replicas_ready_is_Degraded_and_says_how_many()
+    public async Task A_deploy_that_stalls_with_only_some_replicas_ready_is_Degraded_and_says_why()
     {
         var (instance, harness, clock) = DeployingSince();
-        harness.Provider.SimulatePartlyReady(instance.Id, ready: 1, desired: 3);
+        harness.Provider.SimulatePartlyReady(instance.Id, ready: 1, desired: 3,
+            message: "1 of 3 replicas ready. 0/3 nodes are available: 3 Insufficient cpu.");
         clock.Set(StallT0.AddHours(2));
 
         await harness.Build().ReconcileInstanceAsync(instance);
 
         instance.State.Should().Be(WorkloadInstanceState.Degraded);
         instance.StateReason.Should().Be(WorkloadStateReason.Provisioning);
-        instance.StateMessage.Should().Contain("1 of 3 replicas ready");
+        instance.StateMessage.Should().Contain("1 of 3 replicas ready").And.Contain("Insufficient cpu");
     }
 
     [Fact]

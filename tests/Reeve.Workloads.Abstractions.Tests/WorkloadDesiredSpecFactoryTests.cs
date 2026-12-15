@@ -2338,6 +2338,40 @@ public sealed class WorkloadDesiredSpecFactoryTests
         spec.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.PerNode);
     }
 
+    [Theory]
+    [InlineData("""[{"op":"add","path":"/metadata/annotations","value":{"team":"x"}}]""")]
+    [InlineData("""[{"op":"replace","path":"/spec/strategy","value":{"type":"Recreate"}}]""")]
+    [InlineData("""[{"op":"replace","path":"/spec/strategy/rollingUpdate/maxUnavailable","value":1}]""")]
+    [InlineData("""[{"op":"remove","path":"/spec/replicas"}]""")]
+    [InlineData("""[{"op":"move","from":"/spec/strategy","path":"/metadata/labels/x"}]""")]
+    public void Replicas_fall_back_to_one_when_the_pod_patch_rewrites_the_rollout(string patch)
+    {
+        var wl = MqttWorkload() with { UnsupportedPodPatch = PodPatch(patch) };
+
+        var spec = ComputeWith(wl, new Dictionary<string, string?> { ["workload.replicas"] = "3" });
+
+        spec.Replicas.Should().Be(1);
+        spec.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.Replicas)
+            .Which.Reason.Should().Be(WorkloadDegradationReason.PodPatch);
+    }
+
+    [Fact]
+    public void Replicas_stay_when_the_pod_patch_touches_only_the_pod_or_another_annotation()
+    {
+        var wl = MqttWorkload() with
+        {
+            UnsupportedPodPatch = PodPatch("""
+                [{"op":"add","path":"/metadata/annotations/team","value":"x"},
+                 {"op":"add","path":"/spec/template/spec/containers/0/env/-","value":{"name":"A","value":"b"}}]
+                """),
+        };
+
+        var spec = ComputeWith(wl, new Dictionary<string, string?> { ["workload.replicas"] = "3" });
+
+        spec.Replicas.Should().Be(3);
+        spec.Degradations.Should().NotContain(d => d.Feature == WorkloadFeature.Replicas);
+    }
+
     [Fact]
     public void Replicas_on_docker_fall_back_to_one_and_are_reported()
     {

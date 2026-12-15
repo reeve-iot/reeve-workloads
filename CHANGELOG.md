@@ -88,8 +88,10 @@ fallback that is reported, instead of being refused or silently ignored.
   and `Recreate` at one, and a resume scales back to the rendered count. Manual's Kubernetes manifest follows the
   renderer, Helm values carry `replicaCount`, and Compose runs one service with a note. Docker does not declare
   `WorkloadFeature.Replicas`, so a workload there runs one replica and says so. A workload that mounts a volume, binds
-  a device or runs on the host network runs one replica on every provider, with the degradation reasons
-  `persistentVolume`, `devicePassthrough` and `hostNetwork`; `invalidValue` reports a stored count outside the range.
+  a device, runs on the host network or carries an `unsupportedPodPatch` that touches the replica count, rollout
+  strategy or replica-count annotation runs one replica on every provider, with the degradation reasons
+  `persistentVolume`, `devicePassthrough`, `hostNetwork` and `podPatch`; `invalidValue` reports a stored count outside
+  the range.
   Changing the count replaces every pod, because the count is part of the spec hash. A replica of the previous
   release ignores the count, so set it only once every replica runs this release.
 - `WorkloadStatus.ReadyReplicas` and `DesiredReplicas`. Kubernetes reports a rolled-out Deployment with some, but not
