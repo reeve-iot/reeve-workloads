@@ -100,6 +100,12 @@ library upgrade adds one, or when a stage is registered only under some configur
 before such a rollout, and do not start one while replicas run different builds. To recover a walk that ended this
 way, redeploy the plugin at the version you want.
 
+A build applies only the desired-spec fields it knows, yet records the spec's hash as applied. A workload changed
+while replicas run different builds, and applied by the older one, can therefore run without a field the newer build
+added, and the newer build sees nothing left to apply: a replica count set during the rollout can leave the workload
+on one replica. Change workloads once every replica runs the same build, and redeploy an instance changed during the
+rollout.
+
 ### Rolling back
 
 Restore a backup of the `workloads` schema taken before the upgrade, then deploy the previous build. The stored

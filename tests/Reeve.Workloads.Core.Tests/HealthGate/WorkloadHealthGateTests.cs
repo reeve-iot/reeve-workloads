@@ -199,6 +199,37 @@ public sealed class WorkloadHealthGateTests
         result.Detail.Should().Contain("restartCount=11");
     }
 
+    [Theory]
+    [InlineData(HealthGateCertification.ProviderReady)]
+    [InlineData(HealthGateCertification.HostEvidence)]
+    public async Task The_gate_waits_until_every_replica_is_ready(HealthGateCertification certification)
+    {
+        var partly = new WorkloadStatus
+        {
+            Phase = WorkloadProviderPhase.Ready,
+            ProviderReady = true,
+            ReadyReplicas = 2,
+            DesiredReplicas = 3,
+            Message = "2 of 3 replicas ready.",
+        };
+        var all = partly with { ReadyReplicas = 3, Message = null };
+        var status = partly;
+        var candidate = RolloutEvidence.From(new RolloutCandidate
+        {
+            ObservedSinceUtc = Now - TimeSpan.FromMinutes(1),
+        });
+        var gate = Gate(new FixedCertifier(candidate), (_, _) => Task.FromResult(status));
+
+        var waiting = await gate.EvaluateTickAsync(
+            Reference, InstanceId, Config(certification), HealthGateClockState.Initial);
+        status = all;
+        var passed = await gate.EvaluateTickAsync(
+            Reference, InstanceId, Config(certification), waiting.Clock);
+
+        waiting.Verdict.Should().Be(HealthGateVerdict.Pending);
+        passed.Verdict.Should().Be(HealthGateVerdict.Passed);
+    }
+
     [Fact]
     public async Task The_provider_bound_constructor_probes_that_providers_status()
     {

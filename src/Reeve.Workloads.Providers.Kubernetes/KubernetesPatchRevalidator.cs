@@ -95,9 +95,11 @@ internal sealed class KubernetesPatchRevalidator
             ? ("deployment", d.Metadata, d.Spec?.Template?.Metadata)
             : ("daemonSet", patched.DaemonSet?.Metadata, patched.DaemonSet?.Spec?.Template?.Metadata);
 
-        foreach (var (key, value) in meta?.Annotations ?? new Dictionary<string, string>())
+        ValidateReplicasAnnotation(desired, patched, meta?.Annotations, violations);
+
+        foreach (var key in meta?.Annotations?.Keys ?? Enumerable.Empty<string>())
         {
-            if (IsRenderedReplicasAnnotation(desired, patched, key, value))
+            if (IsRenderedReplicasAnnotation(desired, patched, key))
             {
                 continue;
             }
@@ -135,12 +137,27 @@ internal sealed class KubernetesPatchRevalidator
 
     private const string PrometheusAnnotationPrefix = "prometheus.io/";
 
-    private static bool IsRenderedReplicasAnnotation(
-        WorkloadDesiredSpec desired, RenderedKubernetesObjects patched, string key, string value)
+    private static void ValidateReplicasAnnotation(
+        WorkloadDesiredSpec desired, RenderedKubernetesObjects patched, IDictionary<string, string>? annotations, List<string> violations)
+    {
+        if (patched.Deployment is null || desired.Replicas <= 1)
+        {
+            return;
+        }
+
+        var expected = KubernetesWorkloadRenderer.RenderedReplicasValue(desired);
+        if (annotations is null
+            || !annotations.TryGetValue(KubernetesWorkloadRenderer.ReplicasAnnotationKey, out var value)
+            || !string.Equals(value, expected, StringComparison.Ordinal))
+        {
+            violations.Add($"patch removes or changes the deployment annotation '{KubernetesWorkloadRenderer.ReplicasAnnotationKey}' (rendered '{expected}') — resuming a suspended workload scales it back to that count.");
+        }
+    }
+
+    private static bool IsRenderedReplicasAnnotation(WorkloadDesiredSpec desired, RenderedKubernetesObjects patched, string key)
         => patched.Deployment is not null
             && desired.Replicas > 1
-            && string.Equals(key, KubernetesWorkloadRenderer.ReplicasAnnotationKey, StringComparison.Ordinal)
-            && string.Equals(value, KubernetesWorkloadRenderer.RenderedReplicasValue(desired), StringComparison.Ordinal);
+            && string.Equals(key, KubernetesWorkloadRenderer.ReplicasAnnotationKey, StringComparison.Ordinal);
 
     private static bool IsUserPrivateAnnotationKey(string key) => !key.Contains('/', StringComparison.Ordinal);
 
@@ -1102,20 +1119,33 @@ internal sealed class KubernetesPatchRevalidator
 
     private static void ValidateDeploymentReplicas(WorkloadDesiredSpec desired, V1DeploymentSpec spec, List<string> violations)
     {
-        if (spec.Replicas is { } replicas && replicas != desired.Replicas)
+        if (spec.Replicas != desired.Replicas)
         {
+            var patched = spec.Replicas is { } replicas ? replicas.ToString(CultureInfo.InvariantCulture) : "<absent>";
             violations.Add(desired.Replicas == 1
-                ? $"patch sets Deployment spec.replicas={replicas} (>1) — this workload runs exactly one pod over its device/PVC; a second replica would double-bind it. Set {WorkloadParameterResolver.ReplicasParameterName} instead where the workload can run more."
-                : $"patch sets Deployment spec.replicas={replicas}, not the {desired.Replicas} that {WorkloadParameterResolver.ReplicasParameterName} asks for; change the parameter instead.");
+                ? $"patch sets Deployment spec.replicas={patched} — this workload runs exactly one pod over its device/PVC; a second replica would double-bind it. Set {WorkloadParameterResolver.ReplicasParameterName} instead where the workload can run more."
+                : $"patch sets Deployment spec.replicas={patched}, not the {desired.Replicas} that {WorkloadParameterResolver.ReplicasParameterName} asks for; change the parameter instead.");
         }
 
         var expectedStrategy = KubernetesWorkloadRenderer.DeploymentStrategyType(desired);
         var strategyType = spec.Strategy?.Type;
-        if (!string.IsNullOrEmpty(strategyType) && !string.Equals(strategyType, expectedStrategy, StringComparison.Ordinal))
+        if (!string.Equals(strategyType, expectedStrategy, StringComparison.Ordinal))
         {
             violations.Add(desired.Replicas == 1
-                ? $"patch changes Deployment spec.strategy.type to '{strategyType}' — a single-replica workload must use 'Recreate' so two pods never run over one device/PVC during a roll."
-                : $"patch changes Deployment spec.strategy.type to '{strategyType}' — a workload with {desired.Replicas} replicas rolls with '{expectedStrategy}', so it keeps serving during an update.");
+                ? $"patch sets Deployment spec.strategy.type to '{strategyType ?? "<absent>"}' — a single-replica workload must use 'Recreate' so two pods never run over one device/PVC during a roll."
+                : $"patch sets Deployment spec.strategy.type to '{strategyType ?? "<absent>"}' — a workload with {desired.Replicas} replicas rolls with '{expectedStrategy}', so it keeps serving during an update.");
+        }
+
+        var rolling = spec.Strategy?.RollingUpdate;
+        var maxSurge = rolling?.MaxSurge?.Value;
+        var maxUnavailable = rolling?.MaxUnavailable?.Value;
+        var expectedSurge = KubernetesWorkloadRenderer.RollingMaxSurge.ToString(CultureInfo.InvariantCulture);
+        var expectedUnavailable = KubernetesWorkloadRenderer.RollingMaxUnavailable.ToString(CultureInfo.InvariantCulture);
+        if (desired.Replicas > 1
+            && (!string.Equals(maxSurge, expectedSurge, StringComparison.Ordinal)
+                || !string.Equals(maxUnavailable, expectedUnavailable, StringComparison.Ordinal)))
+        {
+            violations.Add($"patch sets Deployment spec.strategy.rollingUpdate to maxSurge={maxSurge ?? "<absent>"}, maxUnavailable={maxUnavailable ?? "<absent>"} — a workload with {desired.Replicas} replicas rolls one extra pod at a time with none unavailable (maxSurge={expectedSurge}, maxUnavailable={expectedUnavailable}), so it keeps serving during an update.");
         }
     }
 

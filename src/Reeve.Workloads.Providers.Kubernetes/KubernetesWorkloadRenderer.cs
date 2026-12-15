@@ -159,6 +159,8 @@ internal sealed partial class KubernetesWorkloadRenderer
         };
     }
 
+    internal const int RollingMaxSurge = 1;
+    internal const int RollingMaxUnavailable = 0;
 
     internal static string DeploymentStrategyType(WorkloadDesiredSpec spec)
         => spec.Replicas > 1 ? "RollingUpdate" : "Recreate";
@@ -168,7 +170,7 @@ internal sealed partial class KubernetesWorkloadRenderer
             ? new V1DeploymentStrategy
             {
                 Type = DeploymentStrategyType(spec),
-                RollingUpdate = new V1RollingUpdateDeployment { MaxSurge = 1, MaxUnavailable = 0 },
+                RollingUpdate = new V1RollingUpdateDeployment { MaxSurge = RollingMaxSurge, MaxUnavailable = RollingMaxUnavailable },
             }
             : new V1DeploymentStrategy { Type = DeploymentStrategyType(spec) };
 

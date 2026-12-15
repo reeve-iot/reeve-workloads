@@ -373,10 +373,10 @@ public sealed class InMemoryWorkloadProvider : IWorkloadProvider
     /// capacity than asked. No-op if untracked.</summary>
     public void SimulatePartlyReady(Guid instanceId, int ready, int desired)
     {
-        SetStatus(instanceId, WorkloadProviderPhase.Ready, providerReady: true,
-            message: $"{ready} of {desired} replicas ready.");
         lock (_gate)
         {
+            SetStatus(instanceId, WorkloadProviderPhase.Ready, providerReady: true,
+                message: $"{ready} of {desired} replicas ready.");
             if (_instances.TryGetValue(instanceId, out var record))
             {
                 record.ReadyReplicas = ready;

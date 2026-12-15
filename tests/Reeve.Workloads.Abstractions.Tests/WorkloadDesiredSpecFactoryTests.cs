@@ -2321,6 +2321,24 @@ public sealed class WorkloadDesiredSpecFactoryTests
     }
 
     [Fact]
+    public void A_per_node_workload_that_falls_back_to_one_instance_ignores_its_own_replicas_parameter()
+    {
+        var withoutPerNode = StandInProviders.Kubernetes with
+        {
+            Features = StandInProviders.Kubernetes.Features
+                .Where(f => f.Key != WorkloadFeature.PerNode)
+                .ToDictionary(f => f.Key, f => f.Value),
+        };
+        var wl = MqttWorkload() with { Kind = WorkloadKind.PerNode };
+
+        var spec = Compute(wl, resolved: new Dictionary<string, string?> { ["workload.replicas"] = "3" }, provider: withoutPerNode);
+
+        spec.Kind.Should().Be(WorkloadKind.Service);
+        spec.Replicas.Should().Be(1);
+        spec.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.PerNode);
+    }
+
+    [Fact]
     public void Replicas_on_docker_fall_back_to_one_and_are_reported()
     {
         var wl = MqttWorkload();

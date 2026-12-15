@@ -100,8 +100,8 @@ public sealed record WorkloadStatus
 
     /// <summary>For a workload that runs more than one replica: how many the provider reports ready, out of
     /// <see cref="DesiredReplicas"/>. Null for a single replica or when the provider cannot tell. The provider reports
-    /// <see cref="ProviderReady"/> while at least one replica serves, and the reconciler holds the instance
-    /// <c>Degraded</c> until every replica is ready.</summary>
+    /// <see cref="ProviderReady"/> while at least one replica serves; the reconciler and an update's health gate count
+    /// the workload as ready only once every replica is.</summary>
     public int? ReadyReplicas { get; init; }
 
     /// <summary>The replica count <see cref="ReadyReplicas"/> is counted against; null alongside it.</summary>

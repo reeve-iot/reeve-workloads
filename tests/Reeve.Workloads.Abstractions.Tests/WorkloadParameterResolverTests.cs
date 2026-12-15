@@ -109,6 +109,16 @@ public sealed class WorkloadParameterResolverTests
             .Should().NotContainKey("workload.replicas");
     }
 
+    [Fact]
+    public void A_non_service_workload_keeps_its_own_parameter_named_like_the_replica_count()
+    {
+        var workload = Workload(parameters: [new WorkloadParameter
+            { Name = "workload.replicas", Type = WorkloadParameterType.Integer, Default = "40" }]);
+
+        WorkloadParameterResolver.Resolve(workload, Values(), StandInProviders.Kubernetes)
+            ["workload.replicas"].Should().Be("40");
+    }
+
     private static WorkloadManifest Service() => Workload() with { Kind = WorkloadKind.Service };
 
     [Theory]

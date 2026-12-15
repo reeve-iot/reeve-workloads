@@ -86,7 +86,8 @@ it is, and the fallback is reported in the preflight and on the instance
 
 A provider that declares `workload.replicas` runs `WorkloadDesiredSpec.Replicas` copies of a `service` workload. While
 only some of them are ready it reports `ProviderReady` with `WorkloadStatus.ReadyReplicas` and `DesiredReplicas`
-set, and the engine holds the instance `Degraded` with the reason `ReplicasUnready` until every replica is ready.
+set. The engine counts the instance as not ready until every replica is: it stays `Deploying` or becomes `Degraded`,
+and an update's health gate does not pass.
 
 Declare every feature the provider renders. A feature left out falls back. Where the fallback takes a field out, the
 spec hash changes and the workload is applied again without it. Where the field stays, the hash does not change,

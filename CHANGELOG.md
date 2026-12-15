@@ -90,11 +90,13 @@ fallback that is reported, instead of being refused or silently ignored.
   `WorkloadFeature.Replicas`, so a workload there runs one replica and says so. A workload that mounts a volume, binds
   a device or runs on the host network runs one replica on every provider, with the degradation reasons
   `persistentVolume`, `devicePassthrough` and `hostNetwork`; `invalidValue` reports a stored count outside the range.
-  Changing the count replaces every pod, because the count is part of the spec hash.
+  Changing the count replaces every pod, because the count is part of the spec hash. A replica of the previous
+  release ignores the count, so set it only once every replica runs this release.
 - `WorkloadStatus.ReadyReplicas` and `DesiredReplicas`. Kubernetes reports a rolled-out Deployment with some, but not
-  all, replicas ready as provider-ready with both set, and the engine holds the instance `Degraded` with the new reason
-  `WorkloadStateReason.ReplicasUnready` and a message such as `2 of 3 replicas ready.` A failing pod beside a ready
-  replica no longer fails such a workload; it fails when no replica is ready.
+  all, replicas ready as provider-ready with both set. The engine counts such an instance as not ready, with a message
+  such as `2 of 3 replicas ready.`: it stays `Deploying` until the stall bound, is `Degraded` with the reason
+  `HealthLost` once it has been healthy, and an update's health gate waits for every replica. A failing pod beside a
+  ready replica of a rolled-out Deployment no longer fails such a workload; it fails when no replica is ready.
 - `InMemoryWorkloadProvider.SimulatePartlyReady` drives that status in tests.
 - Kubernetes scales a Deployment on suspend and resume under its own field manager, and a server-side apply that
   conflicts only with that manager's own update is retried with force, so a replica count changed after a suspend

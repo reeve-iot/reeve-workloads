@@ -83,7 +83,11 @@ public static partial class WorkloadParameterResolver
             EnforceAppArmorProfile(resolved);
             EnforceRunAs(resolved, provider);
             EnforceBoolean(resolved, ReadOnlyRootFilesystemParameterName);
-            EnforceReplicas(resolved);
+            if (workload.Kind == WorkloadKind.Service)
+            {
+                EnforceReplicas(resolved);
+            }
+
             EnforceHostPorts(workload, resolved);
             EnforceConfigMapNames(workload, resolved);
         }

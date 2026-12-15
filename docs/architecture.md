@@ -110,8 +110,10 @@ one instance settle after an apply at a time, so a fleet-wide change rolls inste
 A pass resolves the desired spec, applies it when it differs from the last applied hash, reads the runtime status and
 then waits for the instance to become healthy within a bound. An instance can wait in `PendingConfiguration` for
 required parameters, hold while the provider is unreachable, and is reported `Degraded` when a deploy is not ready after
-`DeployStalledAfterSeconds`, or with the reason `ReplicasUnready` while only some replicas of a multi-replica workload
-are ready. Reads that fail never count as "nothing there": the engine holds, refuses or reports, and
+`DeployStalledAfterSeconds`. A multi-replica workload whose rollout is current but has only some replicas ready counts
+as not ready yet: it stays `Deploying` until the stall bound, and once it has been healthy it is `Degraded` with the
+reason `HealthLost`; the message says how many replicas are ready. An update's health gate likewise passes only when
+every replica is ready, for the new version and for a rollback alike. Reads that fail never count as "nothing there": the engine holds, refuses or reports, and
 never applies or tears down on missing evidence.
 
 Health is the provider's readiness, optionally combined with evidence from the host (a health contributor) and, during
@@ -211,11 +213,14 @@ one provider, and the settings choose where new installs land.
   `workload.replicas` parameter asks, from 1 to 20 and 1 by default. One replica rolls with `Recreate`, so two pods
   never hold its device or volume at once; more roll with `RollingUpdate` (`maxSurge: 1`, `maxUnavailable: 0`), so
   the workload keeps serving during an update. The count is part of the spec hash the pods carry, so changing it
-  replaces every pod: in a rolling update above one replica, and with a short stop when the count goes down to one. While at least one replica is ready the workload serves, and the instance is `Degraded` until all are; it
-  fails only when none is ready and a pod fails. A suspend scales the Deployment to zero and a resume back to the
+  replaces every pod: in a rolling update above one replica, and with a short stop when the count goes down to one.
+  Once the rollout is current, a pod that fails beside a ready replica does not fail the workload: it serves, and
+  the instance waits or is `Degraded` until every replica is ready. It fails when no replica is ready and a pod fails,
+  and during a rollout a failing new pod fails it even while old pods still serve. A suspend scales the Deployment to zero and a resume back to the
   count it was rendered with. The scale is a merge patch under the provider's field manager; a later apply that
-  conflicts only with that manager's own update takes the fields back with force. An `unsupportedPodPatch` may not raise the replica count above the parameter or change
-  the strategy. It connects in-cluster or through a self-contained remote kubeconfig, and it can adopt existing objects
+  conflicts only with that manager's own update takes the fields back with force. An `unsupportedPodPatch` may not
+  change or remove the replica count, the strategy and its rolling limits, or the replica-count annotation a resume
+  reads. It connects in-cluster or through a self-contained remote kubeconfig, and it can adopt existing objects
   after disaster recovery.
   Volumes can grow but never shrink, and a workload that binds a device runs privileged.
 - **Manual** creates nothing. The operator deploys from rendered artifacts (Compose, Kubernetes manifests, Helm values),

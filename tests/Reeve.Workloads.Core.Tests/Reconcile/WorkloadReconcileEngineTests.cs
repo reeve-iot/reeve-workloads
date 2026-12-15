@@ -437,7 +437,7 @@ public sealed class WorkloadReconcileEngineTests
     }
 
     [Fact]
-    public async Task A_workload_with_only_some_replicas_ready_is_Degraded_and_says_how_many()
+    public async Task A_deploy_with_only_some_replicas_ready_keeps_Deploying_and_says_how_many()
     {
         var instance = NewInstance(state: WorkloadInstanceState.Deploying);
         instance.SetDesiredSpecHash("hash-replicas", DateTimeOffset.UtcNow);
@@ -448,14 +448,46 @@ public sealed class WorkloadReconcileEngineTests
 
         await engine.ReconcileInstanceAsync(instance);
 
+        instance.State.Should().Be(WorkloadInstanceState.Deploying);
+        instance.StateReason.Should().Be(WorkloadStateReason.Provisioning);
+        instance.StateMessage.Should().Contain("2 of 3 replicas ready");
+        instance.LastHealthyAtUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_healthy_workload_that_loses_some_replicas_is_Degraded_until_all_are_ready()
+    {
+        var (instance, harness, clock) = DeployingSince();
+        instance.TransitionTo(WorkloadInstanceState.Healthy, WorkloadStateReason.HealthObserved, null, StallT0.AddMinutes(1));
+        harness.Provider.SimulatePartlyReady(instance.Id, ready: 2, desired: 3);
+        var engine = harness.Build();
+
+        clock.Set(StallT0.AddMinutes(2));
+        await engine.ReconcileInstanceAsync(instance);
+
         instance.State.Should().Be(WorkloadInstanceState.Degraded);
-        instance.StateReason.Should().Be(WorkloadStateReason.ReplicasUnready);
-        instance.StateMessage.Should().Contain("2 of 3");
+        instance.StateReason.Should().Be(WorkloadStateReason.HealthLost);
+        instance.StateMessage.Should().Contain("2 of 3 replicas ready");
 
         harness.Provider.SimulateReady(instance.Id);
+        clock.Set(StallT0.AddMinutes(3));
         await engine.ReconcileInstanceAsync(instance);
 
         instance.State.Should().Be(WorkloadInstanceState.Healthy);
+    }
+
+    [Fact]
+    public async Task A_deploy_that_stalls_with_only_some_replicas_ready_is_Degraded_and_says_how_many()
+    {
+        var (instance, harness, clock) = DeployingSince();
+        harness.Provider.SimulatePartlyReady(instance.Id, ready: 1, desired: 3);
+        clock.Set(StallT0.AddHours(2));
+
+        await harness.Build().ReconcileInstanceAsync(instance);
+
+        instance.State.Should().Be(WorkloadInstanceState.Degraded);
+        instance.StateReason.Should().Be(WorkloadStateReason.Provisioning);
+        instance.StateMessage.Should().Contain("1 of 3 replicas ready");
     }
 
     [Fact]

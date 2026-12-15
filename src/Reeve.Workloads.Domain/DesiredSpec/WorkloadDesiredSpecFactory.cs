@@ -105,7 +105,7 @@ public static class WorkloadDesiredSpecFactory
         configMapMounts = DegradeConfigMapMounts(configMapMounts, provider, degradations);
         var health = DegradeHealth(workload.Health, provider, degradations);
         unsupportedPodPatch = DegradePodPatch(unsupportedPodPatch, provider, degradations);
-        var replicas = kind == WorkloadKind.Service
+        var replicas = workload.Kind == WorkloadKind.Service
             ? ResolveReplicas(resolvedParameters, provider, volumes, privileges, network, degradations)
             : 1;
 

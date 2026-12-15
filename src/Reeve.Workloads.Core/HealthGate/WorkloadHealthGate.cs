@@ -110,6 +110,8 @@ internal sealed class WorkloadHealthGate
         return status.Phase switch
         {
             WorkloadProviderPhase.Unknown => WorkloadProviderReadiness.Unknown,
+            WorkloadProviderPhase.Ready when status is { ReadyReplicas: { } ready, DesiredReplicas: { } wanted } && ready < wanted
+                => WorkloadProviderReadiness.Running,
             WorkloadProviderPhase.Ready => WorkloadProviderReadiness.Ready,
             WorkloadProviderPhase.Running => WorkloadProviderReadiness.Running,
             WorkloadProviderPhase.Failed => ClassifyFailure(status),
