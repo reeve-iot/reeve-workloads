@@ -131,7 +131,11 @@ public enum WorkloadStateReason
 
     /// <summary>The host suspended an ExternallyManaged instance (→ Suspended). Held as <see cref="SuspendedByHost"/>
     /// is, but its runtime stays the operator's: never scaled down, and the host's resume returns it to ExternallyManaged.</summary>
-    SuspendedByHostExternallyManaged = 22
+    SuspendedByHostExternallyManaged = 22,
+
+    /// <summary>Some, but not all, replicas of a multi-replica workload are ready: it serves with less capacity than
+    /// asked (→ Degraded). The state message says how many are ready.</summary>
+    ReplicasUnready = 23
 }
 
 /// <summary>A materialization of one managed workload for one plugin instance. <see cref="Id"/> IS the instance

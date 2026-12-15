@@ -17,8 +17,8 @@ namespace Reeve.Workloads.Core.Network;
 /// how each is presented (hint, default shown, whether the wizard renders it) and the device index and group-id keys.</summary>
 public static class ReservedParameterDescriptorProjector
 {
-    /// <summary>Reserved names whose value only some providers apply: the host ports, the user namespace and the
-    /// AppArmor profile, each a <see cref="WorkloadFeature"/> a provider declares.</summary>
+    /// <summary>Reserved names whose value only some providers apply: the host ports, the user namespace, the
+    /// AppArmor profile and the replica count, each a <see cref="WorkloadFeature"/> a provider declares.</summary>
     public static bool IsProviderConditional(string name) => WorkloadReservedParameters.FeatureOf(name) is not null;
 
     /// <summary>Projects every reserved parameter the workload synthesizes. A null provider is a DIFFERENT answer:
@@ -115,6 +115,18 @@ public static class ReservedParameterDescriptorProjector
             {
                 Hint = "Run the container under this AppArmor profile instead of the runtime's default. Load the "
                     + "profile on every node that may run the workload first; leave it empty for the default.",
+                Renderable = applicable,
+            };
+        }
+
+        if (string.Equals(name, WorkloadParameterResolver.ReplicasParameterName, StringComparison.Ordinal))
+        {
+            return descriptor with
+            {
+                Default = "1",
+                Hint = $"How many copies of this workload run side by side, from 1 to {WorkloadParameterResolver.MaxReplicas}. "
+                    + "A workload with a persistent volume or a device runs one copy whatever this says, and so does "
+                    + "every workload on a provider that runs one copy only.",
                 Renderable = applicable,
             };
         }

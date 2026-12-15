@@ -82,6 +82,24 @@ fallback that is reported, instead of being refused or silently ignored.
 - The migration `WorkloadFeatureDegradations` adds the `degradations_document` column to `workload_instances`.
 - Compose artifacts of a workload under `http` health carry a note naming the probe, because compose gets no
   `healthcheck:`.
+- The reserved `workload.replicas` parameter runs a `service` workload as 1 to 20 replicas, 1 by default, and
+  `WorkloadDesiredSpec.Replicas` carries the count. The spec hash covers it only above 1, so no workload is applied
+  again after the upgrade. Kubernetes renders the Deployment with that many replicas, with `RollingUpdate` above one
+  and `Recreate` at one, and a resume scales back to the rendered count. Manual's Kubernetes manifest follows the
+  renderer, Helm values carry `replicaCount`, and Compose runs one service with a note. Docker does not declare
+  `WorkloadFeature.Replicas`, so a workload there runs one replica and says so. A workload that mounts a volume, binds
+  a device or runs on the host network runs one replica on every provider, with the degradation reasons
+  `persistentVolume`, `devicePassthrough` and `hostNetwork`; `invalidValue` reports a stored count outside the range.
+  Changing the count replaces every pod, because the count is part of the spec hash.
+- `WorkloadStatus.ReadyReplicas` and `DesiredReplicas`. Kubernetes reports a rolled-out Deployment with some, but not
+  all, replicas ready as provider-ready with both set, and the engine holds the instance `Degraded` with the new reason
+  `WorkloadStateReason.ReplicasUnready` and a message such as `2 of 3 replicas ready.` A failing pod beside a ready
+  replica no longer fails such a workload; it fails when no replica is ready.
+- `InMemoryWorkloadProvider.SimulatePartlyReady` drives that status in tests.
+- Kubernetes scales a Deployment on suspend and resume under its own field manager, and a server-side apply that
+  conflicts only with that manager's own update is retried with force, so a replica count changed after a suspend
+  is applied instead of failing on `.spec.replicas`.
+- The migration `WorkloadReplicas` records the replica count in the update intent documents. It changes no column.
 
 ## 1.7.0 - 2026-12-14
 

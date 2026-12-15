@@ -258,6 +258,8 @@ internal sealed record KubernetesWorkloadRaw
 
     public int? DesiredReplicas { get; init; }
 
+    public int? RenderedReplicas { get; init; }
+
     public int? ReadyReplicas { get; init; }
 
     public int? UpdatedReplicas { get; init; }

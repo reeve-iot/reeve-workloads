@@ -26,6 +26,7 @@ public static class NomadProvider
             [WorkloadFeature.ConfigMapMounts] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.HttpHealth] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.PodPatch] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.Replicas] = WorkloadFeatureSupport.Supported,
         },
         SchedulesAcrossNodes = true,
         RequiresRfc1123AttachmentNames = false,

@@ -35,6 +35,7 @@ public static class ManualProvider
             [WorkloadFeature.ConfigMapMounts] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.HttpHealth] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.PodPatch] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.Replicas] = WorkloadFeatureSupport.Supported,
         },
     };
 }

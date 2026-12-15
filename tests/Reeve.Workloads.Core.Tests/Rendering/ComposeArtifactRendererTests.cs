@@ -25,6 +25,16 @@ public sealed class ComposeArtifactRendererTests
         new();
 
     [Fact]
+    public void Several_replicas_render_one_service_and_say_so()
+    {
+        var result = Renderer.Render(Spec() with { Replicas = 3 }, External());
+
+        result.PrimaryContent.Should().NotContain("replicas");
+        result.Notes.Should().ContainSingle(n => n.Contains("3 replicas") && n.Contains("runs one"));
+        Renderer.Render(Spec(), External()).Notes.Should().NotContain(n => n.Contains("replicas"));
+    }
+
+    [Fact]
     public void Format_is_compose()
     {
         Renderer.Format.Should().Be(WorkloadArtifactFormatId.Parse("compose"));

@@ -1785,6 +1785,12 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             return ClassifyNotHealthy(instance, inputs, status, contribution, Materializes(providerKind));
         }
 
+        if (target == WorkloadInstanceState.Healthy && status is { ReadyReplicas: { } ready, DesiredReplicas: { } wanted } && ready < wanted)
+        {
+            return (WorkloadInstanceState.Degraded, WorkloadStateReason.ReplicasUnready,
+                status.Message ?? $"{ready} of {wanted} replicas ready.");
+        }
+
         return target == WorkloadInstanceState.Healthy
             ? (target, WorkloadStateReason.HealthObserved, "Provider-ready and health observed.")
             : (target, instance.StateReason, instance.StateMessage);

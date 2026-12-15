@@ -31,6 +31,7 @@ internal static class StandInProviders
             [WorkloadFeature.ConfigMapMounts] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.HttpHealth] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.PodPatch] = WorkloadFeatureSupport.DependsOnInstallation,
+            [WorkloadFeature.Replicas] = WorkloadFeatureSupport.Supported,
         },
         DevicePassthroughRequiresPrivileged = true,
     };
@@ -73,6 +74,7 @@ internal static class StandInProviders
             [WorkloadFeature.ConfigMapMounts] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.HttpHealth] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.PodPatch] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.Replicas] = WorkloadFeatureSupport.Supported,
         },
     };
 

@@ -117,7 +117,7 @@ internal static partial class KubernetesStatusMapper
         var desired = raw.DesiredReplicas;
         var ready = raw.ReadyReplicas;
 
-        if (raw.AnyPodFailed)
+        if (raw.AnyPodFailed && !PartlyServes(raw))
         {
             return MapFailedPod(raw, events);
         }
@@ -126,6 +126,11 @@ internal static partial class KubernetesStatusMapper
         if (meetsDesired && raw.AllPodsRunning)
         {
             return ReadyStatus(raw, events, ready, desired);
+        }
+
+        if (PartlyServes(raw))
+        {
+            return PartlyReadyStatus(raw, events);
         }
 
         if (TryDetectAttachmentMissing(raw.BlockedPodEvents) is { } attachmentMissing)
@@ -174,6 +179,10 @@ internal static partial class KubernetesStatusMapper
         };
     }
 
+    private static bool PartlyServes(KubernetesWorkloadRaw raw)
+        => raw is { RolloutCurrent: true, DesiredReplicas: > 1 and var desired, ReadyReplicas: >= 1 and var ready }
+           && ready < desired;
+
     private static string Progress(KubernetesWorkloadRaw raw)
         => raw.RolloutCurrent
             ? string.Format(CultureInfo.InvariantCulture, "{0}/{1} ready.", raw.ReadyReplicas ?? 0, raw.DesiredReplicas ?? 0)
@@ -203,8 +212,25 @@ internal static partial class KubernetesStatusMapper
         {
             Phase = WorkloadProviderPhase.Ready,
             ProviderReady = true,
+            ReadyReplicas = desired > 1 ? ready : null,
+            DesiredReplicas = desired > 1 ? desired : null,
             RestartCount = raw.PodRestartCount,
             Message = string.Format(CultureInfo.InvariantCulture, "{0}/{1} ready.", ready, desired),
+            ObservedImage = raw.ObservedImage,
+            RecentEvents = events,
+        };
+
+    private static WorkloadStatus PartlyReadyStatus(KubernetesWorkloadRaw raw, List<WorkloadProviderEvent> events)
+        => new()
+        {
+            Phase = WorkloadProviderPhase.Ready,
+            ProviderReady = true,
+            ReadyReplicas = raw.ReadyReplicas,
+            DesiredReplicas = raw.DesiredReplicas,
+            RestartCount = raw.PodRestartCount,
+            Message = WithBlockReason(
+                string.Format(CultureInfo.InvariantCulture, "{0} of {1} replicas ready.", raw.ReadyReplicas, raw.DesiredReplicas),
+                raw.PodBlockReason),
             ObservedImage = raw.ObservedImage,
             RecentEvents = events,
         };

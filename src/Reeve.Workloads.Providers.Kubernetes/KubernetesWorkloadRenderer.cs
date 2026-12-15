@@ -20,6 +20,8 @@ internal sealed partial class KubernetesWorkloadRenderer
 
     public const string CredentialDigestAnnotationKey = "reeve-iot.dev/credential-digest";
 
+    public const string ReplicasAnnotationKey = "reeve-iot.dev/replicas";
+
     public const string NetworksAnnotationKey = "k8s.v1.cni.cncf.io/networks";
 
     private const string OperatorNetworkDnsPolicy = "ClusterFirst";
@@ -133,11 +135,11 @@ internal sealed partial class KubernetesWorkloadRenderer
                 {
                     ApiVersion = "apps/v1",
                     Kind = "Deployment",
-                    Metadata = ObjectMeta(spec, ctx, spec.ResourceName),
+                    Metadata = DeploymentMeta(spec, ctx),
                     Spec = new V1DeploymentSpec
                     {
-                        Replicas = 1,
-                        Strategy = new V1DeploymentStrategy { Type = "Recreate" },
+                        Replicas = spec.Replicas,
+                        Strategy = DeploymentStrategy(spec),
                         Selector = selector,
                         Template = podTemplate,
                     },
@@ -157,6 +159,18 @@ internal sealed partial class KubernetesWorkloadRenderer
         };
     }
 
+
+    internal static string DeploymentStrategyType(WorkloadDesiredSpec spec)
+        => spec.Replicas > 1 ? "RollingUpdate" : "Recreate";
+
+    private static V1DeploymentStrategy DeploymentStrategy(WorkloadDesiredSpec spec)
+        => spec.Replicas > 1
+            ? new V1DeploymentStrategy
+            {
+                Type = DeploymentStrategyType(spec),
+                RollingUpdate = new V1RollingUpdateDeployment { MaxSurge = 1, MaxUnavailable = 0 },
+            }
+            : new V1DeploymentStrategy { Type = DeploymentStrategyType(spec) };
 
     private static List<V1Job> RenderScanJobs(
         WorkloadDesiredSpec spec,
@@ -833,6 +847,17 @@ internal sealed partial class KubernetesWorkloadRenderer
         };
     }
 
+
+    private static V1ObjectMeta DeploymentMeta(WorkloadDesiredSpec spec, KubernetesRenderContext ctx)
+    {
+        var meta = ObjectMeta(spec, ctx, spec.ResourceName);
+        if (spec.Replicas > 1)
+            meta.Annotations = new Dictionary<string, string> { [ReplicasAnnotationKey] = RenderedReplicasValue(spec) };
+        return meta;
+    }
+
+    internal static string RenderedReplicasValue(WorkloadDesiredSpec spec)
+        => spec.Replicas.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private static V1ObjectMeta ObjectMeta(WorkloadDesiredSpec spec, KubernetesRenderContext ctx, string name)
         => new()

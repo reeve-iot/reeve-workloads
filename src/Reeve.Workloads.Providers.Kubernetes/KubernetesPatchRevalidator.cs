@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using k8s;
 using k8s.Models;
+using Reeve.Workloads.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 
 namespace Reeve.Workloads.Providers.Kubernetes;
@@ -48,13 +49,13 @@ internal sealed class KubernetesPatchRevalidator
         var hostPathSources = RenderedHostPathSources(priv);
 
         ValidateObjectIdentity(desired, patched, violations);
-        ValidateObjectMetadata(patched, violations);
+        ValidateObjectMetadata(desired, patched, violations);
         ValidatePodLevel(desired, pod, violations);
         ValidateNetworkAttachment(desired, pod, patched, violations);
         ValidateHostPaths(hostPathSources, pod, violations);
         ValidateVolumeSources(desired, pod, violations);
         ValidateContainers(desired, priv, hostPathSources, pod, violations);
-        ValidateSingleInstanceInvariant(patched, violations);
+        ValidateSingleInstanceInvariant(desired, patched, violations);
 
         return violations;
     }
@@ -87,17 +88,23 @@ internal sealed class KubernetesPatchRevalidator
         }
     }
 
-    private static void ValidateObjectMetadata(RenderedKubernetesObjects patched, List<string> violations)
+    private static void ValidateObjectMetadata(
+        WorkloadDesiredSpec desired, RenderedKubernetesObjects patched, List<string> violations)
     {
         var (kind, meta, template) = patched.Deployment is { } d
             ? ("deployment", d.Metadata, d.Spec?.Template?.Metadata)
             : ("daemonSet", patched.DaemonSet?.Metadata, patched.DaemonSet?.Spec?.Template?.Metadata);
 
-        foreach (var key in meta?.Annotations?.Keys ?? Enumerable.Empty<string>())
+        foreach (var (key, value) in meta?.Annotations ?? new Dictionary<string, string>())
         {
+            if (IsRenderedReplicasAnnotation(desired, patched, key, value))
+            {
+                continue;
+            }
+
             if (!IsUserPrivateAnnotationKey(key))
             {
-                violations.Add($"patch sets the {kind} annotation '{key}' — the renderer emits no annotation on the workload object, only an unprefixed (user-private) key may be added, and a prefixed one can steer an admission webhook or controller the typed declaration never named.");
+                violations.Add($"patch sets the {kind} annotation '{key}' — besides the renderer's own replica count on a multi-replica Deployment, only an unprefixed (user-private) key may be added, and a prefixed one can steer an admission webhook or controller the typed declaration never named.");
             }
         }
 
@@ -127,6 +134,13 @@ internal sealed class KubernetesPatchRevalidator
     }
 
     private const string PrometheusAnnotationPrefix = "prometheus.io/";
+
+    private static bool IsRenderedReplicasAnnotation(
+        WorkloadDesiredSpec desired, RenderedKubernetesObjects patched, string key, string value)
+        => patched.Deployment is not null
+            && desired.Replicas > 1
+            && string.Equals(key, KubernetesWorkloadRenderer.ReplicasAnnotationKey, StringComparison.Ordinal)
+            && string.Equals(value, KubernetesWorkloadRenderer.RenderedReplicasValue(desired), StringComparison.Ordinal);
 
     private static bool IsUserPrivateAnnotationKey(string key) => !key.Contains('/', StringComparison.Ordinal);
 
@@ -1072,11 +1086,12 @@ internal sealed class KubernetesPatchRevalidator
         => string.Equals(type, SeccompRuntimeDefault, StringComparison.Ordinal)
            || string.Equals(type, SeccompLocalhost, StringComparison.Ordinal);
 
-    private static void ValidateSingleInstanceInvariant(RenderedKubernetesObjects patched, List<string> violations)
+    private static void ValidateSingleInstanceInvariant(
+        WorkloadDesiredSpec desired, RenderedKubernetesObjects patched, List<string> violations)
     {
         if (patched.Deployment?.Spec is { } deploymentSpec)
         {
-            ValidateDeploymentSingleInstance(deploymentSpec, violations);
+            ValidateDeploymentReplicas(desired, deploymentSpec, violations);
         }
 
         if (patched.DaemonSet?.Spec is { } daemonSetSpec)
@@ -1085,17 +1100,22 @@ internal sealed class KubernetesPatchRevalidator
         }
     }
 
-    private static void ValidateDeploymentSingleInstance(V1DeploymentSpec spec, List<string> violations)
+    private static void ValidateDeploymentReplicas(WorkloadDesiredSpec desired, V1DeploymentSpec spec, List<string> violations)
     {
-        if (spec.Replicas is { } replicas && replicas > 1)
+        if (spec.Replicas is { } replicas && replicas != desired.Replicas)
         {
-            violations.Add($"patch sets Deployment spec.replicas={replicas} (>1) — a service/single-node workload must run exactly one pod over its device/PVC; a second replica would double-bind it.");
+            violations.Add(desired.Replicas == 1
+                ? $"patch sets Deployment spec.replicas={replicas} (>1) — this workload runs exactly one pod over its device/PVC; a second replica would double-bind it. Set {WorkloadParameterResolver.ReplicasParameterName} instead where the workload can run more."
+                : $"patch sets Deployment spec.replicas={replicas}, not the {desired.Replicas} that {WorkloadParameterResolver.ReplicasParameterName} asks for; change the parameter instead.");
         }
 
+        var expectedStrategy = KubernetesWorkloadRenderer.DeploymentStrategyType(desired);
         var strategyType = spec.Strategy?.Type;
-        if (!string.IsNullOrEmpty(strategyType) && !string.Equals(strategyType, "Recreate", StringComparison.Ordinal))
+        if (!string.IsNullOrEmpty(strategyType) && !string.Equals(strategyType, expectedStrategy, StringComparison.Ordinal))
         {
-            violations.Add($"patch changes Deployment spec.strategy.type to '{strategyType}' — a single-instance workload must use 'Recreate' so two pods never run over one device/PVC during a roll.");
+            violations.Add(desired.Replicas == 1
+                ? $"patch changes Deployment spec.strategy.type to '{strategyType}' — a single-replica workload must use 'Recreate' so two pods never run over one device/PVC during a roll."
+                : $"patch changes Deployment spec.strategy.type to '{strategyType}' — a workload with {desired.Replicas} replicas rolls with '{expectedStrategy}', so it keeps serving during an update.");
         }
     }
 

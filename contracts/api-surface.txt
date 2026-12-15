@@ -9,7 +9,7 @@
 # IDesignTimeDbContextFactory. They are public because a TOOL requires it, are named by that tool, and
 # are found by reflection, so squashing or renaming one is not a source break. Matched by base type and
 # not by namespace, so a hand-written type never falls through. See IsScaffolded in ci/api-surface.
-# 12 packages, 5129 public members.
+# 12 packages, 5141 public members.
 
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution|protected Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution.WorkloadReferenceResolution(Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution original)
@@ -98,6 +98,8 @@ Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.Des
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason|Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.DevicePassthrough
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason|Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.HostNetwork
+Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason|Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.InvalidValue
+Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason|Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.PersistentVolume
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason|Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.ProviderUnsupported
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadDocumentVerdict
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadDocumentVerdict|Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadDocumentVerdict.Absent
@@ -132,6 +134,7 @@ Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.Ent
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.Entities.WorkloadStateReason|Reeve.Workloads.Abstractions.Domain.Entities.WorkloadStateReason.ProviderUnreachable
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.Entities.WorkloadStateReason|Reeve.Workloads.Abstractions.Domain.Entities.WorkloadStateReason.Provisioning
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.Entities.WorkloadStateReason|Reeve.Workloads.Abstractions.Domain.Entities.WorkloadStateReason.Redeploying
+Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.Entities.WorkloadStateReason|Reeve.Workloads.Abstractions.Domain.Entities.WorkloadStateReason.ReplicasUnready
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.Entities.WorkloadStateReason|Reeve.Workloads.Abstractions.Domain.Entities.WorkloadStateReason.ResumedByHost
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.Entities.WorkloadStateReason|Reeve.Workloads.Abstractions.Domain.Entities.WorkloadStateReason.RunningVersionBehind
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.Entities.WorkloadStateReason|Reeve.Workloads.Abstractions.Domain.Entities.WorkloadStateReason.SpecRejected
@@ -196,6 +199,7 @@ Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Providers.
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Providers.WorkloadFeature|Reeve.Workloads.Abstractions.Providers.WorkloadFeature.OperatorNetworks
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Providers.WorkloadFeature|Reeve.Workloads.Abstractions.Providers.WorkloadFeature.PerNode
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Providers.WorkloadFeature|Reeve.Workloads.Abstractions.Providers.WorkloadFeature.PodPatch
+Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Providers.WorkloadFeature|Reeve.Workloads.Abstractions.Providers.WorkloadFeature.Replicas
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Providers.WorkloadFeature|Reeve.Workloads.Abstractions.Providers.WorkloadFeature.ScanPerNode
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Providers.WorkloadFeature|Reeve.Workloads.Abstractions.Providers.WorkloadFeature.SizedVolumes
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Providers.WorkloadFeature|Reeve.Workloads.Abstractions.Providers.WorkloadFeature.StorageClass
@@ -1035,6 +1039,7 @@ Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Do
 Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadSpecDocument|public bool? Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadSpecDocument.UserNamespace { get; init; }
 Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadSpecDocument|public bool? Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadSpecDocument.UserNamespaceSkippedForDevicePassthrough { get; init; }
 Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadSpecDocument|public bool? Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadSpecDocument.UserNamespaceSkippedForHostNetwork { get; init; }
+Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadSpecDocument|public int? Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadSpecDocument.Replicas { get; init; }
 Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadSpecDocument|public long Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadSpecDocument.RestartNonce { get; init; }
 Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadSpecDocument|public string Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadSpecDocument.Image { get; init; }
 Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadSpecDocument|public string Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadSpecDocument.Inst8 { get; init; }
@@ -2631,6 +2636,7 @@ Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstrac
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec|public bool Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec.Equals(Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec? other)
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec|public bool Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec.ReadOnlyRootFilesystem { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec|public bool Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec.UserNamespace { get; init; }
+Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec|public int Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec.Replicas { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec|public long Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec.RestartNonce { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec|public override bool Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec.Equals(object? obj)
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec|public override int Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec.GetHashCode()
@@ -3066,6 +3072,8 @@ Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstrac
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public bool Reeve.Workloads.Abstractions.Providers.WorkloadStatus.Equals(Reeve.Workloads.Abstractions.Providers.WorkloadStatus? other)
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public bool Reeve.Workloads.Abstractions.Providers.WorkloadStatus.ScanRunTerminal { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public int Reeve.Workloads.Abstractions.Providers.WorkloadStatus.RestartCount { get; init; }
+Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public int? Reeve.Workloads.Abstractions.Providers.WorkloadStatus.DesiredReplicas { get; init; }
+Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public int? Reeve.Workloads.Abstractions.Providers.WorkloadStatus.ReadyReplicas { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public override bool Reeve.Workloads.Abstractions.Providers.WorkloadStatus.Equals(object? obj)
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public override int Reeve.Workloads.Abstractions.Providers.WorkloadStatus.GetHashCode()
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public override string Reeve.Workloads.Abstractions.Providers.WorkloadStatus.ToString()
@@ -4768,16 +4776,19 @@ Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.Wo
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadNodeSelectorGrammar|public static string Reeve.Workloads.Domain.DesiredSpec.WorkloadNodeSelectorGrammar.Format(System.Collections.Generic.IReadOnlyDictionary<string, string> nodeSelector)
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadNodeSelectorGrammar|public static string? Reeve.Workloads.Domain.DesiredSpec.WorkloadNodeSelectorGrammar.RefusalMessage(System.Collections.Generic.IReadOnlyCollection<string> problems)
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver
+Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public const int Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.MaxReplicas
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public const string Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.AppArmorProfileParameterName
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public const string Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.FsGroupParameterName
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public const string Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.NodeSelectorParameterName
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public const string Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.ReadOnlyRootFilesystemParameterName
+Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public const string Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.ReplicasParameterName
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public const string Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.RunAsGroupParameterName
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public const string Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.RunAsUserParameterName
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public const string Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.UserNamespaceParameterName
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public static System.Collections.Generic.IReadOnlyDictionary<string, string?> Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.Resolve(Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadManifest workload, System.Collections.Generic.IReadOnlyDictionary<string, string?> operatorValues, Reeve.Workloads.Abstractions.Providers.WorkloadProviderDescriptor provider)
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public static bool Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.IsReadOnlyRootFilesystem(System.Collections.Generic.IReadOnlyDictionary<string, string?> resolved)
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public static bool Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.IsUserNamespaceRequested(System.Collections.Generic.IReadOnlyDictionary<string, string?> resolved)
+Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public static int? Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.RequestedReplicas(System.Collections.Generic.IReadOnlyDictionary<string, string?> resolved)
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public static readonly System.Collections.Generic.IReadOnlyList<string> Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.ResourceOverrideParameterNames
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public static string Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.DeviceGroupIdKey(string deviceKey)
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public static string Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.DeviceIndexKey(string parameter, int index)
@@ -5126,6 +5137,7 @@ Reeve.Workloads.Testing|public sealed class Reeve.Workloads.Testing.InMemoryWork
 Reeve.Workloads.Testing|public sealed class Reeve.Workloads.Testing.InMemoryWorkloadProvider|public void Reeve.Workloads.Testing.InMemoryWorkloadProvider.SetLogs(System.Guid instanceId, System.Collections.Generic.IReadOnlyList<Reeve.Workloads.Abstractions.Providers.WorkloadLogLine> currentLines, [System.Collections.Generic.IReadOnlyList<Reeve.Workloads.Abstractions.Providers.WorkloadLogLine>? previousLines = null])
 Reeve.Workloads.Testing|public sealed class Reeve.Workloads.Testing.InMemoryWorkloadProvider|public void Reeve.Workloads.Testing.InMemoryWorkloadProvider.SetNetworkAttachmentMissing(string name, [bool missing = true])
 Reeve.Workloads.Testing|public sealed class Reeve.Workloads.Testing.InMemoryWorkloadProvider|public void Reeve.Workloads.Testing.InMemoryWorkloadProvider.SetStatus(System.Guid instanceId, Reeve.Workloads.Abstractions.Providers.WorkloadProviderPhase phase, bool providerReady, [int restartCount = 0], [string? message = null], [System.Collections.Generic.IReadOnlyList<Reeve.Workloads.Abstractions.Providers.WorkloadProviderEvent>? events = null], [bool scanRunTerminal = false], [System.Collections.Generic.IReadOnlyList<string>? scanFailedNodeNames = null])
+Reeve.Workloads.Testing|public sealed class Reeve.Workloads.Testing.InMemoryWorkloadProvider|public void Reeve.Workloads.Testing.InMemoryWorkloadProvider.SimulatePartlyReady(System.Guid instanceId, int ready, int desired)
 Reeve.Workloads.Testing|public sealed class Reeve.Workloads.Testing.InMemoryWorkloadProvider|public void Reeve.Workloads.Testing.InMemoryWorkloadProvider.SimulateReady(System.Guid instanceId)
 Reeve.Workloads.Testing|public sealed class Reeve.Workloads.Testing.InMemoryWorkloadProvider|record Reeve.Workloads.Testing.InMemoryWorkloadProvider.RetainedVolume
 Reeve.Workloads.Testing|public sealed record record Reeve.Workloads.Testing.InMemoryWorkloadProvider.RetainedVolume

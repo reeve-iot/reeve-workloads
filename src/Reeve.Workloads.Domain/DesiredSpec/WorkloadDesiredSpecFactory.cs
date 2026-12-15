@@ -105,6 +105,9 @@ public static class WorkloadDesiredSpecFactory
         configMapMounts = DegradeConfigMapMounts(configMapMounts, provider, degradations);
         var health = DegradeHealth(workload.Health, provider, degradations);
         unsupportedPodPatch = DegradePodPatch(unsupportedPodPatch, provider, degradations);
+        var replicas = kind == WorkloadKind.Service
+            ? ResolveReplicas(resolvedParameters, provider, volumes, privileges, network, degradations)
+            : 1;
 
         var resourceName = namer.ObjectName(subject);
         var secretName = namer.SecretName(subject);
@@ -123,6 +126,7 @@ public static class WorkloadDesiredSpecFactory
             Image = image,
             Platforms = workload.Image.Platforms,
             Kind = kind,
+            Replicas = replicas,
             NodeSelector = nodeSelector,
             Resources = resources,
             Network = network,
@@ -408,6 +412,56 @@ public static class WorkloadDesiredSpecFactory
                 $"The workload sizes its volumes ({string.Join(", ", sized.Select(volume => $"{volume.Id} {volume.Size}"))})",
                 "the volumes have no size limit"));
         }
+    }
+
+    private static int ResolveReplicas(
+        IReadOnlyDictionary<string, string?> resolvedParameters, WorkloadProviderDescriptor provider,
+        IReadOnlyList<ResolvedVolume> volumes, ResolvedPrivileges? privileges, ResolvedNetwork? network,
+        List<WorkloadFeatureDegradation> degradations)
+    {
+        var requested = WorkloadParameterResolver.RequestedReplicas(resolvedParameters);
+        if (requested is null or 1)
+            return 1;
+
+        var asked = $"{WorkloadParameterResolver.ReplicasParameterName} asks for {requested} replicas";
+        if (requested == 0)
+        {
+            degradations.Add(WorkloadFeatureDegradations.Replicas(WorkloadDegradationReason.InvalidValue,
+                $"The stored {WorkloadParameterResolver.ReplicasParameterName} value '{resolvedParameters[WorkloadParameterResolver.ReplicasParameterName]}' "
+                + $"is not a whole number from 1 to {WorkloadParameterResolver.MaxReplicas}, so the data is invalid; the workload runs one replica."));
+            return 1;
+        }
+
+        if (!provider.Offers(WorkloadFeature.Replicas))
+        {
+            degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.Replicas, provider, asked,
+                "the workload runs one replica"));
+            return 1;
+        }
+
+        if (volumes.Count > 0)
+        {
+            degradations.Add(WorkloadFeatureDegradations.Replicas(WorkloadDegradationReason.PersistentVolume,
+                $"{asked}, but the workload mounts a persistent volume that only one pod may write; it runs one replica."));
+            return 1;
+        }
+
+        if (privileges is { DevicePaths.Count: > 0 })
+        {
+            degradations.Add(WorkloadFeatureDegradations.Replicas(WorkloadDegradationReason.DevicePassthrough,
+                $"{asked}, but the workload binds a host device, which belongs to one pod; it runs one replica."));
+            return 1;
+        }
+
+        if (network is { HostNetwork: true })
+        {
+            degradations.Add(WorkloadFeatureDegradations.Replicas(WorkloadDegradationReason.HostNetwork,
+                $"{asked}, but the workload runs on the host network, where a second pod on the node would need the same "
+                + "ports; it runs one replica."));
+            return 1;
+        }
+
+        return requested.Value;
     }
 
     private static List<ResolvedConfigMapMount> DegradeConfigMapMounts(

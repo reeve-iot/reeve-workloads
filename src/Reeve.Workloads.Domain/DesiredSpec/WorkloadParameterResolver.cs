@@ -83,6 +83,7 @@ public static partial class WorkloadParameterResolver
             EnforceAppArmorProfile(resolved);
             EnforceRunAs(resolved, provider);
             EnforceBoolean(resolved, ReadOnlyRootFilesystemParameterName);
+            EnforceReplicas(resolved);
             EnforceHostPorts(workload, resolved);
             EnforceConfigMapNames(workload, resolved);
         }
@@ -229,6 +230,26 @@ public static partial class WorkloadParameterResolver
     /// <summary>The reserved group that owns the workload's volumes and that its container joins, set by the operator.
     /// A manifest's <c>privileges.fsGroup</c> is its suggested value.</summary>
     public const string FsGroupParameterName = "security.fsGroup";
+
+    /// <summary>The reserved replica count of a <c>service</c> workload, set by the operator or the host. Unset means
+    /// one replica.</summary>
+    public const string ReplicasParameterName = "workload.replicas";
+
+    /// <summary>The most replicas a workload may ask for.</summary>
+    public const int MaxReplicas = 20;
+
+    /// <summary>The replica count the resolved map asks for: null when unset, zero when the value is not a whole number
+    /// from 1 to <see cref="MaxReplicas"/>.</summary>
+    public static int? RequestedReplicas(IReadOnlyDictionary<string, string?> resolved)
+    {
+        ArgumentNullException.ThrowIfNull(resolved);
+        if (!resolved.TryGetValue(ReplicasParameterName, out var raw) || string.IsNullOrWhiteSpace(raw))
+            return null;
+        return int.TryParse(raw.Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count)
+            && count is >= 1 and <= MaxReplicas
+                ? count
+                : 0;
+    }
 
     /// <summary>The always-available operator resource-override reserved names.</summary>
     public static readonly IReadOnlyList<string> ResourceOverrideParameterNames =
@@ -406,6 +427,13 @@ public static partial class WorkloadParameterResolver
     {
         if (resolved.TryGetValue(name, out var raw) && !string.IsNullOrWhiteSpace(raw) && !bool.TryParse(raw.Trim(), out _))
             throw new WorkloadParameterResolutionException(name, $"value '{raw}' is not 'true' or 'false'.");
+    }
+
+    private static void EnforceReplicas(Dictionary<string, string?> resolved)
+    {
+        if (RequestedReplicas(resolved) == 0)
+            throw new WorkloadParameterResolutionException(ReplicasParameterName,
+                $"value '{resolved[ReplicasParameterName]}' is not a whole number from 1 to {MaxReplicas}.");
     }
 
     private static bool HasValue(Dictionary<string, string?> resolved, string name)

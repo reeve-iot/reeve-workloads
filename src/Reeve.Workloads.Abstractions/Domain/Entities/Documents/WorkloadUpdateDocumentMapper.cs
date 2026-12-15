@@ -161,6 +161,7 @@ internal static partial class WorkloadDocumentMapper
         PendingScanRunId = document.PendingScanRunId,
         ScanReadyNodeNames = document.ScanReadyNodeNames?.ToList(),
         ScanIneligibleNodeNames = document.ScanIneligibleNodeNames?.ToList(),
+        Replicas = document.Replicas ?? 1,
         UserNamespace = document.UserNamespace == true,
         Degradations = DegradationsFromDocument(document),
         AppArmorProfile = document.AppArmorProfile,
@@ -273,6 +274,7 @@ internal static partial class WorkloadDocumentMapper
         PendingScanRunId = spec.PendingScanRunId,
         ScanReadyNodeNames = spec.ScanReadyNodeNames?.ToList(),
         ScanIneligibleNodeNames = spec.ScanIneligibleNodeNames?.ToList(),
+        Replicas = spec.Replicas == 1 ? null : spec.Replicas,
         UserNamespace = spec.UserNamespace ? true : null,
         Degradations = spec.Degradations.Count == 0
             ? null

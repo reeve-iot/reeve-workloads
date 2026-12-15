@@ -98,6 +98,15 @@ public sealed record WorkloadStatus
     /// and got nothing. Empty for a clean run — <see cref="ScanRunTerminal"/> alone cannot tell the two apart.</summary>
     public IReadOnlyList<string> ScanFailedNodeNames { get; init; } = [];
 
+    /// <summary>For a workload that runs more than one replica: how many the provider reports ready, out of
+    /// <see cref="DesiredReplicas"/>. Null for a single replica or when the provider cannot tell. The provider reports
+    /// <see cref="ProviderReady"/> while at least one replica serves, and the reconciler holds the instance
+    /// <c>Degraded</c> until every replica is ready.</summary>
+    public int? ReadyReplicas { get; init; }
+
+    /// <summary>The replica count <see cref="ReadyReplicas"/> is counted against; null alongside it.</summary>
+    public int? DesiredReplicas { get; init; }
+
     /// <summary>Human-readable provider phase/message (e.g. "CrashLoopBackOff", "0/1 ready").</summary>
     public string? Message { get; init; }
 

@@ -182,6 +182,8 @@ public sealed class InMemoryWorkloadProvider : IWorkloadProvider
                 ProviderReady = record.ProviderReady,
                 ScanRunTerminal = record.ScanRunTerminal,
                 ScanFailedNodeNames = record.ScanFailedNodeNames.ToList(),
+                ReadyReplicas = record.ReadyReplicas,
+                DesiredReplicas = record.DesiredReplicas,
                 RestartCount = record.RestartCount,
                 Message = record.Message,
                 ObservedImage = record.ObservedImage ?? record.Spec.Image,
@@ -348,6 +350,8 @@ public sealed class InMemoryWorkloadProvider : IWorkloadProvider
 
             record.Phase = phase;
             record.ProviderReady = providerReady;
+            record.ReadyReplicas = null;
+            record.DesiredReplicas = null;
             record.ScanRunTerminal = scanRunTerminal;
             record.ScanFailedNodeNames = scanFailedNodeNames?.ToList() ?? new List<string>();
             record.RestartCount = restartCount < 0 ? 0 : restartCount;
@@ -363,6 +367,23 @@ public sealed class InMemoryWorkloadProvider : IWorkloadProvider
     /// host mode the host's contribution is the other half). No-op if untracked.</summary>
     public void SimulateReady(Guid instanceId)
         => SetStatus(instanceId, WorkloadProviderPhase.Ready, providerReady: true);
+
+    /// <summary>Flips a live instance to provider-ready Ready with only <paramref name="ready"/> of its
+    /// <paramref name="desired"/> replicas ready, as a provider reports a multi-replica workload that serves with less
+    /// capacity than asked. No-op if untracked.</summary>
+    public void SimulatePartlyReady(Guid instanceId, int ready, int desired)
+    {
+        SetStatus(instanceId, WorkloadProviderPhase.Ready, providerReady: true,
+            message: $"{ready} of {desired} replicas ready.");
+        lock (_gate)
+        {
+            if (_instances.TryGetValue(instanceId, out var record))
+            {
+                record.ReadyReplicas = ready;
+                record.DesiredReplicas = desired;
+            }
+        }
+    }
 
     /// <summary>Appends a provider event to a live instance's recent-events list. No-op if untracked.</summary>
     public void AppendEvent(Guid instanceId, WorkloadProviderEvent providerEvent)
@@ -458,6 +479,8 @@ public sealed class InMemoryWorkloadProvider : IWorkloadProvider
         public int ApplyCount { get; set; }
         public WorkloadProviderPhase Phase { get; set; }
         public bool ProviderReady { get; set; }
+        public int? ReadyReplicas { get; set; }
+        public int? DesiredReplicas { get; set; }
 
         public bool ScanRunTerminal { get; set; }
 

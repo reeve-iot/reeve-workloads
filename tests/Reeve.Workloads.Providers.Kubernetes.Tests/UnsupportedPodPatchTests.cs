@@ -748,6 +748,52 @@ public sealed class UnsupportedPodPatchTests
     }
 
     [Fact]
+    public void Revalidator_accepts_the_rendered_replicas_and_rolling_strategy_of_a_multi_replica_service()
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = 3 };
+
+        Revalidator.Validate(spec, Render(spec)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Revalidator_flags_a_patch_that_raises_replicas_above_the_parameter()
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = 3 };
+        var patched = Applier.Apply(Render(spec), """[{"op":"replace","path":"/spec/replicas","value":5}]""");
+
+        Revalidator.Validate(spec, patched).Should()
+            .ContainSingle(v => v.Contains("spec.replicas=5", StringComparison.Ordinal) && v.Contains("workload.replicas", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Revalidator_flags_a_patch_that_lowers_replicas_below_the_parameter()
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = 3 };
+        var patched = Applier.Apply(Render(spec), """[{"op":"replace","path":"/spec/replicas","value":2}]""");
+
+        Revalidator.Validate(spec, patched).Should().ContainSingle(v => v.Contains("spec.replicas=2", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Revalidator_flags_a_multi_replica_service_patched_back_to_Recreate()
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = 3 };
+        var patched = Applier.Apply(Render(spec), """[{"op":"replace","path":"/spec/strategy/type","value":"Recreate"}]""");
+
+        Revalidator.Validate(spec, patched).Should().ContainSingle(v => v.Contains("'Recreate'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Revalidator_flags_a_replica_count_annotation_the_renderer_did_not_write()
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = 3 };
+        var patched = Applier.Apply(Render(spec),
+            """[{"op":"replace","path":"/metadata/annotations/reeve-iot.dev~1replicas","value":"9"}]""");
+
+        Revalidator.Validate(spec, patched).Should().ContainSingle(v => v.Contains("reeve-iot.dev/replicas", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Revalidator_flags_removal_of_the_whole_container_securityContext()
     {
         var spec = Spec(privileges: new ResolvedPrivileges());

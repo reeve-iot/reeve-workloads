@@ -77,11 +77,16 @@ it is, and the fallback is reported in the preflight and on the instance
 ([architecture](architecture.md#provider-features)). What the provider receives depends on the feature:
 
 - The factory takes the field out: host ports are not published, the user namespace and AppArmor profile are unset,
-  ConfigMap mounts and `UnsupportedPodPatch` are empty, health is `container`, and a per-node workload is a `service`.
+  ConfigMap mounts and `UnsupportedPodPatch` are empty, health is `container`, a per-node workload is a `service`, and
+  `Replicas` is 1.
 - The field stays and the provider ignores it: `Resources.RequestsCpu`, `NodeSelector` and a volume's `Size`.
 - A `scan-per-node` workload keeps its kind and carries a `workload.scanPerNode` degradation. The provider creates
   nothing for it and removes what an earlier spec of the instance left running, and the engine reports the instance
   `Healthy` with the skip as its message.
+
+A provider that declares `workload.replicas` runs `WorkloadDesiredSpec.Replicas` copies of a `service` workload. While
+only some of them are ready it reports `ProviderReady` with `WorkloadStatus.ReadyReplicas` and `DesiredReplicas`
+set, and the engine holds the instance `Degraded` with the reason `ReplicasUnready` until every replica is ready.
 
 Declare every feature the provider renders. A feature left out falls back. Where the fallback takes a field out, the
 spec hash changes and the workload is applied again without it. Where the field stays, the hash does not change,

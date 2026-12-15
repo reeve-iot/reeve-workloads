@@ -24,6 +24,19 @@ internal static partial class KubernetesApplyErrors
         return match.Success ? match.Groups["mgr"].Value : null;
     }
 
+    public static bool ConflictsOnlyWith(string? statusBody, string fieldManager)
+    {
+        if (string.IsNullOrWhiteSpace(statusBody))
+        {
+            return false;
+        }
+
+        var managers = ConflictManagerPattern.Matches(StatusMessage(statusBody) ?? statusBody)
+            .Select(match => match.Groups["mgr"].Value)
+            .ToList();
+        return managers.Count > 0 && managers.TrueForAll(manager => string.Equals(manager, fieldManager, StringComparison.Ordinal));
+    }
+
     public static bool IsPermanentRejection(HttpStatusCode? status) =>
         status is { } code
         && (int)code is >= 400 and < 500

@@ -83,6 +83,34 @@ public sealed class WorkloadParameterResolverTests
         act.Should().Throw<WorkloadParameterResolutionException>().Which.ParameterName.Should().Be("security.userNamespace");
     }
 
+    [Fact]
+    public void Replicas_accept_whole_numbers_from_one_to_twenty_on_every_provider()
+    {
+        foreach (var provider in new[] { StandInProviders.Kubernetes, StandInProviders.Docker })
+        {
+            foreach (var value in new[] { "1", "3", "20" })
+                WorkloadParameterResolver.Resolve(Service(), Values(("workload.replicas", value)), provider)
+                    ["workload.replicas"].Should().Be(value);
+
+            foreach (var value in new[] { "0", "21", "-1", "2.5", "two" })
+            {
+                var act = () => WorkloadParameterResolver.Resolve(Service(), Values(("workload.replicas", value)), provider);
+                act.Should().Throw<WorkloadParameterResolutionException>().Which.ParameterName.Should().Be("workload.replicas");
+            }
+        }
+    }
+
+    [Fact]
+    public void Replicas_are_offered_only_to_a_service_workload()
+    {
+        WorkloadParameterResolver.Resolve(Service(), Values(), StandInProviders.Kubernetes)
+            .Should().ContainKey("workload.replicas");
+        WorkloadParameterResolver.Resolve(Workload(), Values(("workload.replicas", "3")), StandInProviders.Kubernetes)
+            .Should().NotContainKey("workload.replicas");
+    }
+
+    private static WorkloadManifest Service() => Workload() with { Kind = WorkloadKind.Service };
+
     [Theory]
     [InlineData("reeve-bluetooth")]
     [InlineData("docker-default")]

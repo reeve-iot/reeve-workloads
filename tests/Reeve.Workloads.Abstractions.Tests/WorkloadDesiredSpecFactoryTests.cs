@@ -2304,4 +2304,100 @@ public sealed class WorkloadDesiredSpecFactoryTests
         spec.AppArmorProfile.Should().Be("reeve-app");
         spec.Degradations.Should().BeEmpty();
     }
+
+    [Fact]
+    public void Replicas_on_kubernetes_are_rendered_and_change_the_hash_only_above_one()
+    {
+        var wl = MqttWorkload();
+        var three = ComputeWith(wl, new Dictionary<string, string?> { ["workload.replicas"] = "3" });
+        var one = ComputeWith(wl, new Dictionary<string, string?> { ["workload.replicas"] = "1" });
+        var unset = ComputeWith(wl, new Dictionary<string, string?>());
+
+        three.Replicas.Should().Be(3);
+        three.Degradations.Should().BeEmpty();
+        three.SpecHash.Should().NotBe(unset.SpecHash);
+        one.Replicas.Should().Be(1);
+        one.SpecHash.Should().Be(unset.SpecHash);
+    }
+
+    [Fact]
+    public void Replicas_on_docker_fall_back_to_one_and_are_reported()
+    {
+        var wl = MqttWorkload();
+        var docker = ComputeWith(wl, new Dictionary<string, string?> { ["workload.replicas"] = "3" }, StandInProviders.Docker);
+        var single = ComputeWith(wl, new Dictionary<string, string?>(), StandInProviders.Docker);
+
+        docker.Replicas.Should().Be(1);
+        docker.SpecHash.Should().Be(single.SpecHash);
+        docker.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.Replicas)
+            .Which.Reason.Should().Be(WorkloadDegradationReason.ProviderUnsupported);
+    }
+
+    [Fact]
+    public void Replicas_of_a_workload_with_a_volume_fall_back_to_one_because_the_claim_is_read_write_once()
+    {
+        var wl = MqttWorkload() with
+        {
+            Volumes = [new WorkloadVolume { Id = "data", MountPath = "/data", Size = "1Gi", Criticality = VolumeCriticality.Recoverable }],
+        };
+
+        var spec = ComputeWith(wl, new Dictionary<string, string?> { ["workload.replicas"] = "3" });
+
+        spec.Replicas.Should().Be(1);
+        spec.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.Replicas)
+            .Which.Reason.Should().Be(WorkloadDegradationReason.PersistentVolume);
+    }
+
+    [Fact]
+    public void Replicas_of_a_workload_with_a_bound_device_fall_back_to_one()
+    {
+        var wl = MatterLike() with { Kind = WorkloadKind.Service };
+        var bound = ComputeWith(wl, new Dictionary<string, string?>
+        {
+            ["serialPort"] = "/dev/ttyUSB0",
+            ["workload.replicas"] = "2",
+        });
+
+        bound.Replicas.Should().Be(1);
+        bound.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.Replicas)
+            .Which.Reason.Should().Be(WorkloadDegradationReason.DevicePassthrough);
+    }
+
+    [Fact]
+    public void Replicas_of_a_host_networked_workload_fall_back_to_one()
+    {
+        var wl = MqttWorkload() with { Network = new WorkloadNetwork { HostNetwork = true } };
+
+        var spec = ComputeWith(wl, new Dictionary<string, string?> { ["workload.replicas"] = "3" });
+
+        spec.Replicas.Should().Be(1);
+        spec.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.Replicas)
+            .Which.Reason.Should().Be(WorkloadDegradationReason.HostNetwork);
+    }
+
+    [Fact]
+    public void A_parameter_named_like_replicas_on_a_workload_that_is_not_a_service_changes_nothing()
+    {
+        var wl = MqttWorkload() with
+        {
+            Kind = WorkloadKind.SingleNode,
+            Parameters = [new WorkloadParameter { Name = "workload.replicas", Type = WorkloadParameterType.Integer }],
+        };
+
+        var spec = Compute(wl, resolved: new Dictionary<string, string?> { ["workload.replicas"] = "3" });
+        var plain = Compute(wl, resolved: new Dictionary<string, string?>());
+
+        spec.Replicas.Should().Be(1);
+        spec.SpecHash.Should().Be(plain.SpecHash);
+    }
+
+    [Fact]
+    public void A_stored_replica_value_out_of_range_runs_one_replica_and_is_reported()
+    {
+        var spec = Compute(MqttWorkload(), resolved: new Dictionary<string, string?> { ["workload.replicas"] = "40" });
+
+        spec.Replicas.Should().Be(1);
+        spec.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.Replicas)
+            .Which.Reason.Should().Be(WorkloadDegradationReason.InvalidValue);
+    }
 }

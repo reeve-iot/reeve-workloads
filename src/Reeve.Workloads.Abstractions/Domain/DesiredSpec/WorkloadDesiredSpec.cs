@@ -50,6 +50,11 @@ public sealed record WorkloadDesiredSpec
     [JsonPropertyName("kind")]
     public required WorkloadKind Kind { get; init; }
 
+    /// <summary>The effective replica count of a <c>service</c> workload, after every fallback. Hashed only when more
+    /// than one.</summary>
+    [JsonPropertyName("replicas")]
+    public int Replicas { get; init; } = 1;
+
     /// <summary>Resolved node-selector labels — the label→value map the workload must schedule onto. Empty ⇒ no
     /// selector. INCLUDED in <see cref="SpecHash"/> (sorted keys) so a node-selector edit forces a rollout.</summary>
     [JsonPropertyName("nodeSelector")]

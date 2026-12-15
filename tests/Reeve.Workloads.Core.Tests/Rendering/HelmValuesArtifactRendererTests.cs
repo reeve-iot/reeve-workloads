@@ -45,6 +45,13 @@ public sealed class HelmValuesArtifactRendererTests
             .Should().NotContain("readOnlyRootFilesystem").And.NotContain("scratch:");
 
     [Fact]
+    public void Several_replicas_land_in_the_values_as_a_replica_count()
+    {
+        Renderer.Render(Spec() with { Replicas = 3 }, External()).PrimaryContent.Should().Contain("\nreplicaCount: 3\n");
+        Renderer.Render(Spec(), External()).PrimaryContent.Should().NotContain("replicaCount");
+    }
+
+    [Fact]
     public void Format_is_helm_values()
     {
         Renderer.Format.Should().Be(WorkloadArtifactFormatId.Parse("helm-values"));

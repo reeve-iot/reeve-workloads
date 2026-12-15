@@ -437,6 +437,28 @@ public sealed class WorkloadReconcileEngineTests
     }
 
     [Fact]
+    public async Task A_workload_with_only_some_replicas_ready_is_Degraded_and_says_how_many()
+    {
+        var instance = NewInstance(state: WorkloadInstanceState.Deploying);
+        instance.SetDesiredSpecHash("hash-replicas", DateTimeOffset.UtcNow);
+        var harness = new Harness { HealthMode = WorkloadHealthMode.Http }.WithDesiredHash("hash-replicas");
+        harness.PreApply(instance, "hash-replicas");
+        harness.Provider.SimulatePartlyReady(instance.Id, ready: 2, desired: 3);
+        var engine = harness.Build();
+
+        await engine.ReconcileInstanceAsync(instance);
+
+        instance.State.Should().Be(WorkloadInstanceState.Degraded);
+        instance.StateReason.Should().Be(WorkloadStateReason.ReplicasUnready);
+        instance.StateMessage.Should().Contain("2 of 3");
+
+        harness.Provider.SimulateReady(instance.Id);
+        await engine.ReconcileInstanceAsync(instance);
+
+        instance.State.Should().Be(WorkloadInstanceState.Healthy);
+    }
+
+    [Fact]
     public async Task Http_mode_becomes_Healthy_on_provider_ready_without_a_session()
     {
         var instance = NewInstance(state: WorkloadInstanceState.Deploying);

@@ -12,6 +12,13 @@ internal static class WorkloadFeatureDegradations
             Message = $"{asked}, which the {provider.Label} provider does not support; {instead}.",
         };
 
+    public static WorkloadFeatureDegradation Replicas(WorkloadDegradationReason reason, string message) => new()
+    {
+        Feature = WorkloadFeature.Replicas,
+        Reason = reason,
+        Message = message,
+    };
+
     public static WorkloadFeatureDegradation UserNamespaceSkippedForHostNetwork() => new()
     {
         Feature = WorkloadFeature.UserNamespace,

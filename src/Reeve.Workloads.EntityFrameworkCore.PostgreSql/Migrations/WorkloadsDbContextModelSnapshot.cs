@@ -17,7 +17,7 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214205213_WorkloadFeatureDegradations";
+    public override string LastMigrationId => "20261215001019_WorkloadReplicas";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -723,6 +723,8 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
 
                                 b2.Property<bool?>("ReadOnlyRootFilesystem");
 
+                                b2.Property<int?>("Replicas");
+
                                 b2.Property<string>("ResourceName")
                                     .IsRequired();
 
@@ -1078,6 +1080,8 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
                                     .IsRequired();
 
                                 b2.Property<bool?>("ReadOnlyRootFilesystem");
+
+                                b2.Property<int?>("Replicas");
 
                                 b2.Property<string>("ResourceName")
                                     .IsRequired();

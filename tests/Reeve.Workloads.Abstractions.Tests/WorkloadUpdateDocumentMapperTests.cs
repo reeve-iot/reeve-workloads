@@ -330,6 +330,7 @@ internal static class WorkloadUpdateDocumentFixtures
         {
             Labels = new Dictionary<string, string> { ["b.io/y"] = "2", ["a.io/x"] = "1" },
             Platforms = ["linux/arm64", "linux/amd64"],
+            Replicas = 3,
             NodeSelector = new Dictionary<string, string> { ["zone"] = "a" },
             Resources = new ResolvedResources { RequestsCpu = "100m", LimitsMemory = "256Mi" },
             Network = new ResolvedNetwork

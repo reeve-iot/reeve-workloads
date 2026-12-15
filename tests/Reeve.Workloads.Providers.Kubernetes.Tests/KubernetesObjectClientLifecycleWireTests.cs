@@ -159,7 +159,7 @@ public sealed class KubernetesObjectClientLifecycleWireTests
     }
 
     [Fact]
-    public async Task Scaling_patches_the_first_deployment_with_a_merge_patch()
+    public async Task Scaling_patches_the_first_deployment_with_a_merge_patch_under_the_providers_field_manager()
     {
         var api = new RecordingKubernetesApi()
             .Get(Deployments, RecordingKubernetesApi.List(Named("d1", ""","spec":{"replicas":1}""")))
@@ -169,7 +169,7 @@ public sealed class KubernetesObjectClientLifecycleWireTests
 
         api.RequestLines.Should().Equal(
             "GET /apis/apps/v1/namespaces/reeve/deployments?labelSelector=app=matter,reeve-iot.dev/workload-instance=11111111-1111-1111-1111-111111111111&watch=false",
-            """PATCH /apis/apps/v1/namespaces/reeve/deployments/d1 [application/merge-patch+json] {"spec":{"replicas":0}}""");
+            """PATCH /apis/apps/v1/namespaces/reeve/deployments/d1?fieldManager=reeve-workloads [application/merge-patch+json] {"spec":{"replicas":0}}""");
     }
 
     [Fact]

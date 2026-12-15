@@ -96,6 +96,30 @@ public sealed class KubernetesWorkloadRendererTests
     }
 
     [Fact]
+    public void A_service_with_several_replicas_renders_a_rolling_deployment_that_remembers_its_count()
+    {
+        var r = Renderer.Render(Spec(kind: WorkloadKind.Service) with { Replicas = 3 }, Ctx);
+
+        r.Deployment!.Spec.Replicas.Should().Be(3);
+        r.Deployment.Spec.Strategy.Type.Should().Be("RollingUpdate");
+        r.Deployment.Spec.Strategy.RollingUpdate.Should().BeEquivalentTo(
+            new V1RollingUpdateDeployment { MaxSurge = 1, MaxUnavailable = 0 },
+            "the parameters are rendered, so the applier owns them and a return to Recreate drops them");
+        Objects.KubernetesWorkloadProjection.Build(r.Deployment, null, null, null, [], podsRead: false, existingClaims: null)
+            .RenderedReplicas.Should().Be(3, "a resume scales the Deployment back to the count it was rendered with");
+    }
+
+    [Fact]
+    public void A_single_replica_deployment_carries_no_replica_count_to_resume_to()
+    {
+        var r = Renderer.Render(Spec(kind: WorkloadKind.Service), Ctx);
+
+        r.Deployment!.Spec.Strategy.RollingUpdate.Should().BeNull();
+        Objects.KubernetesWorkloadProjection.Build(r.Deployment, null, null, null, [], podsRead: false, existingClaims: null)
+            .RenderedReplicas.Should().BeNull();
+    }
+
+    [Fact]
     public void SingleNode_kind_renders_a_recreate_deployment()
     {
         var r = Renderer.Render(Spec(kind: WorkloadKind.SingleNode), Ctx);
