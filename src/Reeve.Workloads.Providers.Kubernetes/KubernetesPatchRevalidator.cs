@@ -11,6 +11,8 @@ namespace Reeve.Workloads.Providers.Kubernetes;
 
 internal sealed class KubernetesPatchRevalidator
 {
+    private const string Absent = "<absent>";
+
     private const string DropAll = "ALL";
 
     private const string SeccompRuntimeDefault = "RuntimeDefault";
@@ -70,7 +72,7 @@ internal sealed class KubernetesPatchRevalidator
 
         if (!string.Equals(name, desired.ResourceName, StringComparison.Ordinal))
         {
-            violations.Add($"patch renames the {kind} to '{name ?? "<absent>"}', but this workload's resource name is '{desired.ResourceName}' — the apply would land on a DIFFERENT object and overwrite whatever owns that name.");
+            violations.Add($"patch renames the {kind} to '{name ?? Absent}', but this workload's resource name is '{desired.ResourceName}' — the apply would land on a DIFFERENT object and overwrite whatever owns that name.");
         }
 
         ValidateRenderedLabels(kind, "metadata.labels", desired.Labels, labels, violations);
@@ -186,7 +188,7 @@ internal sealed class KubernetesPatchRevalidator
 
     private static string Describe(IEnumerable<KeyValuePair<string, string>>? map)
         => map is null
-            ? "<absent>"
+            ? Absent
             : string.Join(", ", map.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}={kv.Value}"));
 
     private static void ValidatePodLevel(WorkloadDesiredSpec desired, V1PodSpec pod, List<string> violations)
@@ -1121,7 +1123,7 @@ internal sealed class KubernetesPatchRevalidator
     {
         if (spec.Replicas != desired.Replicas)
         {
-            var patched = spec.Replicas is { } replicas ? replicas.ToString(CultureInfo.InvariantCulture) : "<absent>";
+            var patched = spec.Replicas is { } replicas ? replicas.ToString(CultureInfo.InvariantCulture) : Absent;
             violations.Add(desired.Replicas == 1
                 ? $"patch sets Deployment spec.replicas={patched} — this workload runs exactly one pod over its device/PVC; a second replica would double-bind it. Set {WorkloadParameterResolver.ReplicasParameterName} instead where the workload can run more."
                 : $"patch sets Deployment spec.replicas={patched}, not the {desired.Replicas} that {WorkloadParameterResolver.ReplicasParameterName} asks for; change the parameter instead.");
@@ -1132,8 +1134,8 @@ internal sealed class KubernetesPatchRevalidator
         if (!string.Equals(strategyType, expectedStrategy, StringComparison.Ordinal))
         {
             violations.Add(desired.Replicas == 1
-                ? $"patch sets Deployment spec.strategy.type to '{strategyType ?? "<absent>"}' — a single-replica workload must use 'Recreate' so two pods never run over one device/PVC during a roll."
-                : $"patch sets Deployment spec.strategy.type to '{strategyType ?? "<absent>"}' — a workload with {desired.Replicas} replicas rolls with '{expectedStrategy}', so it keeps serving during an update.");
+                ? $"patch sets Deployment spec.strategy.type to '{strategyType ?? Absent}' — a single-replica workload must use 'Recreate' so two pods never run over one device/PVC during a roll."
+                : $"patch sets Deployment spec.strategy.type to '{strategyType ?? Absent}' — a workload with {desired.Replicas} replicas rolls with '{expectedStrategy}', so it keeps serving during an update.");
         }
 
         var rolling = spec.Strategy?.RollingUpdate;
@@ -1145,7 +1147,7 @@ internal sealed class KubernetesPatchRevalidator
             && (!string.Equals(maxSurge, expectedSurge, StringComparison.Ordinal)
                 || !string.Equals(maxUnavailable, expectedUnavailable, StringComparison.Ordinal)))
         {
-            violations.Add($"patch sets Deployment spec.strategy.rollingUpdate to maxSurge={maxSurge ?? "<absent>"}, maxUnavailable={maxUnavailable ?? "<absent>"} — a workload with {desired.Replicas} replicas rolls one extra pod at a time with none unavailable (maxSurge={expectedSurge}, maxUnavailable={expectedUnavailable}), so it keeps serving during an update.");
+            violations.Add($"patch sets Deployment spec.strategy.rollingUpdate to maxSurge={maxSurge ?? Absent}, maxUnavailable={maxUnavailable ?? Absent} — a workload with {desired.Replicas} replicas rolls one extra pod at a time with none unavailable (maxSurge={expectedSurge}, maxUnavailable={expectedUnavailable}), so it keeps serving during an update.");
         }
     }
 

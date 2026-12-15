@@ -45,9 +45,7 @@ internal sealed class KubernetesServerSideApplier
             && !force
             && KubernetesApplyErrors.ConflictsOnlyWith(ex.Response?.Content, fieldManager))
         {
-            _logger.LogInformation(
-                "SSA of {Kind} {Name} in {Namespace} conflicts only with this manager's own update (a suspend or resume scale); taking the fields back.",
-                kind, name, @namespace);
+            _logger.ApplyTakesBackOwnFields(kind, name, @namespace);
             return await ApplyAsync(client, @namespace, kind, name, manifestJson, fieldManager, force: true, ct).ConfigureAwait(false);
         }
         catch (HttpOperationException ex) when (ex.Response?.StatusCode == HttpStatusCode.Conflict)

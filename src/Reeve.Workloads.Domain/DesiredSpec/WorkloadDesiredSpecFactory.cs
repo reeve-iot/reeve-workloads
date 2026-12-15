@@ -416,7 +416,7 @@ public static class WorkloadDesiredSpecFactory
 
     private static int ResolveReplicas(
         IReadOnlyDictionary<string, string?> resolvedParameters, WorkloadProviderDescriptor provider,
-        IReadOnlyList<ResolvedVolume> volumes, ResolvedPrivileges? privileges, ResolvedNetwork? network,
+        List<ResolvedVolume> volumes, ResolvedPrivileges? privileges, ResolvedNetwork? network,
         List<WorkloadFeatureDegradation> degradations)
     {
         var requested = WorkloadParameterResolver.RequestedReplicas(resolvedParameters);
