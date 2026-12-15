@@ -92,8 +92,7 @@ public static partial class WorkloadParameterResolver
         if (WorkloadNodeSelectorGrammar.DescribeInvalidKey("requests." + name) is { } quotaReason)
             return $"its quota name 'requests.{name}' is not valid: {quotaReason}";
         var prefix = name[..slash];
-        if (string.Equals(prefix, "kubernetes.io", StringComparison.Ordinal)
-            || prefix.EndsWith(".kubernetes.io", StringComparison.Ordinal))
+        if (name.Contains("kubernetes.io/", StringComparison.Ordinal))
             return "names under kubernetes.io are Kubernetes' own resources, not a device plugin's.";
         return null;
     }
@@ -102,9 +101,8 @@ public static partial class WorkloadParameterResolver
     {
         if (address.Contains('%') || !IPAddress.TryParse(address, out var ip))
             return $"'{address}' is not an IP address.";
-        if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
-            && !string.Equals(ip.ToString(), address, StringComparison.Ordinal))
-            return $"'{address}' is not written as four decimal numbers; write it as {ip}.";
+        if (!string.Equals(ip.ToString(), address, StringComparison.OrdinalIgnoreCase))
+            return $"'{address}' is not an address in its plain form; write it as {ip}.";
         return null;
     }
 

@@ -253,7 +253,8 @@ public sealed record ResolvedPort
     [JsonPropertyName("hostPort")]
     public int? HostPort { get; init; }
 
-    /// <summary>Whether the manifest lets the operator publish this port outside. Hashed only when set.</summary>
+    /// <summary>Whether the manifest lets the operator publish this port outside. Hashed only when set and an external
+    /// Service publishes it.</summary>
     [JsonPropertyName("external")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool External { get; init; }

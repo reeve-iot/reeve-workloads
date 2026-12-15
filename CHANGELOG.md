@@ -25,7 +25,8 @@ upgrade; the new migration only refreshes the model snapshot.
 - `privileges.deviceResources` names text parameters in which the operator enters a device plugin's extended
   resource, such as `gpu.intel.com/i915`. Kubernetes gives the workload container a limit of one of each, without
   privileged mode; Docker and Manual fall back and report the new `privileges.deviceResources` feature. A name
-  without a domain or under `kubernetes.io` is refused, and a new resource is an escalation of the privilege
+  without a domain, containing `kubernetes.io/`, starting with `requests.` or whose quota name `requests.<name>` is not
+  a valid key is refused, and a new resource is an escalation of the privilege
   requirements. An `unsupportedPodPatch` may keep exactly one of each on the workload container.
 - `WorkloadFeature.ExternalService` and `WorkloadFeature.DeviceResource`. The Kubernetes provider declares the first
   supported and the second as depending on the installation.

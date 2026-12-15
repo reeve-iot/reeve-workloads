@@ -296,7 +296,7 @@ parameter, which the operator sets and a manifest may not default:
 
 The second Service holds only the external ports, each on its own number (`port` equals `targetPort`), because a
 workload that announces its address to clients names the port it listens on. The ClusterIP Service keeps every port.
-`network.loadBalancerIP` (with `loadBalancer` only, an IPv4 address in four decimals or an IPv6 address),
+`network.loadBalancerIP` (with `loadBalancer` only, an IP address in its plain form, without brackets or a port),
 `network.externalTrafficPolicy` (`Cluster` or `Local`) and `network.serviceAnnotations` (`key=value` pairs separated
 by commas, so a value cannot hold a comma) shape that Service. A choice that does not use one leaves it out and does
 not check it, so switching back to `none` needs no cleanup. `host` together with a `port.{name}.hostPort` on an
@@ -310,7 +310,8 @@ the render no longer names, so switching back to `none` removes the external one
 
 `privileges.deviceResources` lists slots, each naming a text parameter in which the operator enters the extended
 resource of a device plugin, such as `gpu.intel.com/i915`. A manifest may not default it. The name must carry a
-domain and may not be under `kubernetes.io`, so `cpu`, `memory` and `hugepages-*` are refused. Kubernetes puts a limit
+domain, may not contain `kubernetes.io/`, may not start with `requests.`, and `requests.<name>` must also be a valid
+key (Kubernetes' quota name for it), so `cpu`, `memory` and `hugepages-*` are refused. Kubernetes puts a limit
 of one on the workload container for each, without privileged mode, and the scheduler places the pod on a node whose
 device plugin advertises it. An `unsupportedPodPatch` may keep exactly one of each on that container and may ask for
 no other extended resource. Docker and Manual request nothing and report it.

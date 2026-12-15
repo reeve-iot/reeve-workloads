@@ -164,6 +164,9 @@ public sealed class WorkloadExternalServiceAndDeviceResourceTests
     [InlineData("nodePort", "network.loadBalancerIP", "192.0.2.10")]
     [InlineData("none", "network.externalTrafficPolicy", "Local")]
     [InlineData("host", "network.serviceAnnotations", "a.example.com/b=c")]
+    [InlineData("nodePort", "network.loadBalancerIP", "not-an-ip")]
+    [InlineData("none", "network.externalTrafficPolicy", "bogus")]
+    [InlineData("host", "network.serviceAnnotations", "bad key=x")]
     public void A_service_detail_the_choice_does_not_use_is_left_out_so_switching_back_needs_no_cleanup(
         string choice, string name, string value)
     {
@@ -179,6 +182,8 @@ public sealed class WorkloadExternalServiceAndDeviceResourceTests
     [InlineData("10.1")]
     [InlineData("0x0a.0.0.1")]
     [InlineData("010.0.0.1")]
+    [InlineData("[2001:db8::1]:80")]
+    [InlineData("2001:0db8::1")]
     public void A_load_balancer_address_not_written_as_four_decimals_is_refused(string value)
     {
         var act = () => WorkloadParameterResolver.Resolve(
@@ -238,6 +243,7 @@ public sealed class WorkloadExternalServiceAndDeviceResourceTests
     [InlineData("example.kubernetes.io/gpu")]
     [InlineData("gpu.intel.com/i 915")]
     [InlineData("requests.example.com/gpu")]
+    [InlineData("notkubernetes.io/gpu")]
     [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddd.io/gpu")]
     public void A_device_resource_that_is_not_an_extended_resource_name_is_refused(string value)
     {

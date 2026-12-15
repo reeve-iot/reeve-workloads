@@ -390,7 +390,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         {
             await _objectClient
                 .DeleteOtherWorkloadKindsAsync(
-                    run.Client, run.Namespace, DefaultWorkloadResourceNamer.Instance.InstanceSelectorLabels(run.Spec.InstanceId), keptKind, cancellationToken)
+                    run.Client, run.Namespace, KubernetesWorkloadRenderer.InstanceSelector(run.Spec).AsReadOnly(), keptKind, cancellationToken)
                 .ConfigureAwait(false);
             return null;
         }
@@ -486,7 +486,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         var currentRunLabel = WorkloadResourceNaming.ScanRunLabelValue(spec.PendingScanRunId);
         await _objectClient
             .DeleteScanJobsByLabelAsync(
-                run.Client, run.Namespace, DefaultWorkloadResourceNamer.Instance.InstanceSelectorLabels(spec.InstanceId), currentRunLabel, cancellationToken)
+                run.Client, run.Namespace, KubernetesWorkloadRenderer.InstanceSelector(spec).AsReadOnly(), currentRunLabel, cancellationToken)
             .ConfigureAwait(false);
 
         foreach (var job in run.Rendered.Jobs)
