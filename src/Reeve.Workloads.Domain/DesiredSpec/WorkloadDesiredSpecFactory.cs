@@ -362,7 +362,9 @@ public static class WorkloadDesiredSpecFactory
         return new ResolvedExternalService
         {
             Type = type,
-            LoadBalancerIp = TrimmedValue(resolved, WorkloadParameterResolver.LoadBalancerIpParameterName),
+            LoadBalancerIp = externalService == WorkloadParameterResolver.ExternalServiceLoadBalancer
+                ? TrimmedValue(resolved, WorkloadParameterResolver.LoadBalancerIpParameterName)
+                : null,
             ExternalTrafficPolicy = TrimmedValue(resolved, WorkloadParameterResolver.ExternalTrafficPolicyParameterName),
             Annotations = WorkloadParameterResolver.ServiceAnnotations(
                 TrimmedValue(resolved, WorkloadParameterResolver.ServiceAnnotationsParameterName)),

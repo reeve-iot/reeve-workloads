@@ -122,7 +122,6 @@ internal static class WorkloadReservedParameters
         WorkloadParameterResolver.FsGroupParameterName,
     };
 
-    /// <summary>The names that only shape the external Service, applied by a provider that offers one.</summary>
     internal static readonly IReadOnlySet<string> ExternalServiceDetailNames = new HashSet<string>(StringComparer.Ordinal)
     {
         WorkloadParameterResolver.LoadBalancerIpParameterName,
@@ -130,7 +129,6 @@ internal static class WorkloadReservedParameters
         WorkloadParameterResolver.ServiceAnnotationsParameterName,
     };
 
-    /// <summary>True for the names that choose and shape how external ports are published.</summary>
     internal static bool IsExternalServiceParameter(string name)
         => string.Equals(name, WorkloadParameterResolver.ExternalServiceParameterName, StringComparison.Ordinal)
             || ExternalServiceDetailNames.Contains(name);

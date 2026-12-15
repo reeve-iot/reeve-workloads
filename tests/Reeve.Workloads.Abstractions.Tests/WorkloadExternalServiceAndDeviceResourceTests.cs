@@ -164,12 +164,37 @@ public sealed class WorkloadExternalServiceAndDeviceResourceTests
     [InlineData("nodePort", "network.loadBalancerIP", "192.0.2.10")]
     [InlineData("none", "network.externalTrafficPolicy", "Local")]
     [InlineData("host", "network.serviceAnnotations", "a.example.com/b=c")]
-    public void A_service_detail_without_the_service_that_uses_it_is_refused(string choice, string name, string value)
+    public void A_service_detail_the_choice_does_not_use_is_left_out_so_switching_back_needs_no_cleanup(
+        string choice, string name, string value)
+    {
+        var provider = choice == "host" ? StandInProviders.Docker : StandInProviders.Kubernetes;
+        var with = Compute(Plane(), Values(("network.externalService", choice), (name, value)), provider);
+        var without = Compute(Plane(), Values(("network.externalService", choice)), provider);
+
+        with.SpecHash.Should().Be(without.SpecHash);
+        with.Network!.External?.LoadBalancerIp.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("10.1")]
+    [InlineData("0x0a.0.0.1")]
+    [InlineData("010.0.0.1")]
+    public void A_load_balancer_address_not_written_as_four_decimals_is_refused(string value)
     {
         var act = () => WorkloadParameterResolver.Resolve(
-            Plane(), Values(("network.externalService", choice), (name, value)), StandInProviders.Kubernetes);
+            Plane(), Values(("network.externalService", "loadBalancer"), ("network.loadBalancerIP", value)), StandInProviders.Kubernetes);
 
-        act.Should().Throw<WorkloadParameterResolutionException>().Which.ParameterName.Should().Be(name);
+        act.Should().Throw<WorkloadParameterResolutionException>().Which.ParameterName.Should().Be("network.loadBalancerIP");
+    }
+
+    [Fact]
+    public void Marking_a_port_external_moves_no_hash_until_a_service_publishes_it()
+    {
+        foreach (var provider in new[] { StandInProviders.Kubernetes, StandInProviders.Docker })
+        {
+            Compute(Plane(external: true), Values(), provider).SpecHash
+                .Should().Be(Compute(Plane(external: false), Values(), provider).SpecHash, provider.DisplayName);
+        }
     }
 
     [Fact]

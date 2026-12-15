@@ -296,10 +296,13 @@ parameter, which the operator sets and a manifest may not default:
 
 The second Service holds only the external ports, each on its own number (`port` equals `targetPort`), because a
 workload that announces its address to clients names the port it listens on. The ClusterIP Service keeps every port.
-`network.loadBalancerIP` (with `loadBalancer` only), `network.externalTrafficPolicy` (`Cluster` or `Local`) and
-`network.serviceAnnotations` (`key=value` pairs separated by commas) shape that Service and are refused with `none` or
-`host`. `host` together with a `port.{name}.hostPort` on an external port is refused: one names the host port, the
-other derives it. On every apply Kubernetes deletes the Services of the instance that the render no longer names, so
+`network.loadBalancerIP` (with `loadBalancer` only, an IPv4 address in four decimals or an IPv6 address),
+`network.externalTrafficPolicy` (`Cluster` or `Local`) and `network.serviceAnnotations` (`key=value` pairs separated
+by commas, so a value cannot hold a comma) shape that Service. A choice that does not use one leaves it out and does
+not check it, so switching back to `none` needs no cleanup. `host` together with a `port.{name}.hostPort` on an
+external port is refused: one names the host port, the other derives it. A port marked external moves the spec hash
+only once a Service publishes it; changing the choice or any of these values then applies the workload again, which
+replaces its pods. A `scan-per-node` workload and an unnamed port may not be external. On every apply Kubernetes deletes the Services of the instance that the render no longer names, so
 switching back to `none` removes the external one.
 
 ### Device-plugin resources

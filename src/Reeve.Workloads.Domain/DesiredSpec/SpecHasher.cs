@@ -202,7 +202,7 @@ public static class SpecHasher
 
         w.WriteStartArray("ports");
         foreach (var port in net.Ports.OrderBy(port => port.Name, StringComparer.Ordinal))
-            WritePort(w, port);
+            WritePort(w, port, net.External is not null);
         w.WriteEndArray();
 
         if (net.External is { } external)
@@ -227,7 +227,7 @@ public static class SpecHasher
         w.WriteEndObject();
     }
 
-    private static void WritePort(Utf8JsonWriter w, ResolvedPort port)
+    private static void WritePort(Utf8JsonWriter w, ResolvedPort port, bool publishedByService)
     {
         w.WriteStartObject();
         w.WriteString("name", port.Name);
@@ -235,7 +235,7 @@ public static class SpecHasher
         w.WriteString("protocol", port.Protocol);
         if (port.HostPort is { } hostPort)
             w.WriteNumber("hostPort", hostPort);
-        if (port.External)
+        if (port.External && publishedByService)
             w.WriteBoolean("external", true);
         w.WriteEndObject();
     }

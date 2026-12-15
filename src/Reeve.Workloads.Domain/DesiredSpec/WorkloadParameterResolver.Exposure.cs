@@ -94,6 +94,16 @@ public static partial class WorkloadParameterResolver
         return null;
     }
 
+    private static string? DescribeInvalidLoadBalancerIp(string address)
+    {
+        if (address.Contains('%') || !IPAddress.TryParse(address, out var ip))
+            return $"'{address}' is not an IP address.";
+        if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+            && !string.Equals(ip.ToString(), address, StringComparison.Ordinal))
+            return $"'{address}' is not written as four decimal numbers; write it as {ip}.";
+        return null;
+    }
+
     private static IEnumerable<(string Key, string Value)> AnnotationEntries(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
@@ -124,33 +134,23 @@ public static partial class WorkloadParameterResolver
 
         var publishedByService = choice is ExternalServiceNodePort or ExternalServiceLoadBalancer;
 
-        if (Trimmed(resolved, LoadBalancerIpParameterName) is { } address)
+        if (choice == ExternalServiceLoadBalancer && Trimmed(resolved, LoadBalancerIpParameterName) is { } address)
         {
-            if (choice != ExternalServiceLoadBalancer)
-                throw new WorkloadParameterResolutionException(LoadBalancerIpParameterName,
-                    $"a load balancer address applies only when {ExternalServiceParameterName} is '{ExternalServiceLoadBalancer}'.");
-            if (address.Contains('%') || !IPAddress.TryParse(address, out _))
-                throw new WorkloadParameterResolutionException(LoadBalancerIpParameterName,
-                    $"'{address}' is not an IP address.");
+            if (DescribeInvalidLoadBalancerIp(address) is { } reason)
+                throw new WorkloadParameterResolutionException(LoadBalancerIpParameterName, reason);
         }
 
-        if (Trimmed(resolved, ExternalTrafficPolicyParameterName) is { } policy)
+        if (publishedByService && Trimmed(resolved, ExternalTrafficPolicyParameterName) is { } policy
+            && !ExternalTrafficPolicies.Contains(policy))
         {
-            if (!publishedByService)
-                throw new WorkloadParameterResolutionException(ExternalTrafficPolicyParameterName,
-                    $"a traffic policy applies only when {ExternalServiceParameterName} is '{ExternalServiceNodePort}' or '{ExternalServiceLoadBalancer}'.");
-            if (!ExternalTrafficPolicies.Contains(policy))
-                throw new WorkloadParameterResolutionException(ExternalTrafficPolicyParameterName,
-                    $"'{policy}' is not 'Cluster' or 'Local' (the spellings are case-sensitive).");
+            throw new WorkloadParameterResolutionException(ExternalTrafficPolicyParameterName,
+                $"'{policy}' is not 'Cluster' or 'Local' (the spellings are case-sensitive).");
         }
 
-        if (Trimmed(resolved, ServiceAnnotationsParameterName) is { } annotations)
+        if (publishedByService && Trimmed(resolved, ServiceAnnotationsParameterName) is { } annotations
+            && DescribeInvalidAnnotations(annotations) is { } annotationReason)
         {
-            if (!publishedByService)
-                throw new WorkloadParameterResolutionException(ServiceAnnotationsParameterName,
-                    $"Service annotations apply only when {ExternalServiceParameterName} is '{ExternalServiceNodePort}' or '{ExternalServiceLoadBalancer}'.");
-            if (DescribeInvalidAnnotations(annotations) is { } reason)
-                throw new WorkloadParameterResolutionException(ServiceAnnotationsParameterName, reason);
+            throw new WorkloadParameterResolutionException(ServiceAnnotationsParameterName, annotationReason);
         }
 
         if (choice != ExternalServiceHost)

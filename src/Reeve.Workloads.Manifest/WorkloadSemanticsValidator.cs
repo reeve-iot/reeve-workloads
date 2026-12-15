@@ -71,6 +71,7 @@ internal sealed class WorkloadSemanticsValidator
 
         ValidateVolumeOwnership(wl, path, errs);
         ValidateScanHealth(wl, path, errs);
+        ValidateExternalPorts(wl, path, errs);
 
         var validator = new WorkloadSemanticsValidator(wl, path, errs);
         validator.ValidateDeclaredParameters();
@@ -96,6 +97,31 @@ internal sealed class WorkloadSemanticsValidator
                 $"{path}.health.mode",
                 "kind 'scan-per-node' runs each scan to completion, so health.mode 'http' has nothing to probe; use 'container' health.",
                 DeploymentValidationCodes.InvalidHealthShape));
+        }
+    }
+
+    private static void ValidateExternalPorts(WorkloadManifest wl, string path, List<DeploymentValidationError> errs)
+    {
+        var ports = wl.Network?.Ports ?? [];
+        for (var i = 0; i < ports.Count; i++)
+        {
+            if (!ports[i].External)
+                continue;
+
+            if (wl.Kind == WorkloadKind.ScanPerNode)
+            {
+                errs.Add(new(
+                    $"{path}.network.ports[{i}].external",
+                    "kind 'scan-per-node' runs each scan to completion, so it has nothing to publish outside; remove 'external'.",
+                    DeploymentValidationCodes.InvalidPort));
+            }
+            else if (string.IsNullOrEmpty(ports[i].Name))
+            {
+                errs.Add(new(
+                    $"{path}.network.ports[{i}].external",
+                    "an external port needs a name: the Service that publishes it names each of its ports.",
+                    DeploymentValidationCodes.InvalidPort));
+            }
         }
     }
 

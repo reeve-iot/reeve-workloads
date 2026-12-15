@@ -9,7 +9,7 @@ public sealed class ExternalPortAndDeviceResourceManifestTests
 {
     private static readonly IReadOnlyList<IWorkloadExtensionValidator> NoValidators = [];
 
-    private static DeploymentManifest? Parse(string networkJson, string privilegesJson, string parametersJson, out IReadOnlyList<DeploymentValidationError> errors)
+    private static DeploymentManifest? Parse(string networkJson, string privilegesJson, string parametersJson, out IReadOnlyList<DeploymentValidationError> errors, string kind = "service")
     {
         using var doc = JsonDocument.Parse($$"""
             {
@@ -19,7 +19,7 @@ public sealed class ExternalPortAndDeviceResourceManifestTests
                   "id": "plane",
                   "displayName": "Plane",
                   "image": { "ref": "ghcr.io/reeve/media-plane", "digest": "sha256:{{new string('a', 64)}}", "platforms": ["linux/amd64"] },
-                  "kind": "service",
+                  "kind": "{{kind}}",
                   "health": { "mode": "container" },
                   "extensions": { "reeve": { "protocol": { "version": "1", "minSupported": "1" } } },
                   "network": {{networkJson}},
@@ -45,6 +45,23 @@ public sealed class ExternalPortAndDeviceResourceManifestTests
 
         errors.Should().BeEmpty();
         manifest!.Workloads[0].Network!.Ports.Select(p => (p.Name, p.External)).Should().Equal(("media", true), ("control", false));
+    }
+
+    [Fact]
+    public void An_external_port_on_a_scan_per_node_workload_is_refused()
+    {
+        Parse(Ports, "{}", "[]", out var errors, kind: "scan-per-node");
+
+        errors.Should().ContainSingle(e => e.Code == DeploymentValidationCodes.InvalidPort)
+            .Which.Path.Should().EndWith("network.ports[0].external");
+    }
+
+    [Fact]
+    public void An_external_port_without_a_name_is_refused()
+    {
+        Parse("""{ "ports": [ { "port": 8189, "protocol": "UDP", "external": true } ] }""", "{}", "[]", out var errors);
+
+        errors.Should().Contain(e => e.Code == DeploymentValidationCodes.InvalidPort && e.Path.EndsWith("ports[0].external", StringComparison.Ordinal));
     }
 
     [Fact]
