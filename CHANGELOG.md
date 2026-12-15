@@ -6,8 +6,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.8.0 - 2026-12-15
+
 A provider declares which features it supports, and a workload that asks for one its provider lacks runs with a
-fallback that is reported, instead of being refused or silently ignored.
+fallback that is reported, instead of being refused or silently ignored. A `service` workload can run as up to 20
+replicas. Kubernetes renders `http` health as kubelet probes and reports a workload ready only once the applied
+revision has rolled out.
 
 ### Fixed
 
