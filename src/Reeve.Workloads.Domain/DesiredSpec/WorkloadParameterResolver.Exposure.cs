@@ -134,10 +134,10 @@ public static partial class WorkloadParameterResolver
 
         var publishedByService = choice is ExternalServiceNodePort or ExternalServiceLoadBalancer;
 
-        if (choice == ExternalServiceLoadBalancer && Trimmed(resolved, LoadBalancerIpParameterName) is { } address)
+        if (choice == ExternalServiceLoadBalancer && Trimmed(resolved, LoadBalancerIpParameterName) is { } address
+            && DescribeInvalidLoadBalancerIp(address) is { } reason)
         {
-            if (DescribeInvalidLoadBalancerIp(address) is { } reason)
-                throw new WorkloadParameterResolutionException(LoadBalancerIpParameterName, reason);
+            throw new WorkloadParameterResolutionException(LoadBalancerIpParameterName, reason);
         }
 
         if (publishedByService && Trimmed(resolved, ExternalTrafficPolicyParameterName) is { } policy
@@ -153,9 +153,12 @@ public static partial class WorkloadParameterResolver
             throw new WorkloadParameterResolutionException(ServiceAnnotationsParameterName, annotationReason);
         }
 
-        if (choice != ExternalServiceHost)
-            return;
+        if (choice == ExternalServiceHost)
+            RefuseExplicitHostPorts(externalPorts, resolved);
+    }
 
+    private static void RefuseExplicitHostPorts(List<WorkloadPort> externalPorts, Dictionary<string, string?> resolved)
+    {
         foreach (var port in externalPorts)
         {
             var hostPortName = WorkloadReservedParameters.HostPortParameter(port.Name);

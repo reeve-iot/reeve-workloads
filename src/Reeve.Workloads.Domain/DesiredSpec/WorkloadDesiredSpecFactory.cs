@@ -292,23 +292,12 @@ public static class WorkloadDesiredSpecFactory
         var ports = new List<ResolvedPort>();
         foreach (var p in net.Ports)
         {
+            var requested = RequestedHostPort(p, resolved, publishesExternalOnHost);
             int? hostPort = null;
-            if (!string.IsNullOrEmpty(p.Name)
-                && resolved.TryGetValue($"port.{p.Name}.hostPort", out var hp)
-                && int.TryParse(hp, out var parsed))
-            {
-                if (publishesHostPorts)
-                    hostPort = parsed;
-                else
-                    unpublished.Add($"{p.Name} on {parsed}");
-            }
-            else if (p.External && publishesExternalOnHost)
-            {
-                if (publishesHostPorts)
-                    hostPort = p.Port;
-                else
-                    unpublished.Add($"{p.Name} on {p.Port}");
-            }
+            if (requested is { } number && publishesHostPorts)
+                hostPort = number;
+            else if (requested is { } skipped)
+                unpublished.Add($"{p.Name} on {skipped}");
             ports.Add(new ResolvedPort { Name = p.Name, Port = p.Port, Protocol = p.Protocol, HostPort = hostPort, External = p.External });
         }
 
@@ -335,6 +324,18 @@ public static class WorkloadDesiredSpecFactory
             Ports = ports,
             External = ResolveExternalService(externalService, ports, resolved, provider, degradations),
         };
+    }
+
+    private static int? RequestedHostPort(WorkloadPort port, IReadOnlyDictionary<string, string?> resolved, bool publishesExternalOnHost)
+    {
+        if (!string.IsNullOrEmpty(port.Name)
+            && resolved.TryGetValue($"port.{port.Name}.hostPort", out var raw)
+            && int.TryParse(raw, out var explicitPort))
+        {
+            return explicitPort;
+        }
+
+        return port.External && publishesExternalOnHost ? port.Port : null;
     }
 
     private static ResolvedExternalService? ResolveExternalService(
