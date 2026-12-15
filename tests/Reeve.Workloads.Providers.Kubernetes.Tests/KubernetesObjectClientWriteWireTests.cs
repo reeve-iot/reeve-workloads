@@ -77,6 +77,41 @@ public sealed class KubernetesObjectClientWriteWireTests
     }
 
     [Fact]
+    public async Task A_conflict_only_with_the_appliers_own_update_takes_the_fields_back_with_force()
+    {
+        var api = new RecordingKubernetesApi().On(HttpMethod.Patch, "/apis/apps/v1/namespaces/reeve/deployments/obj",
+            request => request.RequestUri!.Query.Contains("force=true", StringComparison.Ordinal)
+                ? RecordingKubernetesApi.Ok("{}")
+                : ConflictResponse("Apply failed with 1 conflict: conflict with \\\"reeve\\\" using apps/v1: .spec.replicas"));
+
+        var outcome = await NewClient().ServerSideApplyAsync(
+            api.Client(), Ns, KubernetesObjectKind.Deployment, "obj", Manifest, "reeve", force: false, CancellationToken.None);
+
+        outcome.Should().Be(KubernetesApplyOutcome.Ok());
+        api.RequestLines.Select(line => line.Split(' ')[1]).Should().Equal(
+            "/apis/apps/v1/namespaces/reeve/deployments/obj?fieldManager=reeve&force=false",
+            "/apis/apps/v1/namespaces/reeve/deployments/obj?fieldManager=reeve&force=true");
+    }
+
+    [Fact]
+    public async Task A_conflict_that_also_names_another_manager_is_not_forced()
+    {
+        var api = new RecordingKubernetesApi().On(HttpMethod.Patch, "/apis/apps/v1/namespaces/reeve/deployments/obj",
+            _ => ConflictResponse("Apply failed with 2 conflicts: conflict with \\\"reeve\\\" using apps/v1: .spec.replicas\\nconflict with \\\"helm\\\" using apps/v1: .spec.template"));
+
+        var outcome = await NewClient().ServerSideApplyAsync(
+            api.Client(), Ns, KubernetesObjectKind.Deployment, "obj", Manifest, "reeve", force: false, CancellationToken.None);
+
+        outcome.Should().Be(KubernetesApplyOutcome.Conflict("reeve"));
+        api.RequestLines.Should().ContainSingle();
+    }
+
+    private static HttpResponseMessage ConflictResponse(string message) => new(HttpStatusCode.Conflict)
+    {
+        Content = new StringContent(RecordingKubernetesApi.Status(409, message), System.Text.Encoding.UTF8, "application/json"),
+    };
+
+    [Fact]
     public async Task A_conflict_names_the_manager_from_the_status_message()
     {
         var api = new RecordingKubernetesApi().On(

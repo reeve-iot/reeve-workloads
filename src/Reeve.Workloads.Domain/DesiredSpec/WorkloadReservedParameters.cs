@@ -37,6 +37,9 @@ internal static class WorkloadReservedParameters
 
         Add(WorkloadParameterResolver.ReadOnlyRootFilesystemParameterName, WorkloadParameterType.Boolean);
 
+        if (workload.Kind == WorkloadKind.Service)
+            Add(WorkloadParameterResolver.ReplicasParameterName, WorkloadParameterType.Integer);
+
         if (workload.Network is { } network)
             AddNetworkNames(names, network);
 
@@ -50,6 +53,7 @@ internal static class WorkloadReservedParameters
         => IsHostPortParameter(name) ? WorkloadFeature.HostPort
             : string.Equals(name, WorkloadParameterResolver.UserNamespaceParameterName, StringComparison.Ordinal) ? WorkloadFeature.UserNamespace
             : string.Equals(name, WorkloadParameterResolver.AppArmorProfileParameterName, StringComparison.Ordinal) ? WorkloadFeature.AppArmor
+            : string.Equals(name, WorkloadParameterResolver.ReplicasParameterName, StringComparison.Ordinal) ? WorkloadFeature.Replicas
             : null;
 
     /// <summary>True when <paramref name="provider"/> applies the value of the reserved <paramref name="name"/>.</summary>

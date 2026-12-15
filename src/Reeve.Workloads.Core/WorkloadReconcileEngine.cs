@@ -1785,6 +1785,11 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             return ClassifyNotHealthy(instance, inputs, status, contribution, Materializes(providerKind));
         }
 
+        if (target == WorkloadInstanceState.Healthy && UnreadyReplicas(status) is { } unreadyReplicas)
+        {
+            return ClassifyNotReady(instance, status, Materializes(providerKind), inputs.WorkloadManifest.HostRequirements, unreadyReplicas);
+        }
+
         return target == WorkloadInstanceState.Healthy
             ? (target, WorkloadStateReason.HealthObserved, "Provider-ready and health observed.")
             : (target, instance.StateReason, instance.StateMessage);
@@ -1827,10 +1832,12 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
             && clock.UtcNow - (instance.DeployStartedAtUtc ?? instance.LastTransitionAtUtc) > options.DeployStalledAfter;
 
     private (WorkloadInstanceState, WorkloadStateReason, string?) ClassifyNotReady(
-        WorkloadInstance instance, WorkloadStatus status, bool materializes, IReadOnlyList<HostRequirement> hostRequirements)
+        WorkloadInstance instance, WorkloadStatus status, bool materializes, IReadOnlyList<HostRequirement> hostRequirements,
+        string? unreadyReplicas = null)
     {
         var deployStartedAt = instance.DeployStartedAtUtc ?? instance.LastTransitionAtUtc;
-        var providerDetail = status.ProviderReady || string.IsNullOrWhiteSpace(status.Message) ? null : status.Message;
+        var providerDetail = unreadyReplicas
+            ?? (status.ProviderReady || string.IsNullOrWhiteSpace(status.Message) ? null : status.Message);
         if (instance.LastHealthyAtUtc is { } lastHealthy && lastHealthy >= deployStartedAt)
         {
             const string lostHealth = "Health signal lost while running.";
@@ -1842,15 +1849,21 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         if (materializes && clock.UtcNow - deployStartedAt > options.DeployStalledAfter)
         {
             var minutes = StalledMinutes;
-            var detail = status.ProviderReady
+            var detail = status.ProviderReady && unreadyReplicas is null
                 ? "the runtime is up, but no qualifying health signal arrived."
                 : providerDetail ?? "the provider reports it not ready.";
             return (WorkloadInstanceState.Degraded, WorkloadStateReason.Provisioning,
                 EnrichDegradedMessageWithHostRequirements($"Deploy stalled for over {minutes} min: {detail}", hostRequirements));
         }
 
-        return (WorkloadInstanceState.Deploying, WorkloadStateReason.Provisioning, "Waiting for a qualifying health signal.");
+        return (WorkloadInstanceState.Deploying, WorkloadStateReason.Provisioning,
+            unreadyReplicas is null ? "Waiting for a qualifying health signal." : $"Waiting for every replica: {unreadyReplicas}");
     }
+
+    private static string? UnreadyReplicas(WorkloadStatus status)
+        => status is { ReadyReplicas: { } ready, DesiredReplicas: { } wanted } && ready < wanted
+            ? string.IsNullOrWhiteSpace(status.Message) ? $"{ready} of {wanted} replicas ready." : status.Message
+            : null;
 
     private static string? EnrichDegradedMessageWithHostRequirements(
         string? baseMessage, IReadOnlyList<HostRequirement> hostRequirements)

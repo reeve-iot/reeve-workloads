@@ -62,6 +62,10 @@ public enum WorkloadFeature
     /// <summary>The <c>unsupportedPodPatch</c> escape hatch. Fallback: the patch is skipped.</summary>
     [JsonStringEnumMemberName("escape.podPatch")]
     PodPatch = 13,
+
+    /// <summary>More than one replica of a <c>service</c> workload through <c>workload.replicas</c>. Fallback: one replica.</summary>
+    [JsonStringEnumMemberName("workload.replicas")]
+    Replicas = 14,
 }
 
 /// <summary>How a provider supports one <see cref="WorkloadFeature"/>.</summary>
@@ -142,6 +146,7 @@ public static class WorkloadFeatures
         WorkloadFeature.ConfigMapMounts => "config.configMapMounts",
         WorkloadFeature.HttpHealth => "health.http",
         WorkloadFeature.PodPatch => "escape.podPatch",
+        WorkloadFeature.Replicas => "workload.replicas",
         _ => throw new ArgumentOutOfRangeException(nameof(feature), feature, "Not a member of the feature catalog."),
     };
 }

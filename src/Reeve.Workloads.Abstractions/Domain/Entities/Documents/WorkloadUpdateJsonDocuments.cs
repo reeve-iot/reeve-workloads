@@ -79,6 +79,9 @@ public sealed class WorkloadSpecDocument
 
     public SpecPrivilegesDocument? Privileges { get; init; }
 
+    /// <summary>Nullable so older rows omit it; null for one replica.</summary>
+    public int? Replicas { get; init; }
+
     /// <summary>Nullable so older rows omit it; written as true or null, never false.</summary>
     public bool? UserNamespace { get; init; }
 

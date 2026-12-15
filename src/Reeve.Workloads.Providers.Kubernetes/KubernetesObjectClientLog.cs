@@ -6,6 +6,9 @@ namespace Reeve.Workloads.Providers.Kubernetes;
 
 internal static partial class KubernetesObjectClientLog
 {
+    [LoggerMessage(Level = LogLevel.Information, Message = "SSA of {Kind} {Name} in {Namespace} conflicts only with this manager's own update (a suspend or resume scale); taking the fields back.")]
+    internal static partial void ApplyTakesBackOwnFields(this ILogger logger, KubernetesObjectKind kind, string name, string @namespace);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "PVC {Pvc} in {Namespace} needs a larger size but the API server rejected the resize ({Status}); the StorageClass likely does not allow expansion — leaving as-is.")]
     internal static partial void PvcResizeRejected(this ILogger logger, string pvc, string @namespace, HttpStatusCode? status);
 

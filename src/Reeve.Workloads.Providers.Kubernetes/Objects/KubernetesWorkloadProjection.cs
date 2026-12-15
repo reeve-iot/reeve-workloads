@@ -60,6 +60,7 @@ internal static class KubernetesWorkloadProjection
             Found = true,
             Kind = kind,
             DesiredReplicas = desired,
+            RenderedReplicas = RenderedReplicas(deployment),
             ReadyReplicas = ready,
             UpdatedReplicas = updated,
             RolloutCurrent = rolloutCurrent,
@@ -76,6 +77,14 @@ internal static class KubernetesWorkloadProjection
             MissingClaims = missingClaims,
         };
     }
+
+    private static int? RenderedReplicas(V1Deployment? deployment)
+        => deployment?.Metadata?.Annotations is { } annotations
+            && annotations.TryGetValue(KubernetesWorkloadRenderer.ReplicasAnnotationKey, out var raw)
+            && int.TryParse(raw, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count)
+            && count >= 1
+                ? count
+                : null;
 
     private static bool ControllerObserved(long? generation, long? observedGeneration)
         => generation is { } current && observedGeneration is { } observed && observed >= current;

@@ -590,7 +590,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         else
         {
             await _objectClient
-                .ScaleDeploymentAsync(client, ns, reference.InstanceSelectorLabels, suspended ? 0 : 1, cancellationToken)
+                .ScaleDeploymentAsync(client, ns, reference.InstanceSelectorLabels, suspended ? 0 : raw.RenderedReplicas ?? 1, cancellationToken)
                 .ConfigureAwait(false);
         }
     }

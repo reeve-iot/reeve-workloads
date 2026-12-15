@@ -32,7 +32,8 @@ internal static class KubernetesWorkloadPatcher
         var scalePatch = KubernetesMergePatches.Replicas(replicas);
 
         await KubernetesApiCalls.IgnoreNotFound(() => client.AppsV1.PatchNamespacedDeploymentAsync(
-            scalePatch, deployment.Metadata.Name, @namespace, cancellationToken: ct)).ConfigureAwait(false);
+            scalePatch, deployment.Metadata.Name, @namespace, fieldManager: KubernetesWorkloadProvider.FieldManager,
+            cancellationToken: ct)).ConfigureAwait(false);
     }
 
     public static async Task SetDaemonSetSuspendedAsync(

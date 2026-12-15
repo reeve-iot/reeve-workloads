@@ -60,6 +60,9 @@ public static class SpecHasher
 
             w.WriteString("kind", KindWire(spec.Kind));
 
+            if (spec.Replicas != 1)
+                w.WriteNumber("replicas", spec.Replicas);
+
             WriteNodeSelector(w, spec);
 
             if (spec.Resources is { } resources)

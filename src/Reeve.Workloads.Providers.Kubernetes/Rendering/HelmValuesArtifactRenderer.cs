@@ -39,6 +39,7 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         sb.Append("# Feed this to a generic workload chart: helm install <name> <chart> -f values.yaml\n");
 
         AppendImage(sb, spec);
+        AppendReplicaCount(sb, spec);
         AppendEnv(sb, env);
         AppendResources(sb, spec.Resources);
         AppendNetwork(sb, spec.Network);
@@ -67,6 +68,14 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
     {
         sb.Append("image:\n");
         sb.Append("  reference: ").Append(WorkloadArtifactEscaping.YamlScalar(spec.Image)).Append('\n');
+    }
+
+    private static void AppendReplicaCount(StringBuilder sb, WorkloadDesiredSpec spec)
+    {
+        if (spec.Replicas > 1)
+        {
+            sb.Append("replicaCount: ").Append(spec.Replicas.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        }
     }
 
     private static void AppendEnv(StringBuilder sb, IReadOnlyList<WorkloadEnvRendering.RenderedEnvEntry> env)

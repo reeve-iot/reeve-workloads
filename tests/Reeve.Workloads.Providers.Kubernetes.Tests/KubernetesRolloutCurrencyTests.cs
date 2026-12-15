@@ -120,6 +120,72 @@ public sealed class KubernetesRolloutCurrencyTests
         KubernetesStatusMapper.TryReadAttachmentMissing(status)!.NetworkName.Should().Be("vlan100-dhcp");
     }
 
+    [Fact]
+    public void A_rolled_out_deployment_with_some_replicas_ready_serves_and_says_how_many()
+    {
+        var status = KubernetesStatusMapper.Map(KubernetesWorkloadProjection.Build(
+            Deployment(generation: 2, observedGeneration: 2, replicas: 3, updated: 3, ready: 2, desired: 3),
+            null, PodsWithOneCrashing(3), events: null, jobs: [], podsRead: true, existingClaims: null));
+
+        status.Phase.Should().Be(WorkloadProviderPhase.Ready);
+        status.ProviderReady.Should().BeTrue();
+        (status.ReadyReplicas, status.DesiredReplicas).Should().Be((2, 3));
+        status.Message.Should().StartWith("2 of 3 replicas ready.");
+    }
+
+    [Fact]
+    public void A_per_node_daemonset_with_a_crashing_pod_beside_ready_ones_fails()
+    {
+        var status = KubernetesStatusMapper.Map(KubernetesWorkloadProjection.Build(
+            null, DaemonSet(generation: 2, observedGeneration: 2, desired: 3, updated: 3, ready: 2),
+            PodsWithOneCrashing(3), events: null, jobs: [], podsRead: true, existingClaims: null));
+
+        status.Phase.Should().Be(WorkloadProviderPhase.Failed);
+        status.ProviderReady.Should().BeFalse();
+        status.ReadyReplicas.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_deployment_with_no_replica_ready_and_a_crashing_pod_fails()
+    {
+        var status = KubernetesStatusMapper.Map(KubernetesWorkloadProjection.Build(
+            Deployment(generation: 2, observedGeneration: 2, replicas: 3, updated: 3, ready: 0, desired: 3),
+            null, PodsWithOneCrashing(3), events: null, jobs: [], podsRead: true, existingClaims: null));
+
+        status.Phase.Should().Be(WorkloadProviderPhase.Failed);
+        status.ProviderReady.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_rolling_update_with_old_replicas_still_serving_is_not_reported_as_partly_ready()
+    {
+        var status = KubernetesStatusMapper.Map(KubernetesWorkloadProjection.Build(
+            Deployment(generation: 3, observedGeneration: 3, replicas: 4, updated: 1, ready: 3, desired: 3),
+            null, RunningPods(4), events: null, jobs: [], podsRead: true, existingClaims: null));
+
+        status.ProviderReady.Should().BeFalse();
+        status.ReadyReplicas.Should().BeNull();
+        status.Message.Should().StartWith("Rolling out the current revision");
+    }
+
+    private static V1PodList PodsWithOneCrashing(int count)
+    {
+        var pods = RunningPods(count);
+        pods.Items[0].Status.ContainerStatuses =
+        [
+            new V1ContainerStatus
+            {
+                Name = "app",
+                Image = "img",
+                ImageID = "img",
+                Ready = false,
+                RestartCount = 4,
+                State = new V1ContainerState { Waiting = new V1ContainerStateWaiting { Reason = "CrashLoopBackOff" } },
+            },
+        ];
+        return pods;
+    }
+
     private static Corev1EventList SandboxFailureOn(string podName) => new()
     {
         Items =
@@ -146,10 +212,10 @@ public sealed class KubernetesRolloutCurrencyTests
         => KubernetesStatusMapper.Map(KubernetesWorkloadProjection.Build(
             null, daemonSet, RunningPods(daemonSet.Status.DesiredNumberScheduled), events: null, jobs: [], podsRead: true, existingClaims: null));
 
-    private static V1Deployment Deployment(long? generation, long observedGeneration, int replicas, int updated, int ready) => new()
+    private static V1Deployment Deployment(long? generation, long observedGeneration, int replicas, int updated, int ready, int desired = 1) => new()
     {
         Metadata = new V1ObjectMeta { Name = "res", Generation = generation },
-        Spec = new V1DeploymentSpec { Replicas = 1 },
+        Spec = new V1DeploymentSpec { Replicas = desired },
         Status = new V1DeploymentStatus
         {
             ObservedGeneration = observedGeneration,

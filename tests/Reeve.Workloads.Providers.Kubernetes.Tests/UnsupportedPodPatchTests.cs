@@ -748,6 +748,97 @@ public sealed class UnsupportedPodPatchTests
     }
 
     [Fact]
+    public void Revalidator_accepts_the_rendered_replicas_and_rolling_strategy_of_a_multi_replica_service()
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = 3 };
+
+        Revalidator.Validate(spec, Render(spec)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Revalidator_flags_a_patch_that_raises_replicas_above_the_parameter()
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = 3 };
+        var patched = Applier.Apply(Render(spec), """[{"op":"replace","path":"/spec/replicas","value":5}]""");
+
+        Revalidator.Validate(spec, patched).Should()
+            .ContainSingle(v => v.Contains("spec.replicas=5", StringComparison.Ordinal) && v.Contains("workload.replicas", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Revalidator_flags_a_patch_that_lowers_replicas_below_the_parameter()
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = 3 };
+        var patched = Applier.Apply(Render(spec), """[{"op":"replace","path":"/spec/replicas","value":2}]""");
+
+        Revalidator.Validate(spec, patched).Should().ContainSingle(v => v.Contains("spec.replicas=2", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Revalidator_flags_a_multi_replica_service_patched_back_to_Recreate()
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = 3 };
+        var patched = Applier.Apply(Render(spec), """[{"op":"replace","path":"/spec/strategy/type","value":"Recreate"}]""");
+
+        Revalidator.Validate(spec, patched).Should().ContainSingle(v => v.Contains("'Recreate'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Revalidator_flags_a_replica_count_annotation_the_renderer_did_not_write()
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = 3 };
+        var patched = Applier.Apply(Render(spec),
+            """[{"op":"replace","path":"/metadata/annotations/reeve-iot.dev~1replicas","value":"9"}]""");
+
+        Revalidator.Validate(spec, patched).Should().ContainSingle(v => v.Contains("reeve-iot.dev/replicas", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("""[{"op":"remove","path":"/metadata/annotations/reeve-iot.dev~1replicas"}]""")]
+    [InlineData("""[{"op":"remove","path":"/metadata/annotations"}]""")]
+    public void Revalidator_flags_a_patch_that_removes_the_replica_count_a_resume_reads(string patch)
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = 3 };
+        var patched = Applier.Apply(Render(spec), patch);
+
+        Revalidator.Validate(spec, patched).Should().ContainSingle(v => v.Contains("reeve-iot.dev/replicas", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void Revalidator_flags_a_patch_that_removes_the_replica_count(int replicas)
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = replicas };
+        var patched = Applier.Apply(Render(spec), """[{"op":"remove","path":"/spec/replicas"}]""");
+
+        Revalidator.Validate(spec, patched).Should().ContainSingle(v => v.Contains("spec.replicas=<absent>", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void Revalidator_flags_a_patch_that_removes_the_strategy(int replicas)
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = replicas };
+        var patched = Applier.Apply(Render(spec), """[{"op":"remove","path":"/spec/strategy"}]""");
+
+        Revalidator.Validate(spec, patched).Should().Contain(v => v.Contains("spec.strategy.type to '<absent>'", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("""[{"op":"replace","path":"/spec/strategy/rollingUpdate","value":{"maxSurge":0,"maxUnavailable":3}}]""")]
+    [InlineData("""[{"op":"remove","path":"/spec/strategy/rollingUpdate/maxUnavailable"}]""")]
+    [InlineData("""[{"op":"remove","path":"/spec/strategy/rollingUpdate"}]""")]
+    public void Revalidator_flags_rolling_limits_other_than_one_surge_and_none_unavailable(string patch)
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = 3 };
+        var patched = Applier.Apply(Render(spec), patch);
+
+        Revalidator.Validate(spec, patched).Should().ContainSingle(v => v.Contains("spec.strategy.rollingUpdate", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Revalidator_flags_removal_of_the_whole_container_securityContext()
     {
         var spec = Spec(privileges: new ResolvedPrivileges());

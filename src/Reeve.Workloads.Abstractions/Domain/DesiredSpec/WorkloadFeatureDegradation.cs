@@ -36,8 +36,22 @@ public enum WorkloadDegradationReason
     [JsonStringEnumMemberName("hostNetwork")]
     HostNetwork = 2,
 
-    /// <summary>A user namespace was skipped because the workload binds a device on a provider that opens it only from a
-    /// privileged container, and a privileged container in a user namespace holds no host privilege.</summary>
+    /// <summary>The workload binds a host device. A user namespace is skipped where the provider opens the device only
+    /// from a privileged container, which holds no host privilege in a user namespace; replicas are skipped because the
+    /// device belongs to one pod.</summary>
     [JsonStringEnumMemberName("devicePassthrough")]
     DevicePassthrough = 3,
+
+    /// <summary>The workload mounts a persistent volume that only one pod may write, so it runs one replica.</summary>
+    [JsonStringEnumMemberName("persistentVolume")]
+    PersistentVolume = 4,
+
+    /// <summary>The stored value is not one the library accepts, so the feature's fallback applies.</summary>
+    [JsonStringEnumMemberName("invalidValue")]
+    InvalidValue = 5,
+
+    /// <summary>The workload's <c>unsupportedPodPatch</c> rewrites what the feature renders (for replicas: the replica
+    /// count, the rollout strategy or the annotation a resume reads), so the feature's fallback applies.</summary>
+    [JsonStringEnumMemberName("podPatch")]
+    PodPatch = 6,
 }

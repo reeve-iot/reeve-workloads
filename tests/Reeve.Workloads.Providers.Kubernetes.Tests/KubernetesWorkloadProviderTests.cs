@@ -1219,6 +1219,17 @@ public sealed class KubernetesWorkloadProviderTests
     }
 
     [Fact]
+    public async Task Resume_a_deployment_rendered_with_several_replicas_scales_back_to_that_count()
+    {
+        var objectClient = new FakeObjectClient { StatusRaw = FoundKind("Deployment") with { RenderedReplicas = 3 } };
+        var provider = Build(objectClient, new RecordingCredentialPort());
+
+        await provider.ResumeAsync(Ref());
+
+        objectClient.LastScaleReplicas.Should().Be(3);
+    }
+
+    [Fact]
     public async Task Suspend_a_daemonset_sets_the_no_match_selector()
     {
         var objectClient = new FakeObjectClient { StatusRaw = FoundKind("DaemonSet") };

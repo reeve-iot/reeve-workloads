@@ -34,6 +34,7 @@ public static class KubernetesProvider
             [WorkloadFeature.ConfigMapMounts] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.HttpHealth] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.PodPatch] = WorkloadFeatureSupport.DependsOnInstallation,
+            [WorkloadFeature.Replicas] = WorkloadFeatureSupport.Supported,
         },
         DevicePassthroughRequiresPrivileged = true,
     };

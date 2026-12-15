@@ -351,6 +351,7 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         notes.AddRange(UnwiredNetworkFeatureNotes(spec.Network));
         notes.AddRange(ResourceConstraintNotes(spec.Resources));
         notes.AddRange(HttpHealthNotes(spec.Health));
+        notes.AddRange(ReplicaNotes(spec));
 
         return notes;
     }
@@ -421,6 +422,16 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
             yield return "This workload requests " + string.Join(" and ", needs)
                 + " but is not host-networked — full macvlan/IPv6 compose config is out of scope; "
                 + "wire a macvlan/IPv6-enabled network yourself if the sidecar needs it.";
+        }
+    }
+
+    private static IEnumerable<string> ReplicaNotes(WorkloadDesiredSpec spec)
+    {
+        if (spec.Replicas > 1)
+        {
+            yield return "This workload asks for " + spec.Replicas.ToString(CultureInfo.InvariantCulture)
+                + " replicas, and the compose file runs one: copies on one host would collide on its container name and "
+                + "published ports. Run it on Kubernetes for more than one.";
         }
     }
 
