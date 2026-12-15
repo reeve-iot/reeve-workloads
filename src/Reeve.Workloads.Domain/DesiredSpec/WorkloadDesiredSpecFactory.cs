@@ -83,7 +83,8 @@ public static class WorkloadDesiredSpecFactory
 
         var network = ResolveNetwork(workload.Network, resolvedParameters, provider, degradations);
 
-        var privileges = ResolvePrivileges(workload, provider, pluginTypeId, resolvedParameters);
+        var privileges = DegradeDeviceResources(
+            ResolvePrivileges(workload, provider, pluginTypeId, resolvedParameters), provider, degradations);
 
         var userNamespace = ResolveUserNamespace(resolvedParameters, provider, network, privileges, degradations);
 
@@ -285,21 +286,19 @@ public static class WorkloadDesiredSpecFactory
             return null;
 
         var publishesHostPorts = provider.Offers(WorkloadFeature.HostPort);
+        var externalService = WorkloadParameterResolver.ExternalService(resolved);
+        var publishesExternalOnHost = string.Equals(externalService, WorkloadParameterResolver.ExternalServiceHost, StringComparison.Ordinal);
         var unpublished = new List<string>();
         var ports = new List<ResolvedPort>();
         foreach (var p in net.Ports)
         {
+            var requested = RequestedHostPort(p, resolved, publishesExternalOnHost);
             int? hostPort = null;
-            if (!string.IsNullOrEmpty(p.Name)
-                && resolved.TryGetValue($"port.{p.Name}.hostPort", out var hp)
-                && int.TryParse(hp, out var parsed))
-            {
-                if (publishesHostPorts)
-                    hostPort = parsed;
-                else
-                    unpublished.Add($"{p.Name} on {parsed}");
-            }
-            ports.Add(new ResolvedPort { Name = p.Name, Port = p.Port, Protocol = p.Protocol, HostPort = hostPort });
+            if (requested is { } number && publishesHostPorts)
+                hostPort = number;
+            else if (requested is { } skipped)
+                unpublished.Add($"{p.Name} on {skipped}");
+            ports.Add(new ResolvedPort { Name = p.Name, Port = p.Port, Protocol = p.Protocol, HostPort = hostPort, External = p.External });
         }
 
         if (unpublished.Count > 0)
@@ -323,8 +322,58 @@ public static class WorkloadDesiredSpecFactory
             Mdns = net.Mdns,
             Ipv6Required = net.Ipv6Required,
             Ports = ports,
+            External = ResolveExternalService(externalService, ports, resolved, provider, degradations),
         };
     }
+
+    private static int? RequestedHostPort(WorkloadPort port, IReadOnlyDictionary<string, string?> resolved, bool publishesExternalOnHost)
+    {
+        if (!string.IsNullOrEmpty(port.Name)
+            && resolved.TryGetValue($"port.{port.Name}.hostPort", out var raw)
+            && int.TryParse(raw, out var explicitPort))
+        {
+            return explicitPort;
+        }
+
+        return port.External && publishesExternalOnHost ? port.Port : null;
+    }
+
+    private static ResolvedExternalService? ResolveExternalService(
+        string externalService, List<ResolvedPort> ports, IReadOnlyDictionary<string, string?> resolved,
+        WorkloadProviderDescriptor provider, List<WorkloadFeatureDegradation> degradations)
+    {
+        var type = externalService switch
+        {
+            WorkloadParameterResolver.ExternalServiceNodePort => "NodePort",
+            WorkloadParameterResolver.ExternalServiceLoadBalancer => "LoadBalancer",
+            _ => null,
+        };
+        var external = ports.Where(port => port.External).Select(port => port.Name).ToList();
+        if (type is null || external.Count == 0)
+            return null;
+
+        if (!provider.Offers(WorkloadFeature.ExternalService))
+        {
+            degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.ExternalService, provider,
+                $"The operator asked to publish port {string.Join(", ", external)} through a {type} Service",
+                "the port is reachable only the way the provider exposes the workload"));
+            return null;
+        }
+
+        return new ResolvedExternalService
+        {
+            Type = type,
+            LoadBalancerIp = externalService == WorkloadParameterResolver.ExternalServiceLoadBalancer
+                ? TrimmedValue(resolved, WorkloadParameterResolver.LoadBalancerIpParameterName)
+                : null,
+            ExternalTrafficPolicy = TrimmedValue(resolved, WorkloadParameterResolver.ExternalTrafficPolicyParameterName),
+            Annotations = WorkloadParameterResolver.ServiceAnnotations(
+                TrimmedValue(resolved, WorkloadParameterResolver.ServiceAnnotationsParameterName)),
+        };
+    }
+
+    private static string? TrimmedValue(IReadOnlyDictionary<string, string?> resolved, string name)
+        => resolved.TryGetValue(name, out var raw) && !string.IsNullOrWhiteSpace(raw) ? raw.Trim() : null;
 
     private static bool ResolveUserNamespace(
         IReadOnlyDictionary<string, string?> resolved, WorkloadProviderDescriptor provider, ResolvedNetwork? network,
@@ -652,9 +701,30 @@ public static class WorkloadDesiredSpecFactory
             DevicePaths = devices.Paths.Distinct().ToList(),
             DeviceGroupIds = devices.GroupIds.ToList(),
             JoinsDeviceGroups = devices.JoinsDeviceGroups,
+            DeviceResources = ResolveDeviceResources(priv, resolved),
             HostPaths = hostPaths,
             NodeLocalState = nls,
         };
+    }
+
+    private static List<string> ResolveDeviceResources(WorkloadPrivileges priv, IReadOnlyDictionary<string, string?> resolved)
+        => priv.DeviceResources
+            .Select(slot => string.IsNullOrEmpty(slot.Parameter) ? null : TrimmedValue(resolved, slot.Parameter))
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+    private static ResolvedPrivileges? DegradeDeviceResources(
+        ResolvedPrivileges? privileges, WorkloadProviderDescriptor provider, List<WorkloadFeatureDegradation> degradations)
+    {
+        if (privileges is null || privileges.DeviceResources.Count == 0 || provider.Offers(WorkloadFeature.DeviceResource))
+            return privileges;
+
+        degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.DeviceResource, provider,
+            $"The operator asked for the device plugin resource {string.Join(", ", privileges.DeviceResources)}",
+            "no device is granted"));
+        return privileges with { DeviceResources = [] };
     }
 
     private static string ResolveDbusHostPath(IReadOnlyDictionary<string, string?> resolved)

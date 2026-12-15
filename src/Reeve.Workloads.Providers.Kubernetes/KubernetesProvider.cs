@@ -35,6 +35,8 @@ public static class KubernetesProvider
             [WorkloadFeature.HttpHealth] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.PodPatch] = WorkloadFeatureSupport.DependsOnInstallation,
             [WorkloadFeature.Replicas] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.ExternalService] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.DeviceResource] = WorkloadFeatureSupport.DependsOnInstallation,
         },
         DevicePassthroughRequiresPrivileged = true,
     };

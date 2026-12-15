@@ -17,7 +17,7 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215001019_WorkloadReplicas";
+    public override string LastMigrationId => "20261215221358_WorkloadExternalServiceAndDeviceResources";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -848,9 +848,31 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
                                         b3.Property<string>("Mode")
                                             .IsRequired();
 
+                                        b3.ComplexProperty(typeof(Dictionary<string, object>), "External", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.PreviousSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Network#SpecNetworkDocument.External#SpecExternalServiceDocument", b4 =>
+                                            {
+                                                b4.Property<string>("ExternalTrafficPolicy");
+
+                                                b4.Property<string>("LoadBalancerIp");
+
+                                                b4.Property<string>("Type")
+                                                    .IsRequired();
+
+                                                b4.ComplexCollection(typeof(List<Dictionary<string, object>>), "Annotations", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.PreviousSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Network#SpecNetworkDocument.External#SpecExternalServiceDocument.Annotations#WorkloadStringPairDocument", b5 =>
+                                                    {
+                                                        b5.IsRequired();
+
+                                                        b5.Property<string>("Key")
+                                                            .IsRequired();
+
+                                                        b5.Property<string>("Value");
+                                                    });
+                                            });
+
                                         b3.ComplexCollection(typeof(List<Dictionary<string, object>>), "Ports", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.PreviousSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Network#SpecNetworkDocument.Ports#SpecPortDocument", b4 =>
                                             {
                                                 b4.IsRequired();
+
+                                                b4.Property<bool?>("External");
 
                                                 b4.Property<int?>("HostPort");
 
@@ -901,6 +923,8 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
 
                                         b3.PrimitiveCollection<string>("DevicePaths")
                                             .IsRequired();
+
+                                        b3.PrimitiveCollection<string>("DeviceResources");
 
                                         b3.Property<int?>("FsGroup");
 
@@ -1206,9 +1230,31 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
                                         b3.Property<string>("Mode")
                                             .IsRequired();
 
+                                        b3.ComplexProperty(typeof(Dictionary<string, object>), "External", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.TargetSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Network#SpecNetworkDocument.External#SpecExternalServiceDocument", b4 =>
+                                            {
+                                                b4.Property<string>("ExternalTrafficPolicy");
+
+                                                b4.Property<string>("LoadBalancerIp");
+
+                                                b4.Property<string>("Type")
+                                                    .IsRequired();
+
+                                                b4.ComplexCollection(typeof(List<Dictionary<string, object>>), "Annotations", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.TargetSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Network#SpecNetworkDocument.External#SpecExternalServiceDocument.Annotations#WorkloadStringPairDocument", b5 =>
+                                                    {
+                                                        b5.IsRequired();
+
+                                                        b5.Property<string>("Key")
+                                                            .IsRequired();
+
+                                                        b5.Property<string>("Value");
+                                                    });
+                                            });
+
                                         b3.ComplexCollection(typeof(List<Dictionary<string, object>>), "Ports", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.TargetSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Network#SpecNetworkDocument.Ports#SpecPortDocument", b4 =>
                                             {
                                                 b4.IsRequired();
+
+                                                b4.Property<bool?>("External");
 
                                                 b4.Property<int?>("HostPort");
 
@@ -1259,6 +1305,8 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
 
                                         b3.PrimitiveCollection<string>("DevicePaths")
                                             .IsRequired();
+
+                                        b3.PrimitiveCollection<string>("DeviceResources");
 
                                         b3.Property<int?>("FsGroup");
 

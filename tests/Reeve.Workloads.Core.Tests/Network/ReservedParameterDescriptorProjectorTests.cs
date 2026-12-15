@@ -16,7 +16,7 @@ public sealed class ReservedParameterDescriptorProjectorTests
         network: new WorkloadNetwork
         {
             HostNetwork = true,
-            Ports = [new WorkloadPort { Name = "api", Port = 8080, Protocol = "TCP" }],
+            Ports = [new WorkloadPort { Name = "api", Port = 8080, Protocol = "TCP", External = true }],
         },
         privileges: new WorkloadPrivileges { HostDbus = true },
         volumes: [new WorkloadVolume
@@ -52,6 +52,34 @@ public sealed class ReservedParameterDescriptorProjectorTests
             WorkloadReservedParameters.For(EveryReservedName)
                 .Where(pair => !ReservedParameterDescriptorProjector.IsProviderConditional(pair.Key))
                 .Select(pair => (pair.Key, pair.Value)));
+    }
+
+    [Theory]
+    [InlineData("kubernetes", new[] { "none", "nodePort", "loadBalancer" })]
+    [InlineData("docker", new[] { "none", "host" })]
+    [InlineData("manual", new[] { "none" })]
+    public void A_provider_is_offered_only_the_ways_it_publishes_an_external_port(string providerName, string[] choices)
+    {
+        var descriptor = ReservedParameterDescriptorProjector.Project(EveryReservedName, Describe(providerName))
+            .Single(d => d.Name == WorkloadParameterResolver.ExternalServiceParameterName);
+
+        descriptor.EnumValues.Should().Equal(choices);
+        descriptor.Default.Should().Be("none");
+        descriptor.Renderable.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("kubernetes", true)]
+    [InlineData("docker", false)]
+    public void The_service_details_are_rendered_only_where_a_service_is_published(string providerName, bool rendered)
+    {
+        var details = ReservedParameterDescriptorProjector.Project(EveryReservedName, Describe(providerName))
+            .Where(d => d.Name is WorkloadParameterResolver.LoadBalancerIpParameterName
+                or WorkloadParameterResolver.ExternalTrafficPolicyParameterName
+                or WorkloadParameterResolver.ServiceAnnotationsParameterName)
+            .ToList();
+
+        details.Should().HaveCount(3).And.OnlyContain(d => d.Renderable == rendered && d.ProviderApplicable == rendered);
     }
 
     private static WorkloadProviderDescriptor Describe(string name) => name switch

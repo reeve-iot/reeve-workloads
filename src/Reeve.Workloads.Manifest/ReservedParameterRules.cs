@@ -44,6 +44,13 @@ internal static class ReservedParameterRules
                 DeploymentValidationCodes.ReservedParameterOverride));
         }
 
+        if (WorkloadReservedParameters.IsExternalServiceParameter(p.Name) && p.Default is not null)
+        {
+            errs.Add(new($"{path}.parameters[{index}]",
+                $"parameter '{p.Name}' may not declare a default: how a workload's ports are published outside is the operator's choice.",
+                DeploymentValidationCodes.ReservedParameterOverride));
+        }
+
         RejectSecondSuggestion(workload, p, index, path, errs);
 
         if (p.Name.StartsWith("existingClaim.", StringComparison.Ordinal) && p.Default is not null)

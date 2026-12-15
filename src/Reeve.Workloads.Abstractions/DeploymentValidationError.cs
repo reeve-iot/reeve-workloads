@@ -222,6 +222,17 @@ public static class DeploymentValidationCodes
     /// synthesize the same indexed keys twice with conflicting maxCounts; only this rule (keyed on the slot list) catches it.</summary>
     public const string DuplicateDeviceParameter = "DEPLOYMENT_DUPLICATE_DEVICE_PARAMETER";
 
+    /// <summary>A <c>privileges.deviceResources[].parameter</c> resolved to something other than a declared <c>text</c>
+    /// parameter: the extended resource's name comes from an operator-supplied text value.</summary>
+    public const string DeviceResourceParameterNotText = "DEPLOYMENT_DEVICE_RESOURCE_PARAMETER_NOT_TEXT";
+
+    /// <summary>Two <c>privileges.deviceResources[]</c> entries bind the same parameter.</summary>
+    public const string DuplicateDeviceResource = "DEPLOYMENT_DUPLICATE_DEVICE_RESOURCE";
+
+    /// <summary>A <c>privileges.deviceResources[]</c> parameter declares a default. Which device plugin grants the device
+    /// is the operator's choice, so a release cannot ask for one on its own.</summary>
+    public const string DeviceResourceParameterDefault = "DEPLOYMENT_DEVICE_RESOURCE_PARAM_DEFAULT";
+
     /// <summary>An <c>env[].from</c> bound to the declared key of a <c>maxCount &gt; 1</c> device slot, which
     /// renders EMPTY: above one device the chosen paths live only in the synthesized indexed keys.</summary>
     public const string EnvBoundToMultiDeviceSlot = "DEPLOYMENT_ENV_BOUND_TO_MULTI_DEVICE_SLOT";

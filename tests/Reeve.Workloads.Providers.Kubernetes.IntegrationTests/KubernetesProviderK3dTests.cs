@@ -153,6 +153,66 @@ public sealed class KubernetesProviderK3dTests
     }
 
     [Fact]
+    public async Task An_external_service_is_published_changed_and_removed_while_the_cluster_service_stays()
+    {
+        var kubeconfig = KubeconfigPath;
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(kubeconfig),
+            "Set REEVE_E2E_KUBECONFIG=<kubeconfig> to run the live-cluster e2e.");
+
+        var instanceId = Guid.NewGuid();
+        var inst8 = instanceId.ToString("N")[..8];
+        var baseSpec = BuildSpec(instanceId, inst8);
+        var ports = new List<ResolvedPort>
+        {
+            new() { Name = "api", Port = 8080, Protocol = "tcp" },
+            new() { Name = "media", Port = 8189, Protocol = "udp", External = true },
+        };
+        WorkloadDesiredSpec WithExternal(ResolvedExternalService? external, string hash)
+            => baseSpec with { Network = new ResolvedNetwork { Ports = ports, External = external }, SpecHash = hash };
+
+        var reference = WorkloadRef.FromDesiredSpec(baseSpec);
+        var selector = LabelSelectorFor(instanceId);
+        var externalName = baseSpec.ResourceName + "-external";
+        var provider = BuildProvider(kubeconfig!);
+        using var raw = RawClient(kubeconfig!);
+        var ct = TestCt();
+
+        try
+        {
+            (await provider.ApplyAsync(WithExternal(new ResolvedExternalService { Type = "NodePort" }, "e2eext0001"), null, ct))
+                .Succeeded.Should().BeTrue();
+
+            var nodePort = await raw.CoreV1.ReadNamespacedServiceAsync(externalName, Namespace, cancellationToken: ct);
+            nodePort.Spec.Type.Should().Be("NodePort");
+            nodePort.Spec.Ports.Should().ContainSingle().Which.NodePort.Should().BeGreaterThan(0);
+            nodePort.Spec.Ports[0].Protocol.Should().Be("UDP");
+
+            (await provider.ApplyAsync(WithExternal(new ResolvedExternalService
+                {
+                    Type = "LoadBalancer",
+                    ExternalTrafficPolicy = "Local",
+                    Annotations = new Dictionary<string, string> { ["reeve-e2e.example.com/pool"] = "media" },
+                }, "e2eext0002"), null, ct))
+                .Succeeded.Should().BeTrue();
+
+            var loadBalancer = await raw.CoreV1.ReadNamespacedServiceAsync(externalName, Namespace, cancellationToken: ct);
+            loadBalancer.Spec.Type.Should().Be("LoadBalancer");
+            loadBalancer.Spec.ExternalTrafficPolicy.Should().Be("Local");
+            loadBalancer.Metadata.Annotations.Should().Contain("reeve-e2e.example.com/pool", "media");
+
+            (await provider.ApplyAsync(WithExternal(null, "e2eext0003"), null, ct)).Succeeded.Should().BeTrue();
+
+            (await raw.CoreV1.ListNamespacedServiceAsync(Namespace, labelSelector: selector, cancellationToken: ct))
+                .Items.Select(service => service.Metadata.Name)
+                .Should().Equal([baseSpec.ResourceName], "turning the external service off deletes it and keeps the cluster one");
+        }
+        finally
+        {
+            await SafeTeardownAsync(provider, reference);
+        }
+    }
+
+    [Fact]
     public async Task Preflight_reports_api_reachable_and_flags_topology_bound_default_storageclass()
     {
         var kubeconfig = KubeconfigPath;

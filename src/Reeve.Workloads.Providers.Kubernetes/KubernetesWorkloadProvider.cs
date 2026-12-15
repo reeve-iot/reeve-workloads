@@ -390,7 +390,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         {
             await _objectClient
                 .DeleteOtherWorkloadKindsAsync(
-                    run.Client, run.Namespace, DefaultWorkloadResourceNamer.Instance.InstanceSelectorLabels(run.Spec.InstanceId), keptKind, cancellationToken)
+                    run.Client, run.Namespace, KubernetesWorkloadRenderer.InstanceSelector(run.Spec).AsReadOnly(), keptKind, cancellationToken)
                 .ConfigureAwait(false);
             return null;
         }
@@ -427,10 +427,52 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
             }
         }
 
-        return rendered.Service is { } service
-            ? await ApplyObjectAsync(run, KubernetesObjectKind.Service, service.Metadata?.Name ?? resourceName, service, cancellationToken)
-                .ConfigureAwait(false)
-            : null;
+        var services = new[] { rendered.Service, rendered.ExternalService }.OfType<k8s.Models.V1Service>().ToList();
+        foreach (var service in services)
+        {
+            if (await ApplyObjectAsync(run, KubernetesObjectKind.Service, service.Metadata?.Name ?? resourceName, service, cancellationToken)
+                    .ConfigureAwait(false) is { } serviceFail)
+            {
+                return serviceFail;
+            }
+        }
+
+        return await DeleteUnrenderedServicesAsync(run, services.Select(s => s.Metadata?.Name ?? resourceName).ToList(), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static Dictionary<string, string> OwnedServiceSelector(WorkloadDesiredSpec spec)
+    {
+        var selector = new Dictionary<string, string>(KubernetesWorkloadRenderer.InstanceSelector(spec), StringComparer.Ordinal);
+        if (spec.Labels.TryGetValue(WorkloadResourceLabels.InstallationLabelKey, out var installation))
+        {
+            selector[WorkloadResourceLabels.InstallationLabelKey] = installation;
+        }
+
+        return selector;
+    }
+
+    private async Task<WorkloadApplyResult?> DeleteUnrenderedServicesAsync(
+        ApplyRun run, IReadOnlyCollection<string> keptNames, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _objectClient
+                .DeleteUnrenderedServicesAsync(
+                    run.Client, run.Namespace, OwnedServiceSelector(run.Spec), keptNames, cancellationToken)
+                .ConfigureAwait(false);
+            return null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Removing the Services this workload no longer renders failed for instance {InstanceId}.", run.Spec.InstanceId);
+            return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable,
+                "could not remove the Services this workload no longer publishes");
+        }
     }
 
     private async Task<WorkloadApplyResult?> ApplyScanJobsAsync(ApplyRun run, CancellationToken cancellationToken)
@@ -444,7 +486,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         var currentRunLabel = WorkloadResourceNaming.ScanRunLabelValue(spec.PendingScanRunId);
         await _objectClient
             .DeleteScanJobsByLabelAsync(
-                run.Client, run.Namespace, DefaultWorkloadResourceNamer.Instance.InstanceSelectorLabels(spec.InstanceId), currentRunLabel, cancellationToken)
+                run.Client, run.Namespace, KubernetesWorkloadRenderer.InstanceSelector(spec).AsReadOnly(), currentRunLabel, cancellationToken)
             .ConfigureAwait(false);
 
         foreach (var job in run.Rendered.Jobs)

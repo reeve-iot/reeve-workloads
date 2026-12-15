@@ -158,6 +158,20 @@ public sealed class SpecNetworkDocument
     public bool Ipv6Required { get; init; }
 
     public List<SpecPortDocument> Ports { get; init; } = [];
+
+    /// <summary>Nullable so older rows omit it; null when no external Service is published.</summary>
+    public SpecExternalServiceDocument? External { get; init; }
+}
+
+public sealed class SpecExternalServiceDocument
+{
+    public string Type { get; init; } = string.Empty;
+
+    public string? LoadBalancerIp { get; init; }
+
+    public string? ExternalTrafficPolicy { get; init; }
+
+    public List<WorkloadStringPairDocument> Annotations { get; init; } = [];
 }
 
 public sealed class SpecPortDocument
@@ -169,6 +183,9 @@ public sealed class SpecPortDocument
     public string Protocol { get; init; } = string.Empty;
 
     public int? HostPort { get; init; }
+
+    /// <summary>Nullable so older rows omit it; written as true or null, never false.</summary>
+    public bool? External { get; init; }
 }
 
 public sealed class SpecPrivilegesDocument
@@ -204,6 +221,9 @@ public sealed class SpecPrivilegesDocument
     public List<int> DeviceGroupIds { get; init; } = [];
 
     public bool JoinsDeviceGroups { get; init; }
+
+    /// <summary>Nullable so older rows omit it; null when no device-plugin resource is granted.</summary>
+    public List<string>? DeviceResources { get; init; }
 
     public List<SpecHostPathDocument> HostPaths { get; init; } = [];
 

@@ -66,6 +66,16 @@ public enum WorkloadFeature
     /// <summary>More than one replica of a <c>service</c> workload through <c>workload.replicas</c>. Fallback: one replica.</summary>
     [JsonStringEnumMemberName("workload.replicas")]
     Replicas = 14,
+
+    /// <summary>Publishing a workload's external ports through a <c>NodePort</c> or <c>LoadBalancer</c> Service chosen in
+    /// <c>network.externalService</c>. Fallback: the ports are reachable only the way the provider exposes the workload.</summary>
+    [JsonStringEnumMemberName("network.externalService")]
+    ExternalService = 15,
+
+    /// <summary>A device granted by a cluster's device plugin through <c>privileges.deviceResources</c>. Fallback: no
+    /// device is granted.</summary>
+    [JsonStringEnumMemberName("privileges.deviceResources")]
+    DeviceResource = 16,
 }
 
 /// <summary>How a provider supports one <see cref="WorkloadFeature"/>.</summary>
@@ -147,6 +157,8 @@ public static class WorkloadFeatures
         WorkloadFeature.HttpHealth => "health.http",
         WorkloadFeature.PodPatch => "escape.podPatch",
         WorkloadFeature.Replicas => "workload.replicas",
+        WorkloadFeature.ExternalService => "network.externalService",
+        WorkloadFeature.DeviceResource => "privileges.deviceResources",
         _ => throw new ArgumentOutOfRangeException(nameof(feature), feature, "Not a member of the feature catalog."),
     };
 }

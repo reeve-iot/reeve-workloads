@@ -441,6 +441,9 @@ public sealed class ForceAdoptAuthzTests
         public Task DeleteWorkloadByLabelAsync(IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> selectorLabels, bool retainPvc, CancellationToken ct)
             => Task.CompletedTask;
 
+        public Task DeleteUnrenderedServicesAsync(IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> selectorLabels, IReadOnlyCollection<string> keptNames, CancellationToken ct)
+            => Task.CompletedTask;
+
         public Task DeleteOtherWorkloadKindsAsync(IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> selectorLabels, KubernetesObjectKind keptKind, CancellationToken ct)
             => Task.CompletedTask;
 

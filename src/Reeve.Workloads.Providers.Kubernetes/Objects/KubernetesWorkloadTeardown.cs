@@ -69,6 +69,27 @@ internal static class KubernetesWorkloadTeardown
         }
     }
 
+    public static async Task DeleteServicesExceptAsync(
+        IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> selectorLabels, IReadOnlyCollection<string> keptNames, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(selectorLabels);
+        ArgumentNullException.ThrowIfNull(keptNames);
+
+        var labelSelector = KubernetesApiCalls.LabelSelector(selectorLabels);
+        var services = await client.CoreV1.ListNamespacedServiceAsync(@namespace, labelSelector: labelSelector, cancellationToken: ct).ConfigureAwait(false);
+        foreach (var s in services?.Items ?? Enumerable.Empty<V1Service>())
+        {
+            var name = s.Metadata?.Name;
+            if (name is null || keptNames.Contains(name, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            await KubernetesApiCalls.IgnoreNotFound(() => client.CoreV1.DeleteNamespacedServiceAsync(name, @namespace, cancellationToken: ct)).ConfigureAwait(false);
+        }
+    }
+
     public static async Task DeleteScanJobsAsync(
         IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> selectorLabels, string? exceptRunId, CancellationToken ct)
     {

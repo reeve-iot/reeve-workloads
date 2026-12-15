@@ -68,8 +68,18 @@ internal static partial class WorkloadDocumentMapper
                         Port = port.Port,
                         Protocol = port.Protocol,
                         HostPort = port.HostPort,
+                        External = port.External == true,
                     })
                     .ToList(),
+                External = network.External is { } external
+                    ? new ResolvedExternalService
+                    {
+                        Type = external.Type,
+                        LoadBalancerIp = external.LoadBalancerIp,
+                        ExternalTrafficPolicy = external.ExternalTrafficPolicy,
+                        Annotations = external.Annotations.ToDictionary(pair => pair.Key, pair => pair.Value ?? string.Empty, StringComparer.Ordinal),
+                    }
+                    : null,
             }
             : null,
         Privileges = document.Privileges is { } privileges
@@ -87,6 +97,7 @@ internal static partial class WorkloadDocumentMapper
                 DevicePaths = [.. privileges.DevicePaths],
                 DeviceGroupIds = [.. privileges.DeviceGroupIds],
                 JoinsDeviceGroups = privileges.JoinsDeviceGroups,
+                DeviceResources = [.. privileges.DeviceResources ?? []],
                 HostPaths = privileges.HostPaths
                     .Select(path => new ResolvedHostPath { HostPath = path.HostPath, MountPath = path.MountPath })
                     .ToList(),
@@ -327,8 +338,21 @@ internal static partial class WorkloadDocumentMapper
                         Port = port.Port,
                         Protocol = port.Protocol,
                         HostPort = port.HostPort,
+                        External = port.External ? true : null,
                     })
                     .ToList(),
+                External = network.External is { } external
+                    ? new SpecExternalServiceDocument
+                    {
+                        Type = external.Type,
+                        LoadBalancerIp = external.LoadBalancerIp,
+                        ExternalTrafficPolicy = external.ExternalTrafficPolicy,
+                        Annotations = external.Annotations
+                            .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                            .Select(pair => new WorkloadStringPairDocument { Key = pair.Key, Value = pair.Value })
+                            .ToList(),
+                    }
+                    : null,
             }
             : null;
 
@@ -349,6 +373,7 @@ internal static partial class WorkloadDocumentMapper
                 DevicePaths = [.. privileges.DevicePaths],
                 DeviceGroupIds = [.. privileges.DeviceGroupIds],
                 JoinsDeviceGroups = privileges.JoinsDeviceGroups,
+                DeviceResources = privileges.DeviceResources.Count > 0 ? [.. privileges.DeviceResources] : null,
                 HostPaths = privileges.HostPaths
                     .Select(path => new SpecHostPathDocument { HostPath = path.HostPath, MountPath = path.MountPath })
                     .ToList(),

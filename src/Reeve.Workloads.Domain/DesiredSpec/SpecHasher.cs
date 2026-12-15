@@ -202,12 +202,32 @@ public static class SpecHasher
 
         w.WriteStartArray("ports");
         foreach (var port in net.Ports.OrderBy(port => port.Name, StringComparer.Ordinal))
-            WritePort(w, port);
+            WritePort(w, port, net.External is not null);
         w.WriteEndArray();
+
+        if (net.External is { } external)
+            WriteExternalService(w, external);
+
         w.WriteEndObject();
     }
 
-    private static void WritePort(Utf8JsonWriter w, ResolvedPort port)
+    private static void WriteExternalService(Utf8JsonWriter w, ResolvedExternalService external)
+    {
+        w.WriteStartObject("external");
+        w.WriteString("type", external.Type);
+        WriteNullableString(w, "loadBalancerIP", external.LoadBalancerIp);
+        WriteNullableString(w, "externalTrafficPolicy", external.ExternalTrafficPolicy);
+        if (external.Annotations.Count > 0)
+        {
+            w.WriteStartObject("annotations");
+            foreach (var (key, value) in external.Annotations.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+                w.WriteString(key, value);
+            w.WriteEndObject();
+        }
+        w.WriteEndObject();
+    }
+
+    private static void WritePort(Utf8JsonWriter w, ResolvedPort port, bool publishedByService)
     {
         w.WriteStartObject();
         w.WriteString("name", port.Name);
@@ -215,6 +235,8 @@ public static class SpecHasher
         w.WriteString("protocol", port.Protocol);
         if (port.HostPort is { } hostPort)
             w.WriteNumber("hostPort", hostPort);
+        if (port.External && publishedByService)
+            w.WriteBoolean("external", true);
         w.WriteEndObject();
     }
 
@@ -241,6 +263,8 @@ public static class SpecHasher
                 w.WriteNumberValue(gid);
             w.WriteEndArray();
         }
+        if (priv.DeviceResources.Count > 0)
+            WriteSortedStringArray(w, "deviceResources", priv.DeviceResources);
         if (priv.HostPaths.Count > 0)
             WriteHostPaths(w, priv);
         if (priv.NodeLocalState is { } nls)

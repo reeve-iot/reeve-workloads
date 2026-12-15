@@ -95,6 +95,22 @@ public sealed class KubernetesObjectClientLifecycleWireTests
         api.Requests.Should().HaveCount(2);
     }
 
+    [Fact]
+    public async Task Pruning_services_deletes_only_the_instances_services_the_render_no_longer_names()
+    {
+        var api = new RecordingKubernetesApi()
+            .Get(Services, RecordingKubernetesApi.List(Named("res"), Named("res-external"), Named("res-old")))
+            .On(HttpMethod.Delete, Services + "/res-external", HttpStatusCode.OK, "{}")
+            .Fail(HttpMethod.Delete, Services + "/res-old", HttpStatusCode.NotFound);
+
+        await NewClient().DeleteUnrenderedServicesAsync(api.Client(), Ns, Selector, ["res"], CancellationToken.None);
+
+        api.RequestLines.Should().Equal(
+            "GET /api/v1/namespaces/reeve/services?labelSelector=app=matter,reeve-iot.dev/workload-instance=11111111-1111-1111-1111-111111111111&watch=false",
+            "DELETE /api/v1/namespaces/reeve/services/res-external",
+            "DELETE /api/v1/namespaces/reeve/services/res-old");
+    }
+
     [Theory]
     [InlineData("Deployment", new[] { "daemonsets", "jobs" })]
     [InlineData("DaemonSet", new[] { "deployments", "jobs" })]

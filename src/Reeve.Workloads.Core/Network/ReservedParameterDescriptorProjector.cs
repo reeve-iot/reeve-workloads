@@ -131,7 +131,56 @@ public static class ReservedParameterDescriptorProjector
             };
         }
 
-        return DescribeSecurity(name, descriptor) ?? descriptor;
+        return DescribeExposure(name, descriptor, provider, applicable) ?? DescribeSecurity(name, descriptor) ?? descriptor;
+    }
+
+    private static WorkloadReservedParameterDescriptor? DescribeExposure(
+        string name, WorkloadReservedParameterDescriptor descriptor, WorkloadProviderDescriptor? provider, bool applicable)
+        => name switch
+        {
+            WorkloadParameterResolver.ExternalServiceParameterName => descriptor with
+            {
+                Default = WorkloadParameterResolver.ExternalServiceNone,
+                EnumValues = ExternalServiceChoices(provider),
+                Hint = "How the ports this workload marks external are reached from outside. 'host' publishes each "
+                    + "on the same port of every host interface (Docker); 'nodePort' and 'loadBalancer' publish them "
+                    + "through a Service of that type (Kubernetes); 'none' keeps them inside.",
+                Renderable = true,
+            },
+            WorkloadParameterResolver.LoadBalancerIpParameterName => descriptor with
+            {
+                Hint = "The address the load balancer should give the external Service. Leave it empty to let the "
+                    + "cluster choose. Only used with 'loadBalancer'.",
+                Renderable = applicable,
+            },
+            WorkloadParameterResolver.ExternalTrafficPolicyParameterName => descriptor with
+            {
+                EnumValues = [.. WorkloadParameterResolver.ExternalTrafficPolicies],
+                Hint = "'Local' keeps the client's address and sends traffic only to nodes that run the workload; "
+                    + "'Cluster' reaches it from every node. Leave it empty for the cluster's default.",
+                Renderable = applicable,
+            },
+            WorkloadParameterResolver.ServiceAnnotationsParameterName => descriptor with
+            {
+                Hint = "Annotations for the external Service, as `key=value` separated by commas, e.g. the address "
+                    + "pool your load balancer reads.",
+                Renderable = applicable,
+            },
+            _ => null,
+        };
+
+    private static List<string> ExternalServiceChoices(WorkloadProviderDescriptor? provider)
+    {
+        var choices = new List<string> { WorkloadParameterResolver.ExternalServiceNone };
+        if (provider is null || provider.Offers(WorkloadFeature.HostPort))
+            choices.Add(WorkloadParameterResolver.ExternalServiceHost);
+        if (provider is null || provider.Offers(WorkloadFeature.ExternalService))
+        {
+            choices.Add(WorkloadParameterResolver.ExternalServiceNodePort);
+            choices.Add(WorkloadParameterResolver.ExternalServiceLoadBalancer);
+        }
+
+        return choices;
     }
 
     private static WorkloadReservedParameterDescriptor? DescribeSecurity(

@@ -689,7 +689,7 @@ internal sealed class KubernetesPatchRevalidator
             ValidateContainerEnv(desired, declaredEnv, c, violations);
             ValidateContainerHooksAndProbes(desired, c, violations);
             ValidateContainerVolumeMounts(pod, hostPathSources, c, violations);
-            ValidateContainerResources(c, violations);
+            ValidateContainerResources(priv, workloadContainer, c, violations);
         }
     }
 
@@ -926,8 +926,12 @@ internal sealed class KubernetesPatchRevalidator
                || sources.All(source => source.ReadOnly);
     }
 
-    private static void ValidateContainerResources(PatchedContainer container, List<string> violations)
+    private static void ValidateContainerResources(
+        ResolvedPrivileges? priv, string workloadContainer, PatchedContainer container, List<string> violations)
     {
+        var deviceResources = container.Regular && string.Equals(container.Name, workloadContainer, StringComparison.Ordinal)
+            ? new HashSet<string>(priv?.DeviceResources ?? [], StringComparer.Ordinal)
+            : [];
         if (container.Resources?.Claims is { Count: > 0 } claims)
         {
             violations.Add($"patch asks for resource claims [{string.Join(", ", claims.Select(c => c.Name))}] on container '{container.Name}' — a dynamic resource claim injects devices the typed schema cannot declare.");
@@ -939,12 +943,19 @@ internal sealed class KubernetesPatchRevalidator
                      ("requests", container.Resources?.Requests),
                  })
         {
-            foreach (var key in quantities?.Keys ?? Enumerable.Empty<string>())
+            foreach (var (key, quantity) in quantities ?? new Dictionary<string, ResourceQuantity>())
             {
-                if (!string.Equals(key, "cpu", StringComparison.Ordinal)
+                if (deviceResources.Contains(key))
+                {
+                    if (quantity?.ToDecimal() != 1m)
+                    {
+                        violations.Add($"patch asks for {quantity} of resource '{key}' under {arm} on container '{container.Name}' — the desired spec grants exactly one.");
+                    }
+                }
+                else if (!string.Equals(key, "cpu", StringComparison.Ordinal)
                     && !string.Equals(key, "memory", StringComparison.Ordinal))
                 {
-                    violations.Add($"patch asks for resource '{key}' under {arm} on container '{container.Name}' — the typed schema declares only cpu and memory, and an extended resource is granted by a device plugin, not by the desired spec.");
+                    violations.Add($"patch asks for resource '{key}' under {arm} on container '{container.Name}' — the typed schema declares only cpu, memory and the device-plugin resources the desired spec grants (privileges.deviceResources).");
                 }
             }
         }

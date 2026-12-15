@@ -210,6 +210,33 @@ public sealed record ResolvedNetwork
     public bool Ipv6Required { get; init; }
     [JsonPropertyName("ports")]
     public IReadOnlyList<ResolvedPort> Ports { get; init; } = [];
+
+    /// <summary>The Service that publishes the <see cref="ResolvedPort.External"/> ports outside the cluster, or null
+    /// when the operator chose none or the provider has no such Service. Hashed only when set.</summary>
+    [JsonPropertyName("external")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ResolvedExternalService? External { get; init; }
+}
+
+/// <summary>An operator-chosen Service publishing a workload's external ports, each on its own number.</summary>
+public sealed record ResolvedExternalService
+{
+    /// <summary>The Service type as Kubernetes spells it: <c>NodePort</c> or <c>LoadBalancer</c>.</summary>
+    [JsonPropertyName("type")]
+    public required string Type { get; init; }
+
+    /// <summary>The address asked of the load balancer, or null for one it picks.</summary>
+    [JsonPropertyName("loadBalancerIP")]
+    public string? LoadBalancerIp { get; init; }
+
+    /// <summary><c>Cluster</c> or <c>Local</c>, or null for the cluster's default.</summary>
+    [JsonPropertyName("externalTrafficPolicy")]
+    public string? ExternalTrafficPolicy { get; init; }
+
+    /// <summary>Annotations for the Service, such as a load balancer's address pool. Order-insensitive, so hashed
+    /// sorted by key.</summary>
+    [JsonPropertyName("annotations")]
+    public IReadOnlyDictionary<string, string> Annotations { get; init; } = new Dictionary<string, string>();
 }
 
 /// <summary>A resolved service port. <see cref="HostPort"/> is set (docker) from the reserved <c>port.{name}.hostPort</c> param.</summary>
@@ -225,6 +252,12 @@ public sealed record ResolvedPort
     /// <summary>Docker host-published port from reserved <c>port.{name}.hostPort</c>; null when not published / k8s.</summary>
     [JsonPropertyName("hostPort")]
     public int? HostPort { get; init; }
+
+    /// <summary>Whether the manifest lets the operator publish this port outside. Hashed only when set and an external
+    /// Service publishes it.</summary>
+    [JsonPropertyName("external")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool External { get; init; }
 }
 
 /// <summary>Resolved privilege surface — paths RESOLVED from their parameters.</summary>
@@ -296,6 +329,11 @@ public sealed record ResolvedPrivileges
     /// whether a GID was found. Deliberately NOT hashed: the GIDs are the rendering input, this is not.</summary>
     [JsonPropertyName("joinsDeviceGroups")]
     public bool JoinsDeviceGroups { get; init; }
+
+    /// <summary>Extended resources a device plugin grants, one of each, resolved from <c>deviceResources[].parameter</c>.
+    /// Order-insensitive, so hashed sorted, and only when not empty.</summary>
+    [JsonPropertyName("deviceResources")]
+    public IReadOnlyList<string> DeviceResources { get; init; } = [];
 
     /// <summary>Resolved READ-ONLY host directory mounts: each pairs a resolved host path with the container
     /// <c>mountPath</c>. Always rendered read-only. Order-insensitive, so hashed sorted.</summary>

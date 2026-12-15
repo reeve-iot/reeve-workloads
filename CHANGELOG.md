@@ -6,6 +6,36 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.9.0 - 2026-12-15
+
+A workload can publish the ports it marks external outside its provider's network, as host ports on Docker or
+through a NodePort or LoadBalancer Service on Kubernetes, and can ask Kubernetes for a device plugin's resource
+without running privileged. A workload that uses neither keeps its spec hash, so nothing is applied again after the
+upgrade; the new migration only refreshes the model snapshot.
+
+### Added
+
+- A port can be marked `"external": true`. A workload with such a port gets the reserved `network.externalService`
+  parameter (`none`, `host`, `nodePort` or `loadBalancer`, `none` by default), which a manifest may not default.
+  `host` publishes each external port on the same number on every host interface on Docker. `nodePort` and
+  `loadBalancer` render a second Service, `{resourceName}-external`, with only the external ports on Kubernetes,
+  shaped by `network.loadBalancerIP`, `network.externalTrafficPolicy` and `network.serviceAnnotations`. A choice the
+  provider cannot render falls back and is reported as `network.hostPort` or the new `network.externalService`
+  feature. `host` together with a `port.{name}.hostPort` on an external port is refused.
+- `privileges.deviceResources` names text parameters in which the operator enters a device plugin's extended
+  resource, such as `gpu.intel.com/i915`. Kubernetes gives the workload container a limit of one of each, without
+  privileged mode; Docker and Manual fall back and report the new `privileges.deviceResources` feature. A name
+  without a domain, containing `kubernetes.io/`, starting with `requests.` or whose quota name `requests.<name>` is not
+  a valid key is refused, and a new resource is an escalation of the privilege
+  requirements. An `unsupportedPodPatch` may keep exactly one of each on the workload container.
+- `WorkloadFeature.ExternalService` and `WorkloadFeature.DeviceResource`. The Kubernetes provider declares the first
+  supported and the second as depending on the installation.
+
+### Fixed
+
+- Kubernetes deletes the Services of an instance that the current render no longer names. Before, a workload that
+  dropped its last port kept its Service until teardown.
+
 ## 1.8.0 - 2026-12-15
 
 A provider declares which features it supports, and a workload that asks for one its provider lacks runs with a

@@ -45,6 +45,8 @@ public static class WorkloadPrivilegeRequirementsPolicy
 
             CheckCapabilities(reasons, desired.Capabilities, profile.Capabilities);
             CheckPaths(reasons, nameof(WorkloadPrivilegeRequirements.DevicePaths), desired.DevicePaths, profile.DevicePaths);
+            foreach (var resource in desired.DeviceResources.Where(r => !profile.DeviceResources.Contains(r)).Order(StringComparer.Ordinal))
+                reasons.Add($"{nameof(WorkloadPrivilegeRequirements.DeviceResources)}: desired '{resource}' is not covered.");
             CheckPaths(reasons, nameof(WorkloadPrivilegeRequirements.DbusPaths), desired.DbusPaths, profile.DbusPaths);
             CheckPaths(reasons, nameof(WorkloadPrivilegeRequirements.HostPaths), desired.HostPaths, profile.HostPaths);
 
@@ -96,6 +98,8 @@ public static class WorkloadPrivilegeRequirementsPolicy
                     writer.WriteNumber("fsGroup", fsGroup);
                 WriteSortedSet(writer, "capabilities", profile.Capabilities);
                 WriteSortedSet(writer, "devicePaths", profile.DevicePaths);
+                if (profile.DeviceResources.Count > 0)
+                    WriteSortedSet(writer, "deviceResources", profile.DeviceResources);
                 WriteSortedSet(writer, "dbusPaths", profile.DbusPaths);
                 WriteSortedSet(writer, "hostPaths", profile.HostPaths);
                 if (profile.NodeLocalState is { } nodeLocalState)
@@ -170,6 +174,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
 
             DiffSet(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.Capabilities), old.Capabilities, @new.Capabilities);
             DiffSet(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.DevicePaths), old.DevicePaths, @new.DevicePaths);
+            DiffSet(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.DeviceResources), old.DeviceResources, @new.DeviceResources);
             DiffSet(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.DbusPaths), old.DbusPaths, @new.DbusPaths);
             DiffSet(escalated, narrowed, nameof(WorkloadPrivilegeRequirements.HostPaths), old.HostPaths, @new.HostPaths);
 
@@ -225,6 +230,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
             {
                 Privileged = declared.Privileged || WorkloadDevicePassthrough.NeedsPrivileged(provider, declared.DevicePaths.Count),
                 AppArmorProfile = provider.Offers(WorkloadFeature.AppArmor) ? declared.AppArmorProfile : null,
+                DeviceResources = provider.Offers(WorkloadFeature.DeviceResource) ? declared.DeviceResources : new HashSet<string>(),
             };
         }
 
@@ -270,6 +276,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
                 FsGroup = identity.FsGroup,
                 Capabilities = capabilities,
                 DevicePaths = devicePaths,
+                DeviceResources = CollectDeviceResources(privileges, resolvedParameters),
                 DbusPaths = dbusPaths,
                 HostPaths = hostPaths,
                 NodeLocalState = nodeLocalState,
@@ -336,6 +343,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
                 FsGroup = privileges?.FsGroup,
                 Capabilities = capabilities,
                 DevicePaths = devicePaths,
+                DeviceResources = new HashSet<string>(privileges?.DeviceResources ?? [], StringComparer.Ordinal),
                 DbusPaths = dbusPaths,
                 HostPaths = hostPaths,
                 NodeLocalState = nodeLocalState,
@@ -419,6 +427,23 @@ public static class WorkloadPrivilegeRequirementsPolicy
             narrowed.Add(entry);
         else
             escalated.Add(entry);
+    }
+
+    private static HashSet<string> CollectDeviceResources(
+        WorkloadPrivileges? privileges, IReadOnlyDictionary<string, string> resolvedParameters)
+    {
+        var resources = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var slot in privileges?.DeviceResources ?? [])
+        {
+            if (!string.IsNullOrEmpty(slot.Parameter)
+                && resolvedParameters.TryGetValue(slot.Parameter, out var value)
+                && !string.IsNullOrWhiteSpace(value))
+            {
+                resources.Add(value.Trim());
+            }
+        }
+
+        return resources;
     }
 
     private static HashSet<string> CollectDevicePaths(

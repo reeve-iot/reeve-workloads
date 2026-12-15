@@ -687,6 +687,27 @@
       ]
     },
     {
+      "name": "WorkloadDeviceResource",
+      "kind": "object",
+      "file": "src/Reeve.Workloads.Abstractions/Contracts/Deployment/DeploymentManifest.cs",
+      "properties": [
+        {
+          "wire": "description",
+          "clr": "Description",
+          "kind": "string",
+          "required": false,
+          "nullable": true
+        },
+        {
+          "wire": "parameter",
+          "clr": "Parameter",
+          "kind": "string",
+          "required": true,
+          "nullable": false
+        }
+      ]
+    },
+    {
       "name": "WorkloadDisclosure",
       "kind": "object",
       "file": "src/Reeve.Workloads.Abstractions/Contracts/Workloads/WorkloadDeviceDiscoveryContracts.cs",
@@ -1754,6 +1775,13 @@
       "file": "src/Reeve.Workloads.Abstractions/Contracts/Deployment/DeploymentManifest.cs",
       "properties": [
         {
+          "wire": "external",
+          "clr": "External",
+          "kind": "boolean",
+          "required": false,
+          "nullable": false
+        },
+        {
           "wire": "name",
           "clr": "Name",
           "kind": "string",
@@ -1917,6 +1945,13 @@
         {
           "wire": "capabilities",
           "clr": "Capabilities",
+          "kind": "array",
+          "required": false,
+          "nullable": false
+        },
+        {
+          "wire": "deviceResources",
+          "clr": "DeviceResources",
           "kind": "array",
           "required": false,
           "nullable": false
