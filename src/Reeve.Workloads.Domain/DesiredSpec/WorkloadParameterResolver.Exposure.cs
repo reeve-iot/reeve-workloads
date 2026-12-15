@@ -82,8 +82,7 @@ public static partial class WorkloadParameterResolver
     public static string? DescribeInvalidDeviceResource(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        var slash = name.IndexOf('/');
-        if (slash < 0)
+        if (!name.Contains('/', StringComparison.Ordinal))
             return "a device plugin's resource is named with its domain, as in gpu.intel.com/i915; cpu, memory and hugepages are not devices.";
         if (WorkloadNodeSelectorGrammar.DescribeInvalidKey(name) is { } reason)
             return reason;
@@ -91,7 +90,6 @@ public static partial class WorkloadParameterResolver
             return "a resource name may not start with 'requests.', which Kubernetes reserves for quotas.";
         if (WorkloadNodeSelectorGrammar.DescribeInvalidKey("requests." + name) is { } quotaReason)
             return $"its quota name 'requests.{name}' is not valid: {quotaReason}";
-        var prefix = name[..slash];
         if (name.Contains("kubernetes.io/", StringComparison.Ordinal))
             return "names under kubernetes.io are Kubernetes' own resources, not a device plugin's.";
         return null;
