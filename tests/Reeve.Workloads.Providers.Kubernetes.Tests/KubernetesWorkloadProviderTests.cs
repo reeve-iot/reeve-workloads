@@ -437,6 +437,29 @@ public sealed class KubernetesWorkloadProviderTests
     }
 
     [Fact]
+    public async Task Apply_prunes_only_services_carrying_the_rendered_instance_and_installation_labels()
+    {
+        var objectClient = new FakeObjectClient();
+        var provider = Build(objectClient, new RecordingCredentialPort());
+        var spec = Spec(kind: WorkloadKind.Service);
+        spec = spec with
+        {
+            Labels = new Dictionary<string, string>(spec.Labels)
+            {
+                [WorkloadResourceLabels.InstanceLabelKey] = spec.InstanceId.ToString("N"),
+            },
+        };
+
+        await provider.ApplyAsync(spec, progress: null);
+
+        objectClient.ServicePruneSelectors.Should().ContainSingle().Which.Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            [WorkloadResourceLabels.InstanceLabelKey] = spec.InstanceId.ToString("N"),
+            [WorkloadResourceLabels.InstallationLabelKey] = spec.Labels[WorkloadResourceLabels.InstallationLabelKey],
+        });
+    }
+
+    [Fact]
     public async Task Apply_fails_when_a_service_no_longer_rendered_cannot_be_removed()
     {
         var objectClient = new FakeObjectClient { ThrowOnServicePrune = true };
@@ -2069,6 +2092,8 @@ public sealed class KubernetesWorkloadProviderTests
 
         public bool ThrowOnServicePrune { get; init; }
 
+        public List<IReadOnlyDictionary<string, string>> ServicePruneSelectors { get; } = new();
+
         public Task DeleteUnrenderedServicesAsync(IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> selectorLabels, IReadOnlyCollection<string> keptNames, CancellationToken ct)
         {
             if (ThrowOnServicePrune)
@@ -2077,6 +2102,7 @@ public sealed class KubernetesWorkloadProviderTests
             }
 
             KeptServiceNames.Add(keptNames);
+            ServicePruneSelectors.Add(selectorLabels);
             return Task.CompletedTask;
         }
 

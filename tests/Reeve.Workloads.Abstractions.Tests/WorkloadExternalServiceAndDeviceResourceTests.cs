@@ -237,6 +237,8 @@ public sealed class WorkloadExternalServiceAndDeviceResourceTests
     [InlineData("kubernetes.io/gpu")]
     [InlineData("example.kubernetes.io/gpu")]
     [InlineData("gpu.intel.com/i 915")]
+    [InlineData("requests.example.com/gpu")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddd.io/gpu")]
     public void A_device_resource_that_is_not_an_extended_resource_name_is_refused(string value)
     {
         var act = () => WorkloadParameterResolver.Resolve(WithGpuResource(), Values(("gpuResource", value)), StandInProviders.Kubernetes);

@@ -87,6 +87,10 @@ public static partial class WorkloadParameterResolver
             return "a device plugin's resource is named with its domain, as in gpu.intel.com/i915; cpu, memory and hugepages are not devices.";
         if (WorkloadNodeSelectorGrammar.DescribeInvalidKey(name) is { } reason)
             return reason;
+        if (name.StartsWith("requests.", StringComparison.Ordinal))
+            return "a resource name may not start with 'requests.', which Kubernetes reserves for quotas.";
+        if (WorkloadNodeSelectorGrammar.DescribeInvalidKey("requests." + name) is { } quotaReason)
+            return $"its quota name 'requests.{name}' is not valid: {quotaReason}";
         var prefix = name[..slash];
         if (string.Equals(prefix, "kubernetes.io", StringComparison.Ordinal)
             || prefix.EndsWith(".kubernetes.io", StringComparison.Ordinal))

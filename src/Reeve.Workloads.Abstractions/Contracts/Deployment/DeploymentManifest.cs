@@ -186,9 +186,8 @@ public sealed record WorkloadPort
     [JsonPropertyName("protocol")]
     public required string Protocol { get; init; }
 
-    /// <summary>Whether the operator may publish this port outside the cluster or host through the reserved
-    /// <c>network.externalService</c> parameter. A port without it is reachable only the way the provider exposes the
-    /// workload to its own network, whatever the operator chooses.</summary>
+    /// <summary>Whether the reserved <c>network.externalService</c> parameter publishes this port outside the cluster
+    /// or host. It does not govern <c>port.{name}.hostPort</c>, which publishes a named port on its own.</summary>
     [JsonPropertyName("external")]
     public bool External { get; init; }
 }

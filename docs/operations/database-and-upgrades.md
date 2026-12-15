@@ -111,3 +111,9 @@ rollout.
 Restore a backup of the `workloads` schema taken before the upgrade, then deploy the previous build. The stored
 password parameters are ciphertext under the Data Protection keys (see
 [host setup](host-setup.md#what-a-host-supplies)), so keep the key ring with the backup.
+
+A build older than 1.9.0 neither renders nor removes the external Service of a workload published with
+`network.externalService` `nodePort` or `loadBalancer`. Before rolling back past 1.9.0, set it to `none` on each such
+workload and let the apply remove the `{resourceName}-external` Service, or delete those Services yourself, and check
+that no load balancer still routes to the workload. Otherwise the Service keeps selecting the workload's pods after
+the rollback.

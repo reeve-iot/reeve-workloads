@@ -441,6 +441,17 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
             .ConfigureAwait(false);
     }
 
+    private static Dictionary<string, string> OwnedServiceSelector(WorkloadDesiredSpec spec)
+    {
+        var selector = new Dictionary<string, string>(KubernetesWorkloadRenderer.InstanceSelector(spec), StringComparer.Ordinal);
+        if (spec.Labels.TryGetValue(WorkloadResourceLabels.InstallationLabelKey, out var installation))
+        {
+            selector[WorkloadResourceLabels.InstallationLabelKey] = installation;
+        }
+
+        return selector;
+    }
+
     private async Task<WorkloadApplyResult?> DeleteUnrenderedServicesAsync(
         ApplyRun run, IReadOnlyCollection<string> keptNames, CancellationToken cancellationToken)
     {
@@ -448,7 +459,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         {
             await _objectClient
                 .DeleteUnrenderedServicesAsync(
-                    run.Client, run.Namespace, DefaultWorkloadResourceNamer.Instance.InstanceSelectorLabels(run.Spec.InstanceId), keptNames, cancellationToken)
+                    run.Client, run.Namespace, OwnedServiceSelector(run.Spec), keptNames, cancellationToken)
                 .ConfigureAwait(false);
             return null;
         }
