@@ -9,7 +9,7 @@ namespace Reeve.Workloads.Manifest;
 internal static class WorkloadNetworkParser
 {
     private static readonly HashSet<string> NetworkKeys = new(StringComparer.Ordinal) { "hostNetwork", "mdns", "ipv6Required", "ports", "attachments" };
-    private static readonly HashSet<string> PortKeys = new(StringComparer.Ordinal) { "name", "port", ProtocolKey };
+    private static readonly HashSet<string> PortKeys = new(StringComparer.Ordinal) { "name", "port", ProtocolKey, "external" };
     private static readonly HashSet<string> NetworkAttachmentSlotKeys = new(StringComparer.Ordinal) { ParameterKey, DescriptionKey };
 
     internal static WorkloadNetwork? Parse(JsonElement wl, string parent, List<DeploymentValidationError> errs)
@@ -63,7 +63,9 @@ internal static class WorkloadNetworkParser
                 $"Port name '{name}' must be an IANA_SVC_NAME: 1–15 characters of lowercase letters, digits and '-', at least one letter, no leading, trailing or consecutive '-'.",
                 DeploymentValidationCodes.InvalidPortName));
 
-        return new WorkloadPort { Name = name, Port = port, Protocol = protocol };
+        var external = ReadOptionalBoolChecked(p, "external", $"{pPath}.external", errs);
+
+        return new WorkloadPort { Name = name, Port = port, Protocol = protocol, External = external };
     }
 
     private static List<WorkloadNetworkAttachmentSlot> ParseAttachments(JsonElement net, string path, List<DeploymentValidationError> errs)

@@ -225,6 +225,15 @@ or use `connectionMode: remoteKubeconfig`.
 - Devices. A workload that binds a device runs privileged, so its namespace needs the Pod Security Admission level
   `privileged`. Under `baseline` or `restricted` the pod is refused, and the `psa-enforcement` preflight check says
   so.
+- Device-plugin resources. A workload that declares `privileges.deviceResources` asks for one of each resource the
+  operator names, such as `gpu.intel.com/i915`, without privileged mode. The cluster needs that vendor's device plugin;
+  without it the pod stays `Pending` because no node offers the resource.
+- External Services. `network.externalService` set to `nodePort` or `loadBalancer` renders a second Service,
+  `{resourceName}-external`, with only the ports the manifest marks external. A `LoadBalancer` Service needs a load
+  balancer in the cluster (a cloud controller, MetalLB, or k3s ServiceLB); without one its external address stays
+  pending. `network.loadBalancerIP` is passed as `spec.loadBalancerIP`, which some implementations ignore in favour of
+  an annotation; set that annotation in `network.serviceAnnotations` instead. `Local` traffic policy keeps the
+  client's address and reaches only nodes that run the pod.
 - Storage classes. The preflight warns (`storageclass-topology`) when a volume's class is topology-bound
   (`WaitForFirstConsumer`, such as k3s `local-path`). The claim pins to the node where the pod first schedules, and
   losing that node strands the volume. That is expected on a single node. For high availability, use a network or

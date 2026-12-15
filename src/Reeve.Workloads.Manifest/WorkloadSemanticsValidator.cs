@@ -27,6 +27,12 @@ internal sealed class WorkloadSemanticsValidator
         DeploymentValidationCodes.NetworkAttachmentParameterType, DeploymentValidationCodes.NetworkAttachmentParameterMissing,
         DeploymentValidationCodes.NetworkAttachmentDuplicateParameter);
 
+    private static readonly ParameterSlot DeviceResourceSlot = new(
+        "device resource", WorkloadParameterType.Text, " (it carries the device plugin's extended resource name)",
+        "with fixed semantics and cannot carry an extended resource name",
+        DeploymentValidationCodes.DeviceResourceParameterNotText, DeploymentValidationCodes.UndeclaredParameterReference,
+        DeploymentValidationCodes.DuplicateDeviceResource);
+
     private static readonly ParameterSlot ConfigMapSlot = new(
         "configMapMount", WorkloadParameterType.Text, " (it carries the operator-created ConfigMap's name)",
         "with fixed semantics and cannot carry a ConfigMap name",
@@ -73,6 +79,9 @@ internal sealed class WorkloadSemanticsValidator
             wl.Privileges?.Devices.Select(d => d.Parameter) ?? [], $"{path}.privileges.devices", DeviceSlot);
         validator.ValidateSlotReferences(
             wl.Privileges?.HostPaths.Select(h => h.Parameter) ?? [], $"{path}.privileges.hostPaths", HostPathSlot);
+        validator.ValidateSlotReferences(
+            wl.Privileges?.DeviceResources.Select(r => r.Parameter) ?? [], $"{path}.privileges.deviceResources", DeviceResourceSlot);
+        validator.RefuseDeviceResourceDefaults();
         validator.ValidateSlotReferences(
             wl.Network?.Attachments.Select(a => a.Parameter) ?? [], $"{path}.network.attachments", NetworkAttachmentSlot);
         validator.ValidateConfigMapReferences();
@@ -144,6 +153,23 @@ internal sealed class WorkloadSemanticsValidator
                     errs.Add(new(listPath, $"Duplicate {slot.Noun} parameter '{param}'.", duplicateCode));
             }
             i++;
+        }
+    }
+
+    private void RefuseDeviceResourceDefaults()
+    {
+        foreach (var slot in workload.Privileges?.DeviceResources ?? [])
+        {
+            if (!string.IsNullOrEmpty(slot.Parameter)
+                && declaredByName.TryGetValue(slot.Parameter, out var decl)
+                && decl.Param.Type == WorkloadParameterType.Text
+                && !string.IsNullOrWhiteSpace(decl.Param.Default))
+            {
+                errs.Add(new(
+                    $"{path}.parameters[{decl.Index}].default",
+                    $"device resource parameter '{slot.Parameter}' may not declare a default: which device plugin grants the device is the operator's choice.",
+                    DeploymentValidationCodes.DeviceResourceParameterDefault));
+            }
         }
     }
 

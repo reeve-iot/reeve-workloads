@@ -67,6 +67,10 @@ internal sealed class KubernetesObjectClient : IKubernetesObjectClient
         IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> selectorLabels, KubernetesObjectKind keptKind, CancellationToken ct)
         => KubernetesWorkloadTeardown.DeleteOtherKindsAsync(client, @namespace, selectorLabels, keptKind, ct);
 
+    public Task DeleteUnrenderedServicesAsync(
+        IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> selectorLabels, IReadOnlyCollection<string> keptNames, CancellationToken ct)
+        => KubernetesWorkloadTeardown.DeleteServicesExceptAsync(client, @namespace, selectorLabels, keptNames, ct);
+
     public Task DeleteScanJobsByLabelAsync(
         IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> selectorLabels, string? exceptRunId, CancellationToken ct)
         => KubernetesWorkloadTeardown.DeleteScanJobsAsync(client, @namespace, selectorLabels, exceptRunId, ct);

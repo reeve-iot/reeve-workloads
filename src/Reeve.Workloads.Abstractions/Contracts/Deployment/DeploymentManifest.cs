@@ -185,6 +185,12 @@ public sealed record WorkloadPort
 
     [JsonPropertyName("protocol")]
     public required string Protocol { get; init; }
+
+    /// <summary>Whether the operator may publish this port outside the cluster or host through the reserved
+    /// <c>network.externalService</c> parameter. A port without it is reachable only the way the provider exposes the
+    /// workload to its own network, whatever the operator chooses.</summary>
+    [JsonPropertyName("external")]
+    public bool External { get; init; }
 }
 
 /// <summary>Privilege escalation surface — each field is a privilege requirement. <see cref="FsGroup"/> is the one
@@ -237,6 +243,12 @@ public sealed record WorkloadPrivileges
     /// <summary>Host character devices from device-path parameters, whose values are constrained to <c>/dev</c>.</summary>
     [JsonPropertyName("devices")]
     public IReadOnlyList<WorkloadDevice> Devices { get; init; } = [];
+
+    /// <summary>Devices granted by a cluster's device plugin, each named by a text parameter the operator fills with
+    /// the plugin's extended resource (for example <c>gpu.intel.com/i915</c>). The workload asks for one of each. A
+    /// provider without device plugins falls back to granting none and reports so.</summary>
+    [JsonPropertyName("deviceResources")]
+    public IReadOnlyList<WorkloadDeviceResource> DeviceResources { get; init; } = [];
 
     /// <summary>Read-only host directory mounts for host-inspecting system services. Read-only is ALWAYS true by
     /// contract, and each host path comes from a parameter constrained to the safe root allowlist.</summary>
@@ -297,6 +309,19 @@ public sealed record WorkloadDevice
     /// <summary>Whether the container joins the device's owning group.</summary>
     [JsonPropertyName("group")]
     public WorkloadDeviceGroup Group { get; init; } = WorkloadDeviceGroup.None;
+}
+
+/// <summary>A device-plugin grant bound to a text parameter that names the extended resource.</summary>
+public sealed record WorkloadDeviceResource
+{
+    /// <summary>Name of a declared <c>text</c> parameter carrying the extended resource's name. An empty value asks
+    /// for nothing.</summary>
+    [JsonPropertyName("parameter")]
+    public required string Parameter { get; init; }
+
+    /// <summary>Author prose, rendered quarantined, explaining what the device is for.</summary>
+    [JsonPropertyName("description")]
+    public string? Description { get; init; }
 }
 
 /// <summary>Closed device-class vocabulary, shared with the node hardware inventory's deviceKind.</summary>

@@ -89,6 +89,8 @@ public static partial class WorkloadParameterResolver
             }
 
             EnforceHostPorts(workload, resolved);
+            EnforceExternalService(workload, resolved);
+            EnforceDeviceResources(workload, resolved);
             EnforceConfigMapNames(workload, resolved);
         }
         catch (WorkloadParameterResolutionException ex) when (passwordNames.Contains(ex.ParameterName))

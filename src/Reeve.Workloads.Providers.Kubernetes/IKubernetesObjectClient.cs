@@ -78,6 +78,13 @@ internal interface IKubernetesObjectClient
         KubernetesObjectKind keptKind,
         CancellationToken ct);
 
+    Task DeleteUnrenderedServicesAsync(
+        IKubernetes client,
+        string @namespace,
+        IReadOnlyDictionary<string, string> selectorLabels,
+        IReadOnlyCollection<string> keptNames,
+        CancellationToken ct);
+
     Task DeleteScanJobsByLabelAsync(
         IKubernetes client,
         string @namespace,

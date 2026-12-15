@@ -442,6 +442,35 @@ public sealed class KubernetesPatchRevalidatorTests
             .Should().ContainSingle().Which.Should().Contain("resource claims [gpu]");
 
     [Fact]
+    public void TheSpecsOwnDeviceResource_IsNotAViolation()
+    {
+        var spec = GpuSpec();
+
+        Violations(Rendered(spec), spec).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ADeviceResourceTheSpecDoesNotGrant_IsAViolation()
+        => PatchAndValidate(GpuSpec(),
+                """[{"op":"add","path":"/spec/template/spec/containers/0/resources/limits/nvidia.com~1gpu","value":"1"}]""")
+            .Should().ContainSingle().Which.Should().Contain("resource 'nvidia.com/gpu'");
+
+    [Fact]
+    public void MoreThanOneOfTheSpecsDeviceResource_IsAViolation()
+        => PatchAndValidate(GpuSpec(),
+                """[{"op":"replace","path":"/spec/template/spec/containers/0/resources/limits/gpu.intel.com~1i915","value":"4"}]""")
+            .Should().ContainSingle().Which.Should().Contain("grants exactly one");
+
+    [Fact]
+    public void TheSpecsDeviceResourceOnAnotherContainer_IsAViolation()
+        => PatchAndValidate(GpuSpec(),
+                """[{"op":"add","path":"/spec/template/spec/initContainers","value":[{"name":"probe","image":"reg/img@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","resources":{"limits":{"gpu.intel.com/i915":"1"}}}]}]""")
+            .Should().Contain(v => v.Contains("resource 'gpu.intel.com/i915'") && v.Contains("'probe'"));
+
+    private static WorkloadDesiredSpec GpuSpec()
+        => Spec() with { Privileges = new ResolvedPrivileges { DeviceResources = ["gpu.intel.com/i915"] } };
+
+    [Fact]
     public void TheRenderersOwnEscapedEnvValue_IsNotAViolation()
     {
         var spec = Spec() with

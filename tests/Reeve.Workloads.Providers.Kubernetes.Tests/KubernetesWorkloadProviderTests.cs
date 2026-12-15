@@ -405,6 +405,50 @@ public sealed class KubernetesWorkloadProviderTests
     }
 
     [Fact]
+    public async Task Apply_publishes_the_external_service_and_keeps_both_services()
+    {
+        var objectClient = new FakeObjectClient();
+        var provider = Build(objectClient, new RecordingCredentialPort());
+        var spec = Spec(kind: WorkloadKind.Service, network: new ResolvedNetwork
+        {
+            Ports = [new ResolvedPort { Name = "media", Port = 8189, Protocol = "udp", External = true }],
+            External = new ResolvedExternalService { Type = "LoadBalancer" },
+        });
+
+        var result = await provider.ApplyAsync(spec, progress: null);
+
+        result.Succeeded.Should().BeTrue();
+        objectClient.ApplyAttempts.Where(a => a.Kind == KubernetesObjectKind.Service).Select(a => a.Name)
+            .Should().Equal(spec.ResourceName, spec.ResourceName + "-external");
+        objectClient.KeptServiceNames.Should().ContainSingle()
+            .Which.Should().BeEquivalentTo([spec.ResourceName, spec.ResourceName + "-external"]);
+    }
+
+    [Fact]
+    public async Task Apply_without_ports_keeps_no_service_so_a_previous_one_is_removed()
+    {
+        var objectClient = new FakeObjectClient();
+        var provider = Build(objectClient, new RecordingCredentialPort());
+
+        var result = await provider.ApplyAsync(Spec(kind: WorkloadKind.Service), progress: null);
+
+        result.Succeeded.Should().BeTrue();
+        objectClient.KeptServiceNames.Should().ContainSingle().Which.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Apply_fails_when_a_service_no_longer_rendered_cannot_be_removed()
+    {
+        var objectClient = new FakeObjectClient { ThrowOnServicePrune = true };
+        var provider = Build(objectClient, new RecordingCredentialPort());
+
+        var result = await provider.ApplyAsync(Spec(kind: WorkloadKind.Service), progress: null);
+
+        result.Succeeded.Should().BeFalse();
+        result.Reason.Should().Be(WorkloadApplyReason.ProviderUnreachable);
+    }
+
+    [Fact]
     public async Task Apply_fails_without_applying_the_workload_when_the_previous_kind_cannot_be_removed()
     {
         var objectClient = new FakeObjectClient { ThrowOnOtherKindDelete = true };
@@ -2020,6 +2064,21 @@ public sealed class KubernetesWorkloadProviderTests
         public List<KubernetesObjectKind> OtherKindDeletes { get; } = new();
 
         public bool ThrowOnOtherKindDelete { get; set; }
+
+        public List<IReadOnlyCollection<string>> KeptServiceNames { get; } = new();
+
+        public bool ThrowOnServicePrune { get; init; }
+
+        public Task DeleteUnrenderedServicesAsync(IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> selectorLabels, IReadOnlyCollection<string> keptNames, CancellationToken ct)
+        {
+            if (ThrowOnServicePrune)
+            {
+                throw new InvalidOperationException("connection refused");
+            }
+
+            KeptServiceNames.Add(keptNames);
+            return Task.CompletedTask;
+        }
 
         public Task DeleteOtherWorkloadKindsAsync(IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> selectorLabels, KubernetesObjectKind keptKind, CancellationToken ct)
         {

@@ -153,6 +153,7 @@ internal sealed partial class KubernetesWorkloadRenderer
             DaemonSet = daemonSet,
             Jobs = jobs,
             Service = RenderService(spec, ctx),
+            ExternalService = RenderExternalService(spec, ctx),
             PersistentVolumeClaims = pvcs,
             Secret = RenderSecretShell(spec, ctx),
             ImagePullSecret = RenderImagePullSecretShell(spec, ctx),
@@ -249,7 +250,7 @@ internal sealed partial class KubernetesWorkloadRenderer
             Name = ContainerName(spec),
             Image = spec.Image,
             Env = RenderEnv(spec),
-            Resources = RenderResources(spec.Resources),
+            Resources = RenderResources(spec.Resources, spec.Privileges?.DeviceResources ?? []),
             SecurityContext = RenderSecurityContext(spec.Privileges, spec.AppArmorProfile, spec.ReadOnlyRootFilesystem),
             VolumeMounts = mounts.Count > 0 ? mounts : null,
             LivenessProbe = RenderLivenessProbe(spec.Health),
@@ -460,24 +461,25 @@ internal sealed partial class KubernetesWorkloadRenderer
         return true;
     }
 
-    private static V1ResourceRequirements? RenderResources(ResolvedResources? r)
+    private static V1ResourceRequirements? RenderResources(ResolvedResources? r, IReadOnlyList<string> deviceResources)
     {
-        if (r is null)
-        {
-            return null;
-        }
-
         var requests = new Dictionary<string, ResourceQuantity>();
         var limits = new Dictionary<string, ResourceQuantity>();
 
-        if (Require(ResourceQuantityKind.Cpu, r.RequestsCpu))
-            requests["cpu"] = new ResourceQuantity(r.RequestsCpu);
-        if (Require(ResourceQuantityKind.Memory, r.RequestsMemory))
-            requests["memory"] = new ResourceQuantity(r.RequestsMemory);
-        if (Require(ResourceQuantityKind.Cpu, r.LimitsCpu))
-            limits["cpu"] = new ResourceQuantity(r.LimitsCpu);
-        if (Require(ResourceQuantityKind.Memory, r.LimitsMemory))
-            limits["memory"] = new ResourceQuantity(r.LimitsMemory);
+        if (r is not null)
+        {
+            if (Require(ResourceQuantityKind.Cpu, r.RequestsCpu))
+                requests["cpu"] = new ResourceQuantity(r.RequestsCpu);
+            if (Require(ResourceQuantityKind.Memory, r.RequestsMemory))
+                requests["memory"] = new ResourceQuantity(r.RequestsMemory);
+            if (Require(ResourceQuantityKind.Cpu, r.LimitsCpu))
+                limits["cpu"] = new ResourceQuantity(r.LimitsCpu);
+            if (Require(ResourceQuantityKind.Memory, r.LimitsMemory))
+                limits["memory"] = new ResourceQuantity(r.LimitsMemory);
+        }
+
+        foreach (var deviceResource in deviceResources)
+            limits[deviceResource] = new ResourceQuantity("1");
 
         if (requests.Count == 0 && limits.Count == 0)
         {
@@ -788,6 +790,53 @@ internal sealed partial class KubernetesWorkloadRenderer
         };
     }
 
+
+    internal static string ExternalServiceName(WorkloadDesiredSpec spec)
+        => WorkloadResourceNaming.TruncateForDns(spec.ResourceName + "-external");
+
+    private static V1Service? RenderExternalService(WorkloadDesiredSpec spec, KubernetesRenderContext ctx)
+    {
+        if (spec.Kind == WorkloadKind.ScanPerNode || spec.Network?.External is not { } external)
+        {
+            return null;
+        }
+
+        var ports = spec.Network.Ports
+            .Where(p => p.External)
+            .Select(p => new V1ServicePort
+            {
+                Name = p.Name,
+                Port = p.Port,
+                TargetPort = p.Port,
+                Protocol = ProtocolWire(p.Protocol),
+            })
+            .ToList();
+        if (ports.Count == 0)
+        {
+            return null;
+        }
+
+        var meta = ObjectMeta(spec, ctx, ExternalServiceName(spec));
+        if (external.Annotations.Count > 0)
+        {
+            meta.Annotations = new Dictionary<string, string>(external.Annotations, StringComparer.Ordinal);
+        }
+
+        return new V1Service
+        {
+            ApiVersion = "v1",
+            Kind = "Service",
+            Metadata = meta,
+            Spec = new V1ServiceSpec
+            {
+                Type = external.Type,
+                Selector = InstanceSelector(spec),
+                Ports = ports,
+                LoadBalancerIP = external.LoadBalancerIp,
+                ExternalTrafficPolicy = external.ExternalTrafficPolicy,
+            },
+        };
+    }
 
     private static V1PersistentVolumeClaim RenderPvc(WorkloadDesiredSpec spec, KubernetesRenderContext ctx, ResolvedVolume v)
     {

@@ -80,6 +80,12 @@ it is, and the fallback is reported in the preflight and on the instance
   ConfigMap mounts and `UnsupportedPodPatch` are empty, health is `container`, a per-node workload is a `service`, and
   `Replicas` is 1.
 - The field stays and the provider ignores it: `Resources.RequestsCpu`, `NodeSelector` and a volume's `Size`.
+- `network.externalService` and `privileges.deviceResources` are taken out too: `ResolvedNetwork.External` is null
+  and `ResolvedPrivileges.DeviceResources` is empty. A provider that declares the first publishes the ports whose
+  `ResolvedPort.External` is set through the Service `ResolvedNetwork.External` describes, each on its own number. One
+  that declares the second grants one of each named resource to the workload container, without privileged mode. The
+  `host` choice needs no feature of its own: it arrives as `ResolvedPort.HostPort` equal to the port, under
+  `network.hostPort`.
 - A `scan-per-node` workload keeps its kind and carries a `workload.scanPerNode` degradation. The provider creates
   nothing for it and removes what an earlier spec of the instance left running, and the engine reports the instance
   `Healthy` with the skip as its message.

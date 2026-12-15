@@ -196,8 +196,9 @@ one provider, and the settings choose where new installs land.
 - **Docker** runs workloads as containers on one daemon, so it belongs to a single host replica. It attaches
   workloads to one network, mounts persistent storage as named volumes, hands volumes to the volume group with a
   short-lived helper container, and attaches operator networks in declared order. Per-node workloads, scans per node,
-  operator ConfigMap mounts, `unsupportedPodPatch` and HTTP health checks fall back as
-  [provider features](#provider-features) describe. Registry credentials are never sent to a loopback registry.
+  operator ConfigMap mounts, `unsupportedPodPatch`, HTTP health checks, external Services and device-plugin
+  resources fall back as [provider features](#provider-features) describe. Registry credentials are never sent to a
+  loopback registry.
 - **Kubernetes** applies Secrets, a Deployment, DaemonSet or scan Jobs and a Service with server-side apply, creates
   PersistentVolumeClaims once and only grows them, and watches them by label. Every container gets a hardened security
   context. Under `http` health the workload container gets an `httpGet` liveness probe for the `livenessPath` and a
@@ -222,7 +223,8 @@ one provider, and the settings choose where new installs land.
   change or remove the replica count, the strategy and its rolling limits, or the replica-count annotation a resume
   reads. It connects in-cluster or through a self-contained remote kubeconfig, and it can adopt existing objects
   after disaster recovery.
-  Volumes can grow but never shrink, and a workload that binds a device runs privileged.
+  Volumes can grow but never shrink, and a workload that binds a device runs privileged. A device-plugin resource
+  is granted as a container limit of one instead, without privileged mode.
 - **Manual** creates nothing. The operator deploys from rendered artifacts (Compose, Kubernetes manifests, Helm values),
   and the host's liveness port says whether anything is running. Under `http` health the Kubernetes manifest carries
   the same probes as the Kubernetes provider, Helm values carry them as `livenessProbe`, `readinessProbe` and
@@ -250,12 +252,14 @@ gets the feature back on a provider that has it.
 | `resources.cpuRequest` | Only the CPU limit applies | Docker |
 | `placement.nodeSelector` | The selector is ignored | Docker |
 | `network.hostPort` | The port is not published on the host | Kubernetes, Manual |
+| `network.externalService` | No Service publishes the external ports | Docker, Manual |
 | `security.userNamespace` | The workload runs without a user namespace | Docker, Manual |
 | `security.appArmor` | The runtime's default profile | Manual |
 | `storage.sizedVolumes` | The volume has no size limit | Docker |
 | `config.configMapMounts` | The mount is skipped | Docker |
 | `health.http` | Health follows the container's state | Docker |
 | `escape.podPatch` | The patch is skipped | Docker |
+| `privileges.deviceResources` | No device-plugin resource is requested | Docker, Manual |
 
 A workload also runs one replica, whatever `workload.replicas` asks and whatever the provider, when it mounts a volume
 (a claim is `ReadWriteOnce`, so a second pod could not mount it), binds a device or runs on the host network (a second
@@ -278,11 +282,40 @@ or isolation and a passing note otherwise, and never a blocking error; `Workload
 those of the instance's last desired spec, which the host projects as `WorkloadInstanceSummary.Degradations`; and an
 update intent freezes them with its specs.
 
+### Publishing ports outside
+
+A manifest marks the ports that are meant to be reached from outside with `"external": true`; the others stay on the
+provider's own network. A workload with at least one such port gets the reserved `network.externalService`
+parameter, which the operator sets and a manifest may not default:
+
+| Value | Docker | Kubernetes | Manual |
+| --- | --- | --- | --- |
+| `none` (default) | Nothing is published | Nothing is published | Nothing is published |
+| `host` | Each external port is published on the same number on every host interface | Falls back as `network.hostPort` | Falls back as `network.hostPort` |
+| `nodePort`, `loadBalancer` | Falls back as `network.externalService` | A second Service, `{resourceName}-external`, of that type | Falls back as `network.externalService` |
+
+The second Service holds only the external ports, each on its own number (`port` equals `targetPort`), because a
+workload that announces its address to clients names the port it listens on. The ClusterIP Service keeps every port.
+`network.loadBalancerIP` (with `loadBalancer` only), `network.externalTrafficPolicy` (`Cluster` or `Local`) and
+`network.serviceAnnotations` (`key=value` pairs separated by commas) shape that Service and are refused with `none` or
+`host`. `host` together with a `port.{name}.hostPort` on an external port is refused: one names the host port, the
+other derives it. On every apply Kubernetes deletes the Services of the instance that the render no longer names, so
+switching back to `none` removes the external one.
+
+### Device-plugin resources
+
+`privileges.deviceResources` lists slots, each naming a text parameter in which the operator enters the extended
+resource of a device plugin, such as `gpu.intel.com/i915`. A manifest may not default it. The name must carry a
+domain and may not be under `kubernetes.io`, so `cpu`, `memory` and `hugepages-*` are refused. Kubernetes puts a limit
+of one on the workload container for each, without privileged mode, and the scheduler places the pod on a node whose
+device plugin advertises it. An `unsupportedPodPatch` may keep exactly one of each on that container and may ask for
+no other extended resource. Docker and Manual request nothing and report it.
+
 ## Security model
 
 - Privileges are declared in the manifest, resolved for the chosen provider, and compared with what the operator
-  accepted. A change that widens them (a new device, host network, a patch body, more privileged mode) escalates and
-  needs a new decision. Consent itself belongs to the host; the library only refuses a write whose requirements moved.
+  accepted. A change that widens them (a new device or device-plugin resource, host network, a patch body, more
+  privileged mode) escalates and needs a new decision. Consent itself belongs to the host; the library only refuses a write whose requirements moved.
 - The manifest parser is a closed grammar. Host paths must stay under `/sys`, `/proc`, `/run` or `/var/run`, or at or
   under `/dev/serial` or `/dev/dri`. Device paths must be under `/dev`. Neither may name a container-runtime socket or
   escape with `..`. Image references must be pinned by digest unless the settings allow otherwise.

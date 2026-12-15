@@ -64,6 +64,11 @@ public sealed class KubernetesArtifactRenderer : IWorkloadArtifactRenderer
             documents.Add(objects.Service);
         }
 
+        if (objects.ExternalService is not null)
+        {
+            documents.Add(objects.ExternalService);
+        }
+
         var adoptedClaimNames = spec.Volumes
             .Where(v => v.ExistingClaim && !string.IsNullOrWhiteSpace(v.ResourceName))
             .Select(v => v.ResourceName.Trim())

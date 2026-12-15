@@ -1135,6 +1135,74 @@ public sealed class KubernetesWorkloadRendererTests
         r.Service.Spec.Ports.Should().Contain(p => p.Name == "disc" && p.Port == 5353 && p.Protocol == "UDP");
     }
 
+    private static ResolvedNetwork MediaPorts(ResolvedExternalService? external) => new()
+    {
+        Ports =
+        [
+            new ResolvedPort { Name = "media-udp", Port = 8189, Protocol = "udp", External = true },
+            new ResolvedPort { Name = "media-tcp", Port = 8189, Protocol = "tcp", External = true },
+            new ResolvedPort { Name = "control", Port = 9997, Protocol = "tcp" },
+        ],
+        External = external,
+    };
+
+    [Fact]
+    public void An_external_service_publishes_only_the_external_ports_on_their_own_numbers()
+    {
+        var spec = Spec(kind: WorkloadKind.Service, network: MediaPorts(new ResolvedExternalService
+        {
+            Type = "LoadBalancer",
+            LoadBalancerIp = "192.0.2.10",
+            ExternalTrafficPolicy = "Local",
+            Annotations = new Dictionary<string, string> { ["lb.example.com/pool"] = "media" },
+        }));
+
+        var r = Renderer.Render(spec, Ctx);
+
+        r.Service!.Spec.Type.Should().Be("ClusterIP");
+        r.Service.Spec.Ports.Select(p => p.Name).Should().Equal("media-udp", "media-tcp", "control");
+        var external = r.ExternalService!;
+        external.Metadata.Name.Should().Be(spec.ResourceName + "-external");
+        external.Metadata.Labels.Should().Equal(spec.Labels);
+        external.Metadata.Annotations.Should().Equal(new Dictionary<string, string> { ["lb.example.com/pool"] = "media" });
+        external.Spec.Type.Should().Be("LoadBalancer");
+        external.Spec.LoadBalancerIP.Should().Be("192.0.2.10");
+        external.Spec.ExternalTrafficPolicy.Should().Be("Local");
+        external.Spec.Selector.Should().Equal(r.Service.Spec.Selector);
+        external.Spec.Ports.Select(p => (p.Name, p.Port, p.TargetPort.Value, p.Protocol)).Should().Equal(
+            ("media-udp", 8189, "8189", "UDP"), ("media-tcp", 8189, "8189", "TCP"));
+    }
+
+    [Fact]
+    public void Without_an_external_service_only_the_cluster_service_is_rendered()
+        => Renderer.Render(Spec(kind: WorkloadKind.Service, network: MediaPorts(null)), Ctx).ExternalService.Should().BeNull();
+
+    [Fact]
+    public void A_long_resource_name_keeps_the_external_service_a_valid_dns_name()
+    {
+        var spec = Spec(kind: WorkloadKind.Service, network: MediaPorts(new ResolvedExternalService { Type = "NodePort" })) with
+        {
+            ResourceName = "reeve-wl-" + new string('a', 54),
+        };
+
+        var name = Renderer.Render(spec, Ctx).ExternalService!.Metadata.Name;
+
+        name.Length.Should().BeLessThanOrEqualTo(63);
+        name.Should().NotBe(spec.ResourceName);
+    }
+
+    [Fact]
+    public void A_device_resource_is_limited_to_one_even_without_cpu_or_memory()
+    {
+        var r = Renderer.Render(Spec(kind: WorkloadKind.Service,
+            privileges: new ResolvedPrivileges { DeviceResources = ["gpu.intel.com/i915"] }), Ctx);
+
+        Container(r).Resources.Limits.Should().ContainKey("gpu.intel.com/i915")
+            .WhoseValue.ToString().Should().Be("1");
+        Container(r).Resources.Requests.Should().BeNull();
+        PodSpec(r).Containers.Single().SecurityContext?.Privileged.Should().NotBe(true);
+    }
+
     [Fact]
     public void No_ports_means_no_service()
     {

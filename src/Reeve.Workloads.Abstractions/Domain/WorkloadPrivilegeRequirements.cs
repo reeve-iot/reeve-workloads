@@ -55,6 +55,10 @@ public sealed record WorkloadPrivilegeRequirements
     /// <summary>Required, resolved device paths and/or globs (e.g. <c>/dev/ttyUSB*</c>).</summary>
     public IReadOnlySet<string> DevicePaths { get; init; } = new HashSet<string>();
 
+    /// <summary>Required device-plugin resources (e.g. <c>gpu.intel.com/i915</c>), each granted once. Set-subset
+    /// semantics, compared by exact name.</summary>
+    public IReadOnlySet<string> DeviceResources { get; init; } = new HashSet<string>();
+
     /// <summary>Required, resolved D-Bus socket-dir paths and/or globs (e.g. <c>/run/**</c>).</summary>
     public IReadOnlySet<string> DbusPaths { get; init; } = new HashSet<string>();
 

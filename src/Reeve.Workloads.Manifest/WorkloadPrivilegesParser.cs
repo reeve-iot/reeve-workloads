@@ -10,10 +10,11 @@ internal static class WorkloadPrivilegesParser
 {
     private static readonly HashSet<string> PrivilegesKeys = new(StringComparer.Ordinal)
     {
-        "capabilities", "privileged", "runAsRoot", "fsGroup", "hostDbus", "tunDevice", "callsBackendRest", "devices", "hostPaths", "nodeLocalState",
+        "capabilities", "privileged", "runAsRoot", "fsGroup", "hostDbus", "tunDevice", "callsBackendRest", "devices", "deviceResources", "hostPaths", "nodeLocalState",
     };
     private static readonly HashSet<string> DeviceKeys =
         new(StringComparer.Ordinal) { ParameterKey, "maxCount", "deviceKind", "group" };
+    private static readonly HashSet<string> DeviceResourceKeys = new(StringComparer.Ordinal) { ParameterKey, DescriptionKey };
     private static readonly HashSet<string> HostPathKeys = new(StringComparer.Ordinal) { ParameterKey, MountPathKey, DescriptionKey };
     private static readonly HashSet<string> NodeLocalStateKeys = new(StringComparer.Ordinal) { "subdir", CriticalityKey, DescriptionKey };
 
@@ -27,6 +28,7 @@ internal static class WorkloadPrivilegesParser
 
         var caps = ParseCapabilities(priv, path, errs);
         var devices = ParseDevices(priv, path, errs);
+        var deviceResources = ParseDeviceResources(priv, path, errs);
         var hostPaths = ParseHostPaths(priv, path, errs);
         var nodeLocalState = ParseNodeLocalState(priv, path, errs);
 
@@ -45,6 +47,7 @@ internal static class WorkloadPrivilegesParser
             TunDevice = ReadOptionalBoolChecked(priv, "tunDevice", $"{path}.tunDevice", errs),
             CallsBackendRest = ReadOptionalBoolChecked(priv, "callsBackendRest", $"{path}.callsBackendRest", errs),
             Devices = devices,
+            DeviceResources = deviceResources,
             HostPaths = hostPaths,
             NodeLocalState = nodeLocalState,
         };
@@ -124,6 +127,22 @@ internal static class WorkloadPrivilegesParser
             DeviceKind = ParseDeviceKind(kindText),
             Group = ParseDeviceGroup(groupText) ?? WorkloadDeviceGroup.None,
         };
+    }
+
+    private static List<WorkloadDeviceResource> ParseDeviceResources(JsonElement priv, string path, List<DeploymentValidationError> errs)
+    {
+        var resources = new List<WorkloadDeviceResource>();
+        foreach (var (r, rPath) in ObjectItems(priv, "deviceResources", $"{path}.deviceResources", "device resource", errs))
+        {
+            RejectUnknownKeys(r, rPath, DeviceResourceKeys, errs);
+            var parameter = ReadRequiredString(r, ParameterKey, $"{rPath}.parameter", errs) ?? string.Empty;
+            resources.Add(new WorkloadDeviceResource
+            {
+                Parameter = parameter,
+                Description = ReadOptionalStringChecked(r, DescriptionKey, $"{rPath}.description", errs),
+            });
+        }
+        return resources;
     }
 
     private static List<WorkloadHostPath> ParseHostPaths(JsonElement priv, string path, List<DeploymentValidationError> errs)

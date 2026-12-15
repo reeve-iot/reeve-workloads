@@ -126,7 +126,7 @@ public static partial class WorkloadNodeSelectorGrammar
         return cleaned.Length <= MaxEchoedLength ? cleaned : cleaned[..MaxEchoedLength] + "…";
     }
 
-    private static string? DescribeInvalidKey(string? key)
+    internal static string? DescribeInvalidKey(string? key)
     {
         if (string.IsNullOrEmpty(key))
         {

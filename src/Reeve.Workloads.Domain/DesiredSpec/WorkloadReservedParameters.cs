@@ -51,6 +51,7 @@ internal static class WorkloadReservedParameters
     /// <summary>The feature a reserved name feeds, for the names only some providers apply; null for the rest.</summary>
     internal static WorkloadFeature? FeatureOf(string name)
         => IsHostPortParameter(name) ? WorkloadFeature.HostPort
+            : ExternalServiceDetailNames.Contains(name) ? WorkloadFeature.ExternalService
             : string.Equals(name, WorkloadParameterResolver.UserNamespaceParameterName, StringComparison.Ordinal) ? WorkloadFeature.UserNamespace
             : string.Equals(name, WorkloadParameterResolver.AppArmorProfileParameterName, StringComparison.Ordinal) ? WorkloadFeature.AppArmor
             : string.Equals(name, WorkloadParameterResolver.ReplicasParameterName, StringComparison.Ordinal) ? WorkloadFeature.Replicas
@@ -67,6 +68,14 @@ internal static class WorkloadReservedParameters
         {
             if (!string.IsNullOrEmpty(port.Name))
                 names.Add(new(HostPortParameter(port.Name), WorkloadParameterType.Integer));
+        }
+
+        if (network.Ports.Any(port => port.External && !string.IsNullOrEmpty(port.Name)))
+        {
+            names.Add(new(WorkloadParameterResolver.ExternalServiceParameterName, WorkloadParameterType.Enum));
+            names.Add(new(WorkloadParameterResolver.LoadBalancerIpParameterName, WorkloadParameterType.Text));
+            names.Add(new(WorkloadParameterResolver.ExternalTrafficPolicyParameterName, WorkloadParameterType.Enum));
+            names.Add(new(WorkloadParameterResolver.ServiceAnnotationsParameterName, WorkloadParameterType.Text));
         }
 
         if (network.HostNetwork || network.Attachments.Count > 0)
@@ -112,6 +121,19 @@ internal static class WorkloadReservedParameters
         WorkloadParameterResolver.RunAsGroupParameterName,
         WorkloadParameterResolver.FsGroupParameterName,
     };
+
+    /// <summary>The names that only shape the external Service, applied by a provider that offers one.</summary>
+    internal static readonly IReadOnlySet<string> ExternalServiceDetailNames = new HashSet<string>(StringComparer.Ordinal)
+    {
+        WorkloadParameterResolver.LoadBalancerIpParameterName,
+        WorkloadParameterResolver.ExternalTrafficPolicyParameterName,
+        WorkloadParameterResolver.ServiceAnnotationsParameterName,
+    };
+
+    /// <summary>True for the names that choose and shape how external ports are published.</summary>
+    internal static bool IsExternalServiceParameter(string name)
+        => string.Equals(name, WorkloadParameterResolver.ExternalServiceParameterName, StringComparison.Ordinal)
+            || ExternalServiceDetailNames.Contains(name);
 
     internal static string HostPortParameter(string portName) => $"port.{portName}.hostPort";
 
