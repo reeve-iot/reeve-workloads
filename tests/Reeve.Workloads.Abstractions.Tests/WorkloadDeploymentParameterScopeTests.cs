@@ -134,6 +134,50 @@ public sealed class WorkloadDeploymentParameterScopeTests
         scoped.Keys.Should().BeEquivalentTo("radios[0]", "radios[1]");
     }
 
+    [Fact]
+    public void A_workload_with_an_external_port_keeps_every_external_service_parameter()
+    {
+        var scoped = WorkloadDeploymentParameterScope.ForWorkload(ExternalWorkload(), Values(
+            ("network.externalService", "loadBalancer"),
+            ("network.loadBalancerIP", "192.0.2.10"),
+            ("network.externalTrafficPolicy", "Local"),
+            ("network.serviceAnnotations", "a=b"),
+            ("unknown.key", "x")));
+
+        scoped.Keys.Should().BeEquivalentTo(
+            "network.externalService", "network.loadBalancerIP", "network.externalTrafficPolicy", "network.serviceAnnotations");
+    }
+
+    [Fact]
+    public void The_external_service_parameters_are_dropped_for_a_workload_without_an_external_port()
+        => WorkloadDeploymentParameterScope.ForWorkload(Workload(), Values(("network.externalService", "loadBalancer")))
+            .Should().BeEmpty();
+
+    [Theory]
+    [InlineData("nodeSelector")]
+    [InlineData("resources.limits.memory")]
+    [InlineData("resources.requests.cpu")]
+    public void The_placement_and_resource_overrides_are_kept_for_every_workload(string name)
+        => WorkloadDeploymentParameterScope.ForWorkload(Workload(), Values((name, "v")))
+            .Should().ContainKey(name);
+
+    [Fact]
+    public void A_workload_with_a_volume_keeps_its_size_override_and_not_another_workloads()
+        => WorkloadDeploymentParameterScope.ForWorkload(
+                Workload(volumes: ["data"]), Values(("volumeSize.data", "1Gi"), ("volumeSize.other", "1Gi")))
+            .Keys.Should().BeEquivalentTo("volumeSize.data");
+
+    private static Dictionary<string, string?> Values(params (string Name, string Value)[] values)
+        => values.ToDictionary(v => v.Name, v => (string?)v.Value, StringComparer.Ordinal);
+
+    private static WorkloadManifest ExternalWorkload() => Workload() with
+    {
+        Network = new WorkloadNetwork
+        {
+            Ports = [new WorkloadPort { Name = "media", Port = 8189, Protocol = "UDP", External = true }],
+        },
+    };
+
     private static DeploymentManifest Deployment(params WorkloadManifest[] workloads) =>
         new() { SchemaVersion = 1, Workloads = workloads };
 

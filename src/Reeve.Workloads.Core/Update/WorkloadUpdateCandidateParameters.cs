@@ -27,7 +27,8 @@ internal static class WorkloadUpdateCandidateParameters
         var merged = new Dictionary<string, string?>(stored, StringComparer.Ordinal);
         foreach (var (key, value) in unmasked)
         {
-            if (key.StartsWith("existingClaim.", StringComparison.Ordinal))
+            if (key.StartsWith("existingClaim.", StringComparison.Ordinal)
+                || key.StartsWith(WorkloadDesiredSpecFactory.VolumeSizeOverrideParameterPrefix, StringComparison.Ordinal))
             {
                 continue;
             }

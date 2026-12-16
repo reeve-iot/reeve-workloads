@@ -11,11 +11,11 @@ namespace Reeve.Workloads.Domain.DesiredSpec;
 /// same answer for an install and an update — a name that routes differently between them is a defect.</summary>
 public static class WorkloadDeploymentParameterScope
 {
-    /// <summary>The keys this workload declares, plus the reserved ones it accepts: its own
-    /// <c>existingClaim.{volumeId}</c> bindings, the network pair when it reserves them, and the indexed device
-    /// keys a multi-slot declaration synthesizes. Everything else is dropped.</summary>
-    /// <remarks>The network pair MUST be included where it is reserved, or the operator's choice never persists
-    /// and the re-seed backstop has nothing to read next update.</remarks>
+    /// <summary>The keys this workload declares, plus every reserved name the workload synthesizes (the
+    /// enumeration of <c>WorkloadReservedParameters.For</c>) and the indexed device keys a multi-slot declaration
+    /// synthesizes. Everything else is dropped.</summary>
+    /// <remarks>A reserved name MUST be included, or the operator's choice never persists and the reconcile has
+    /// nothing to read.</remarks>
     public static IReadOnlyDictionary<string, string?> ForWorkload(
         WorkloadManifest workload,
         IReadOnlyDictionary<string, string?> allParameters,
@@ -55,15 +55,10 @@ public static class WorkloadDeploymentParameterScope
             }
         }
 
-        if (ReservesTheNetworkPair(workload))
+        foreach (var (name, _) in WorkloadReservedParameters.For(workload))
         {
-            declaredNames.Add(WorkloadNetworkAttachmentGrammar.NetworkModeParameter);
-            declaredNames.Add(WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter);
+            declaredNames.Add(name);
         }
-        declaredNames.Add(WorkloadParameterResolver.UserNamespaceParameterName);
-        declaredNames.Add(WorkloadParameterResolver.AppArmorProfileParameterName);
-        declaredNames.UnionWith(WorkloadRunAs.ParameterNames);
-        declaredNames.Add(WorkloadParameterResolver.ReadOnlyRootFilesystemParameterName);
 
         if (workload.Privileges is { } privileges)
         {
@@ -126,7 +121,4 @@ public static class WorkloadDeploymentParameterScope
             .Select(kv => $"existingClaim.{kv.Key}")
             .ToHashSet(StringComparer.Ordinal);
     }
-
-    private static bool ReservesTheNetworkPair(WorkloadManifest workload)
-        => workload.Network is { } network && (network.HostNetwork || network.Attachments.Count > 0);
 }
