@@ -67,6 +67,23 @@ public sealed class WorkloadExternalServiceAndDeviceResourceTests
         => values.ToDictionary(v => v.Name, v => (string?)v.Value, StringComparer.Ordinal);
 
     [Fact]
+    public void A_stored_load_balancer_choice_survives_the_deployment_scope_into_the_spec()
+    {
+        var plane = Plane();
+        var stored = WorkloadDeploymentParameterScope.ForWorkload(plane, new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["network.externalService"] = "loadBalancer",
+            ["network.loadBalancerIP"] = "192.0.2.10",
+            ["lanHost"] = "elsewhere",
+        });
+
+        var spec = Compute(plane, stored, StandInProviders.Kubernetes);
+
+        spec.Network!.External!.Type.Should().Be("LoadBalancer");
+        spec.Network.External.LoadBalancerIp.Should().Be("192.0.2.10");
+    }
+
+    [Fact]
     public void Host_on_docker_publishes_each_external_port_on_its_own_number_and_leaves_the_others_inside()
     {
         var spec = Compute(Plane(), Values(("network.externalService", "host")), StandInProviders.Docker);

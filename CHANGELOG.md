@@ -6,6 +6,17 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.9.1 - 2026-12-16
+
+### Fixed
+
+- A workload's deployment parameter scope kept only its declared parameters and a few reserved ones, so the operator's
+  `network.externalService`, `network.loadBalancerIP`, `network.externalTrafficPolicy`, `network.serviceAnnotations`,
+  `nodeSelector`, `resources.requests.*`, `resources.limits.*`, `port.{name}.hostPort`, `replicas`,
+  `volumeSize.{volumeId}` and the D-Bus host path were dropped before they were stored and never reached the spec. The
+  scope now keeps every reserved name the workload synthesizes. An update still ignores a submitted
+  `volumeSize.{volumeId}`, which only the resize operation changes.
+
 ## 1.9.0 - 2026-12-15
 
 A workload can publish the ports it marks external outside its provider's network, as host ports on Docker or
