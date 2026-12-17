@@ -69,6 +69,8 @@ public sealed class StoredNetworkSlotUnderNonAttachingModeTests
 
         spec.Network!.Attachments.Should().BeEmpty();
         spec.Network.Mode.Should().Be(hostNetwork ? WorkloadNetworkMode.HostNetwork : WorkloadNetworkMode.Cluster);
+        spec.Degradations.Should().ContainSingle().Which.Should().Match<WorkloadFeatureDegradation>(d =>
+            d.Feature == WorkloadFeature.OperatorNetworks && d.Reason == WorkloadDegradationReason.InvalidValue);
         spec.Degradations.Should().ContainSingle().Which.Message
             .Should().Contain(Slot).And.Contain($"'{mode}'").And.Contain("operatorNetwork");
     }

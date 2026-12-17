@@ -228,7 +228,7 @@ public static class WorkloadResourceNaming
     /// <summary>Turns a free-form id into a legal label value that keeps the id readable: letters, digits, <c>.</c>,
     /// <c>_</c> and <c>-</c> stay as they are (case included), every other character becomes <c>-</c>, and the value
     /// starts and ends alphanumeric. Only a value over the DNS ceiling is shortened, with a hash of the whole id as
-    /// suffix, so two long ids never collide. An id with nothing usable becomes <c>x</c>.</summary>
+    /// suffix, so two long ids are unlikely to collide (the suffix is 24 bits). Distinct ids can still map to the same value, because every character outside the kept set becomes <c>-</c>. An id with nothing usable becomes <c>x</c>.</summary>
     public static string LabelValue(string value)
     {
         if (string.IsNullOrWhiteSpace(value))

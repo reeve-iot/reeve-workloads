@@ -9,7 +9,7 @@
 # IDesignTimeDbContextFactory. They are public because a TOOL requires it, are named by that tool, and
 # are found by reflection, so squashing or renaming one is not a source break. Matched by base type and
 # not by namespace, so a hand-written type never falls through. See IsScaffolded in ci/api-surface.
-# 12 packages, 5205 public members.
+# 12 packages, 5204 public members.
 
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution|protected Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution.WorkloadReferenceResolution(Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution original)
@@ -99,7 +99,6 @@ Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.Des
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason|Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.DevicePassthrough
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason|Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.HostNetwork
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason|Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.InvalidValue
-Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason|Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.NetworkMode
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason|Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.PersistentVolume
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason|Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.PodPatch
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason|Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.ProviderUnsupported

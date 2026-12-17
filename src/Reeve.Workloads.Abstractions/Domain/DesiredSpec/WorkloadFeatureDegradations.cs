@@ -22,7 +22,7 @@ internal static class WorkloadFeatureDegradations
     public static WorkloadFeatureDegradation AttachmentNotApplied(string message) => new()
     {
         Feature = WorkloadFeature.OperatorNetworks,
-        Reason = WorkloadDegradationReason.NetworkMode,
+        Reason = WorkloadDegradationReason.InvalidValue,
         Message = message,
     };
 

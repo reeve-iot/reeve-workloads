@@ -62,6 +62,8 @@ public sealed class NetworkAttachmentSlotModeTests
 
         spec.Network!.Mode.Should().Be(WorkloadNetworkMode.Cluster);
         spec.Network.Attachments.Should().BeEmpty();
+        spec.Degradations.Should().ContainSingle().Which.Should().Match<WorkloadFeatureDegradation>(d =>
+            d.Feature == WorkloadFeature.OperatorNetworks && d.Reason == WorkloadDegradationReason.InvalidValue);
         spec.Degradations.Should().ContainSingle().Which.Message
             .Should().Contain(Slot).And.Contain("'cluster'").And.Contain("operatorNetwork");
     }
@@ -109,6 +111,8 @@ public sealed class NetworkAttachmentSlotModeTests
 
         spec.Network!.Attachments.Should().BeEmpty();
         spec.Network.HostNetwork.Should().Be(mode == "hostNetwork");
+        spec.Degradations.Should().ContainSingle().Which.Should().Match<WorkloadFeatureDegradation>(d =>
+            d.Feature == WorkloadFeature.OperatorNetworks && d.Reason == WorkloadDegradationReason.InvalidValue);
         spec.Degradations.Should().ContainSingle().Which.Message
             .Should().Contain(Slot).And.Contain($"'{mode}'").And.Contain("operatorNetwork");
     }
@@ -120,6 +124,8 @@ public sealed class NetworkAttachmentSlotModeTests
 
         spec.Network!.Mode.Should().Be(WorkloadNetworkMode.HostNetwork);
         spec.Network.Attachments.Should().BeEmpty();
+        spec.Degradations.Should().ContainSingle().Which.Should().Match<WorkloadFeatureDegradation>(d =>
+            d.Feature == WorkloadFeature.OperatorNetworks && d.Reason == WorkloadDegradationReason.InvalidValue);
         spec.Degradations.Should().ContainSingle().Which.Message.Should().Contain(Slot).And.Contain("'hostNetwork'");
     }
 

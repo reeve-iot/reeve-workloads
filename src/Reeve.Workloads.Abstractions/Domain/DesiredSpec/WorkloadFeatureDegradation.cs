@@ -54,9 +54,4 @@ public enum WorkloadDegradationReason
     /// count, the rollout strategy or the annotation a resume reads), so the feature's fallback applies.</summary>
     [JsonStringEnumMemberName("podPatch")]
     PodPatch = 6,
-
-    /// <summary>A network is set for the workload, but its network mode does not attach networks, so it is not
-    /// attached.</summary>
-    [JsonStringEnumMemberName("networkMode")]
-    NetworkMode = 7,
 }

@@ -8,9 +8,9 @@ All notable changes to this project are documented in this file. The format foll
 
 ## 1.11.0 - 2026-12-17
 
-A manifest's network attachment slot attaches the workload when the network mode is `operatorNetwork`, and every
-workload carries stable identity labels. Existing workloads keep their network unchanged, and every workload is
-applied once more after the upgrade to gain the labels.
+The network attachment checks count a manifest's attachment slots, and every workload carries stable identity labels.
+Existing workloads keep their network unchanged. Every workload is applied once more after the upgrade to gain the
+labels, so Docker containers are recreated once as well.
 
 ### Added
 
@@ -24,24 +24,17 @@ applied once more after the upgrade to gain the labels.
   builds the value. A namer of your own should stamp them as well.
 - `WorkloadNetworkAttachments.Resolve(manifest, resolvedParameters)` returns the network names a deployment attaches,
   in order and without duplicates, so a host can pin exactly what the reconcile applies.
-- A deployment whose network mode is `cluster` or `hostNetwork` while an attachment slot holds a network reports a
-  feature degradation (`WorkloadDegradationReason.NetworkMode`) that names the slot and the mode and says to set the
-  network mode to `operatorNetwork` to attach it. The network itself is unchanged.
+- A filled attachment slot under the `cluster` or `hostNetwork` mode is still not applied, and is now reported as a
+  feature degradation that names the slot and the mode and says to set `network.mode` to `operatorNetwork`.
 
 ### Changed
 
-- With `network.mode` set to `operatorNetwork`, the names of a filled `networkAttachment` slot
-  (`network.attachments[].parameter`) are attached after those of the reserved `network.attachments` parameter, and the
-  check that `operatorNetwork` needs at least one attachment name counts the slots too. A slot used to be ignored.
+- With `network.mode` set to `operatorNetwork`, the check that at least one attachment name exists, and the name and
+  limit checks, count the filled slots (`network.attachments[].parameter`) as well as the reserved
+  `network.attachments` parameter. A deploy with `operatorNetwork` and only a slot filled used to be refused, and a
+  host that pinned only the reserved list parked it.
 - The spec hash carries an identity-label baseline, so every workload is applied once after the upgrade and picks up the
   new labels. Labels themselves stay out of the hash.
-
-### Fixed
-
-- A deploy with `network.mode` set to `operatorNetwork` and only an attachment slot filled was refused for having no
-  attachment name, and gave the pod no Multus attachment.
-- The names of a slot are checked against the attachment name grammar only where they are applied, so a stored slot
-  value under `cluster` or `hostNetwork` never holds a running workload back.
 
 ## 1.10.0 - 2026-12-17
 
