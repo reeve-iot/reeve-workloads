@@ -163,6 +163,8 @@ public static class WorkloadDesiredSpecFactory
             InstallationId = installationId,
             SpecHash = specHash,
             Criticality = DominantCriticality(volumes),
+            WorkloadId = workload.Id,
+            ModuleId = pluginTypeId,
         });
 
         return draft with
@@ -192,6 +194,8 @@ public static class WorkloadDesiredSpecFactory
                 InstallationId = installationId,
                 SpecHash = specHash,
                 Criticality = DominantCriticality(spec.Volumes),
+                WorkloadId = spec.WorkloadId,
+                ModuleId = spec.GroupId,
             }),
             SpecHash = specHash,
         };
@@ -300,10 +304,10 @@ public static class WorkloadDesiredSpecFactory
                 "the port is reachable only the way the provider exposes the workload"));
         }
 
-        var mode = ResolveNetworkMode(net, resolved);
+        var mode = WorkloadNetworkResolution.ResolveMode(net, resolved);
 
         var attachments = mode == WorkloadNetworkMode.OperatorNetwork
-            ? FlattenAttachments(net, resolved)
+            ? WorkloadNetworkResolution.FlattenAttachments(net, resolved)
             : [];
 
         return new ResolvedNetwork
@@ -579,48 +583,6 @@ public static class WorkloadDesiredSpecFactory
         degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.PodPatch, provider,
             "The workload declares an unsupportedPodPatch", "the patch is skipped"));
         return null;
-    }
-
-    private static WorkloadNetworkMode ResolveNetworkMode(
-        WorkloadNetwork net, IReadOnlyDictionary<string, string?> resolved)
-    {
-        var declared = net.HostNetwork ? WorkloadNetworkMode.HostNetwork : WorkloadNetworkMode.Cluster;
-
-        return resolved.TryGetValue(WorkloadNetworkAttachmentGrammar.NetworkModeParameter, out var raw)
-               && WorkloadNetworkAttachmentGrammar.ParseMode(raw?.Trim()) is { } parsed
-            ? parsed
-            : declared;
-    }
-
-    private static List<string> FlattenAttachments(
-        WorkloadNetwork net, IReadOnlyDictionary<string, string?> resolved)
-    {
-        var ordered = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-
-        void Append(string parameterName)
-        {
-            if (!resolved.TryGetValue(parameterName, out var raw) || string.IsNullOrWhiteSpace(raw))
-                return;
-
-            foreach (var piece in raw.Split(','))
-            {
-                var name = piece.Trim();
-                if (name.Length == 0)
-                    continue;
-                if (seen.Add(name))
-                    ordered.Add(name);
-            }
-        }
-
-        Append(WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter);
-        foreach (var slot in net.Attachments)
-        {
-            if (!string.IsNullOrEmpty(slot.Parameter))
-                Append(slot.Parameter);
-        }
-
-        return ordered;
     }
 
     /// <summary>Every name that can carry placement, in read order: the manifest's own NodeSelector parameters

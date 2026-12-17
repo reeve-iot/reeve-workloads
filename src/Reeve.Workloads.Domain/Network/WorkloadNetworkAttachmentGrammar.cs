@@ -117,4 +117,11 @@ public static partial class WorkloadNetworkAttachmentGrammar
             .ToArray();
         return string.Empty;
     }
+
+    internal static string ToWire(WorkloadNetworkMode mode) => mode switch
+    {
+        WorkloadNetworkMode.Cluster => ClusterMode,
+        WorkloadNetworkMode.HostNetwork => HostNetworkMode,
+        _ => OperatorNetworkMode,
+    };
 }

@@ -7,6 +7,14 @@ public static class WorkloadResourceLabels
     /// <summary>k8s instance-identity label key; value = the instance GUID. Adoption/drift/teardown key on THIS.</summary>
     public const string InstanceLabelKey = "reeve-iot.dev/workload-instance";
 
+    /// <summary>k8s stable workload label key; value = the manifest workload id (sanitised), the same on every
+    /// redeploy. Network policies and selectors that must survive a redeploy key on THIS and never on the instance.</summary>
+    public const string WorkloadLabelKey = "reeve-iot.dev/workload";
+
+    /// <summary>k8s stable module label key; value = the id of the module (plugin or application type) the instance
+    /// belongs to (sanitised), the same on every redeploy.</summary>
+    public const string ModuleLabelKey = "reeve-iot.dev/module";
+
     /// <summary>k8s criticality label key — the backup-selector hook on PVCs.</summary>
     public const string CriticalityLabelKey = "reeve-iot.dev/criticality";
 

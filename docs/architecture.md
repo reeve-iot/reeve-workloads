@@ -97,7 +97,74 @@ version and environment entries a host marks as unhashed are left out, so ordina
 What the hash covers is a compatibility contract: changing it would re-apply every workload in the fleet. The hash
 also carries a security-baseline version; it is raised, on purpose, when the hardening the providers render around a
 spec changes, so that no workload keeps running under the weaker baseline. A workload under `http` health also carries
-an HTTP-probe baseline, raised when the way the providers render its probes changes.
+an HTTP-probe baseline, raised when the way the providers render its probes changes, and an identity-label baseline,
+raised when the stable labels below change. Labels are not hashed, so the baseline is what re-applies every workload
+once, and only once, after an upgrade that adds a label.
+
+### Network mode and attachments
+
+A manifest declares attachment slots as `networkAttachment` parameters listed under `network.attachments`. The mode
+and the attachments resolve in one place:
+
+- An explicit `network.mode` wins. `operatorNetwork` attaches the names of the reserved `network.attachments`
+  parameter followed by the filled slots, without duplicates, at most 8.
+- With no `network.mode`, a manifest that declares `hostNetwork` runs on the host network, and any other manifest runs
+  on the operator network as soon as one slot or the reserved `network.attachments` parameter has a value, and on the
+  cluster network otherwise. Filling the slot is enough; the mode need not be set.
+- A filled slot under an explicit `cluster` or `hostNetwork`, or under a manifest that declares `hostNetwork`, is
+  refused with a message naming the slot, because the mode would drop the attachment. A value in the reserved
+  `network.attachments` parameter under another mode is still dropped.
+- `operatorNetwork` with no name in the reserved parameter and no filled slot is refused.
+
+The requirements the host judges for consent use the same resolution, so a slot-only deploy asks for the operator
+network.
+
+### Stable labels and network policy
+
+Every object the Kubernetes provider creates for a workload (the pod template, the Deployment, DaemonSet or scan
+Jobs, the Services and the PersistentVolumeClaims) carries:
+
+| Label | Value |
+| --- | --- |
+| `reeve-iot.dev/workload` | the manifest workload id, for example `media-plane` |
+| `reeve-iot.dev/module` | the id of the module the workload belongs to, for example the plugin or application type |
+
+Both values are lowercased, anything outside `[a-z0-9]` becomes `-`, and a value over 63 characters is shortened with
+a hash suffix, so a value is always a legal label value and is the same on every redeploy.
+`reeve-iot.dev/workload-instance` still changes with each deployment and stays the key of adoption, drift and
+teardown; the selectors of Deployments and Services use it alone. Select by the stable labels in network policies:
+
+```yaml
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: media-plane-egress
+spec:
+  endpointSelector:
+    matchLabels:
+      reeve-iot.dev/workload: media-plane
+  egress:
+    - toEntities: [world]
+```
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: media-plane-ingress
+spec:
+  podSelector:
+    matchLabels:
+      reeve-iot.dev/workload: media-plane
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              reeve-iot.dev/module: com-reeve-gateway
+```
+
+Docker containers carry the same ids under `dev.reeve-iot.workload-id` and `dev.reeve-iot.plugin-type-id`, which are
+the raw, unsanitised ids.
 
 ## Reconciliation
 

@@ -35,6 +35,13 @@ public readonly record struct WorkloadLabelSubject
 
     /// <summary>Set for an object carrying a backup-selectable volume; absent otherwise.</summary>
     public string? Criticality { get; init; }
+
+    /// <summary>The manifest workload id, stamped as the stable workload label; no label when blank.</summary>
+    public string? WorkloadId { get; init; }
+
+    /// <summary>The id of the module the instance belongs to, stamped as the stable module label; no label when
+    /// blank.</summary>
+    public string? ModuleId { get; init; }
 }
 
 /// <summary>How one provider names and labels what it materializes. Ships WITH the provider package when the

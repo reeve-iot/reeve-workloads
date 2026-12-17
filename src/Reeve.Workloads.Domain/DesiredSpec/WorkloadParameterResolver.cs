@@ -344,16 +344,7 @@ public static partial class WorkloadParameterResolver
             return;
 
         resolved.TryGetValue(WorkloadNetworkAttachmentGrammar.NetworkModeParameter, out var rawMode);
-        WorkloadNetworkMode mode;
-        if (string.IsNullOrWhiteSpace(rawMode))
-        {
-            mode = net.HostNetwork ? WorkloadNetworkMode.HostNetwork : WorkloadNetworkMode.Cluster;
-        }
-        else if (WorkloadNetworkAttachmentGrammar.ParseMode(rawMode) is { } parsed)
-        {
-            mode = parsed;
-        }
-        else
+        if (!string.IsNullOrWhiteSpace(rawMode) && WorkloadNetworkAttachmentGrammar.ParseMode(rawMode) is null)
         {
             throw new WorkloadParameterResolutionException(
                 WorkloadNetworkAttachmentGrammar.NetworkModeParameter,
@@ -364,17 +355,35 @@ public static partial class WorkloadParameterResolver
                 + "(the wire spellings are case-sensitive).");
         }
 
+        var mode = WorkloadNetworkResolution.ResolveMode(net, resolved);
+
+        if (mode != WorkloadNetworkMode.OperatorNetwork
+            && WorkloadNetworkResolution.FilledSlotParameter(net, resolved) is { } filledSlot)
+        {
+            throw new WorkloadParameterResolutionException(
+                filledSlot,
+                $"a network attachment is set, but the network mode is "
+                + $"'{WorkloadNetworkAttachmentGrammar.ToWire(mode)}', which would drop it. Clear this parameter, or set "
+                + $"'{WorkloadNetworkAttachmentGrammar.NetworkModeParameter}' to "
+                + $"'{WorkloadNetworkAttachmentGrammar.OperatorNetworkMode}' or leave it unset.");
+        }
+
         resolved.TryGetValue(WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter, out var rawAttachments);
 
         var normalized = WorkloadNetworkAttachmentGrammar.NormalizeForMode(mode, rawAttachments, out _);
         resolved[WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter] = normalized;
 
         var strict = provider.RequiresRfc1123AttachmentNames;
-        if (!WorkloadNetworkAttachmentGrammar.IsValidValue(normalized, strict))
+        var attachments = mode == WorkloadNetworkMode.OperatorNetwork
+            ? WorkloadNetworkResolution.FlattenAttachments(net, resolved)
+            : [];
+        var combined = string.Join(',', attachments);
+        var normalizedIsValid = WorkloadNetworkAttachmentGrammar.IsValidValue(normalized, strict);
+        if (!normalizedIsValid || !WorkloadNetworkAttachmentGrammar.IsValidValue(combined, strict))
         {
             throw new WorkloadParameterResolutionException(
                 WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter,
-                $"network attachment value '{normalized}' must be a comma-separated list of at most "
+                $"network attachment value '{(normalizedIsValid ? combined : normalized)}' must be a comma-separated list of at most "
                 + $"{WorkloadNetworkAttachmentGrammar.MaxAttachments} distinct non-empty network names, each matching "
                 + $"'{WorkloadNetworkAttachmentGrammar.NamePatternDisplay}'"
                 + (strict
@@ -383,12 +392,13 @@ public static partial class WorkloadParameterResolver
                     : "."));
         }
 
-        if (mode == WorkloadNetworkMode.OperatorNetwork && string.IsNullOrWhiteSpace(normalized))
+        if (mode == WorkloadNetworkMode.OperatorNetwork && attachments.Count == 0)
         {
             throw new WorkloadParameterResolutionException(
                 WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter,
                 $"network mode '{WorkloadNetworkAttachmentGrammar.OperatorNetworkMode}' requires at least one "
-                + $"network attachment name, but the resolved value is '{normalized}'.");
+                + "network attachment name, set through 'network.attachments' or an attachment parameter of the "
+                + "manifest, but none resolved.");
         }
     }
 

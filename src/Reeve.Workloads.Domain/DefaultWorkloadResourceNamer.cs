@@ -67,8 +67,21 @@ public sealed class DefaultWorkloadResourceNamer : IWorkloadResourceNamer
             labels[WorkloadResourceLabels.CriticalityLabelKey] = WorkloadResourceNaming.Sanitize(subject.Criticality);
         }
 
+        if (!string.IsNullOrWhiteSpace(subject.WorkloadId))
+        {
+            labels[WorkloadResourceLabels.WorkloadLabelKey] = LabelValue(subject.WorkloadId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(subject.ModuleId))
+        {
+            labels[WorkloadResourceLabels.ModuleLabelKey] = LabelValue(subject.ModuleId);
+        }
+
         return labels;
     }
+
+    private static string LabelValue(string value)
+        => WorkloadResourceNaming.TruncateForDns(WorkloadResourceNaming.Sanitize(value));
 
     /// <inheritdoc />
     public IReadOnlyDictionary<string, string> InstanceSelectorLabels(Guid instanceId)

@@ -66,7 +66,8 @@ public static class ReservedParameterDescriptorProjector
                     WorkloadNetworkAttachmentGrammar.HostNetworkMode,
                     WorkloadNetworkAttachmentGrammar.OperatorNetworkMode,
                 ],
-                Hint = "Where this workload's network interface lives. 'cluster' keeps it on Reeve's own network; "
+                Hint = "Where this workload's network interface lives. Left unset, it is 'operatorNetwork' when a network is "
+                    + "chosen for the workload and 'cluster' otherwise. 'cluster' keeps it on Reeve's own network; "
                     + "'hostNetwork' shares the host's network stack; 'operatorNetwork' attaches it directly to a "
                     + "network you supply, which makes it reachable on — and able to reach — that segment.",
                 ApplicableModes = ApplicableModesFor(provider),
@@ -80,7 +81,8 @@ public static class ReservedParameterDescriptorProjector
             {
                 Hint = "The network(s) to attach, in order — the first is what the workload's routing prefers. "
                     + $"At most {WorkloadNetworkAttachmentGrammar.MaxAttachments}. Only used in 'operatorNetwork' "
-                    + "mode; a value left here in any other mode is dropped rather than rejected.",
+                    + "mode; a value left here in any other mode is dropped rather than rejected. Networks chosen in the "
+                    + "workload's own network parameters are attached as well, and with them the mode follows when it is unset.",
                 Renderable = true,
             };
         }

@@ -10,9 +10,9 @@ namespace Reeve.Workloads.Abstractions.Tests;
 
 public sealed class SpecHasherEveryFieldTests
 {
-    private const string EveryFieldGoldenHash = "32944c7d7613454c0e8b57b3b2de53064d9b45eeca3c73d9d6b532e9b0fc4865";
+    private const string EveryFieldGoldenHash = "6ce3ad848868d78c842bbbdfecddd9796bf748b8f623a51f82ad037bde5dc7d9";
 
-    private const string EveryFieldWithReferencesGoldenHash = "f116d74b8c4be4cf709e2a8d5875b5394d357d7f1a662b0b7a045c56437ab645";
+    private const string EveryFieldWithReferencesGoldenHash = "3df1c02b070cfa7d4daadc9bc67a1b41da0895d7be91b1086a656e7a378c7854";
 
     private static readonly Guid InstanceId = Guid.Parse("11111111-2222-3333-4444-555555555555");
 
