@@ -26,6 +26,11 @@ public static class SpecHasher
 
     internal const int HttpProbeBaseline = 1;
 
+    /// <summary>The version of the stable identity labels (workload and module) rendered onto every object. Labels are
+    /// not hashed, so raising this is what re-applies every workload once and puts a new label on the objects already
+    /// running.</summary>
+    internal const int IdentityLabelBaseline = 1;
+
     /// <summary>A <see cref="ResolvedEnvKind.SpecHash"/> env is hashed by name only, so this may be called BEFORE
     /// the spec's own SpecHash is filled in. Returns lowercase hex, no prefix.</summary>
     public static string Compute(WorkloadDesiredSpec spec)
@@ -50,6 +55,7 @@ public static class SpecHasher
             WriteParameterReferences(w, parameterReferencesForHash);
 
             w.WriteNumber("securityBaseline", SecurityBaseline);
+            w.WriteNumber("identityLabelBaseline", IdentityLabelBaseline);
             w.WriteString(GroupIdCanonicalKey, spec.GroupId);
             w.WriteString("workloadId", spec.WorkloadId);
             w.WriteString("inst8", spec.Inst8);

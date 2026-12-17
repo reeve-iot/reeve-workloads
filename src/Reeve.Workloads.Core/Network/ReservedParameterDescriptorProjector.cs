@@ -80,7 +80,8 @@ public static class ReservedParameterDescriptorProjector
             {
                 Hint = "The network(s) to attach, in order — the first is what the workload's routing prefers. "
                     + $"At most {WorkloadNetworkAttachmentGrammar.MaxAttachments}. Only used in 'operatorNetwork' "
-                    + "mode; a value left here in any other mode is dropped rather than rejected.",
+                    + "mode; a value left here in any other mode is dropped rather than rejected. Networks chosen in the "
+                    + "workload's own network parameters are attached after these, in 'operatorNetwork' mode only.",
                 Renderable = true,
             };
         }

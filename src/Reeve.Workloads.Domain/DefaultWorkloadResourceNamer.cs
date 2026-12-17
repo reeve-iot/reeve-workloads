@@ -67,6 +67,16 @@ public sealed class DefaultWorkloadResourceNamer : IWorkloadResourceNamer
             labels[WorkloadResourceLabels.CriticalityLabelKey] = WorkloadResourceNaming.Sanitize(subject.Criticality);
         }
 
+        if (!string.IsNullOrWhiteSpace(subject.WorkloadId))
+        {
+            labels[WorkloadResourceLabels.WorkloadLabelKey] = WorkloadResourceNaming.LabelValue(subject.WorkloadId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(subject.ModuleId))
+        {
+            labels[WorkloadResourceLabels.ModuleLabelKey] = WorkloadResourceNaming.LabelValue(subject.ModuleId);
+        }
+
         return labels;
     }
 

@@ -257,7 +257,7 @@ public static class WorkloadPrivilegeRequirementsPolicy
                 .Select(v => new VolumeRequirement { Id = v.Id, Size = v.Size, Criticality = v.Criticality })
                 .ToList();
 
-            var mode = DeriveMode(network, resolvedParameters);
+            var mode = WorkloadNetworkResolution.ResolveMode(network, (IReadOnlyDictionary<string, string?>)resolvedParameters);
             var identity = WorkloadRunAs.Resolve(workload, name => resolvedParameters.GetValueOrDefault(name));
 
             return new WorkloadPrivilegeRequirements
@@ -625,19 +625,6 @@ public static class WorkloadPrivilegeRequirementsPolicy
         foreach (var volume in volumes)
             byId[volume.Id] = volume;
         return byId;
-    }
-
-    private static WorkloadNetworkMode DeriveMode(
-        WorkloadNetwork? network, IReadOnlyDictionary<string, string> resolvedParameters)
-    {
-        var declared = network?.HostNetwork == true
-            ? WorkloadNetworkMode.HostNetwork
-            : WorkloadNetworkMode.Cluster;
-
-        return resolvedParameters.TryGetValue(WorkloadNetworkAttachmentGrammar.NetworkModeParameter, out var raw)
-               && WorkloadNetworkAttachmentGrammar.ParseMode(raw?.Trim()) is { } parsed
-            ? parsed
-            : declared;
     }
 
     private static string ToWire(WorkloadKind kind) => kind switch

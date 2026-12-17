@@ -170,7 +170,9 @@ Ties break on the provider id, never on registration order.
 
 ## Naming: `IWorkloadResourceNamer`
 
-A namer decides what the provider's objects, secrets and volumes are called and which labels they carry. It also
+A namer decides what the provider's objects, secrets and volumes are called and which labels they carry. Its label set
+should include the stable `reeve-iot.dev/workload` and `reeve-iot.dev/module` labels that the `WorkloadLabelSubject`
+carries (see [stable labels](architecture.md#stable-labels-and-network-policy)); the default namer stamps them. It also
 names the `RetainedVolumeSchemeId` its retained volumes are recorded under. A retained row outlives the code that
 wrote it, so a restore years later finds the volume by that name and scheme. Namespace the scheme to the vendor
 (`acme.nomad`) so it cannot collide with another package's. The namer is optional: without one the engine runs the

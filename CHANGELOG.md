@@ -6,6 +6,36 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.11.0 - 2026-12-17
+
+The network attachment checks count a manifest's attachment slots, and every workload carries stable identity labels.
+Existing workloads keep their network unchanged. Every workload is applied once more after the upgrade to gain the
+labels, so Docker containers are recreated once as well.
+
+### Added
+
+- Every object a workload creates on Kubernetes (pod template, Deployment, DaemonSet, scan Jobs, Services and
+  PersistentVolumeClaims) carries `reeve-iot.dev/workload` (the manifest workload id) and `reeve-iot.dev/module` (the
+  module id). Letters, digits, `.`, `_` and `-` of the id are kept, other characters become `-`, and only a value over
+  63 characters is shortened, with a hash suffix. Unlike `reeve-iot.dev/workload-instance` they survive a redeploy, so
+  a network policy can select on them. A workload id is unique only within its module, so select on both labels.
+  `WorkloadLabelSubject` has the optional `WorkloadId` and `ModuleId`, which the default namer turns into the two
+  labels, `WorkloadResourceLabels` has `WorkloadLabelKey` and `ModuleLabelKey`, and `WorkloadResourceNaming.LabelValue`
+  builds the value. A namer of your own should stamp them as well.
+- `WorkloadNetworkAttachments.Resolve(manifest, resolvedParameters)` returns the network names a deployment attaches,
+  in order and without duplicates, so a host can pin exactly what the reconcile applies.
+- A filled attachment slot under the `cluster` or `hostNetwork` mode is still not applied, and is now reported as a
+  feature degradation that names the slot and the mode and says to set `network.mode` to `operatorNetwork`.
+
+### Changed
+
+- With `network.mode` set to `operatorNetwork`, the check that at least one attachment name exists, and the name and
+  limit checks, count the filled slots (`network.attachments[].parameter`) as well as the reserved
+  `network.attachments` parameter. A deploy with `operatorNetwork` and only a slot filled used to be refused, and a
+  host that pinned only the reserved list parked it.
+- The spec hash carries an identity-label baseline, so every workload is applied once after the upgrade and picks up the
+  new labels. Labels themselves stay out of the hash.
+
 ## 1.10.0 - 2026-12-17
 
 A product image is never refused for having no digest. Nothing changes for a host that already sets a digest.

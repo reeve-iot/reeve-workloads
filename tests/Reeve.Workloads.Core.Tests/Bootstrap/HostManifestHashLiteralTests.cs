@@ -19,9 +19,9 @@ public sealed class HostManifestHashLiteralTests
 {
     private const string Digest = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
 
-    private const string HeartbeatFortyFiveHash = "7dd584c5fbcd5922f5535c1ab2b01ef18976da61ca8f1fe98d6b7ccb009773ba";
+    private const string HeartbeatFortyFiveHash = "9f48bbddff0554624f6f52c485de0707c387838a4b0807b9ddc751c835b65ff7";
 
-    private const string ApiSchemaTwoHash = "5f33a0fba715d6e23249dc08908addd22cb403df2c7d7c3905bf94872c4224cb";
+    private const string ApiSchemaTwoHash = "9970e29353cf67005cffc532a370aec5f6c86cb294d1c431ef2f3e58956a2e42";
 
     private static readonly Guid InstanceId = Guid.Parse("11111111-2222-3333-4444-555555555555");
     private static readonly Guid GroupInstanceId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
