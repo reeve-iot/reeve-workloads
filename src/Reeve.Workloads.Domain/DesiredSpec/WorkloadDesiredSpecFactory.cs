@@ -306,9 +306,13 @@ public static class WorkloadDesiredSpecFactory
 
         var mode = WorkloadNetworkResolution.ResolveMode(net, resolved);
 
-        var attachments = mode == WorkloadNetworkMode.OperatorNetwork
-            ? WorkloadNetworkResolution.FlattenAttachments(net, resolved)
-            : [];
+        var attachments = WorkloadNetworkResolution.AppliedAttachments(net, resolved);
+
+        if (mode != WorkloadNetworkMode.OperatorNetwork
+            && WorkloadNetworkResolution.FilledSlotParameters(net, resolved) is { Count: > 0 } unattached)
+        {
+            degradations.Add(WorkloadFeatureDegradations.AttachmentNotApplied(AttachmentNotAppliedMessage(unattached, mode)));
+        }
 
         return new ResolvedNetwork
         {
@@ -320,6 +324,15 @@ public static class WorkloadDesiredSpecFactory
             Ports = ports,
             External = ResolveExternalService(externalService, ports, resolved, provider, degradations),
         };
+    }
+
+    private static string AttachmentNotAppliedMessage(IReadOnlyList<string> slotParameters, WorkloadNetworkMode mode)
+    {
+        var slots = string.Join(", ", slotParameters.Select(p => $"'{p}'"));
+        return $"{slots} {(slotParameters.Count == 1 ? "holds a network" : "hold networks")}, but the network mode is "
+            + $"'{WorkloadNetworkAttachmentGrammar.ToWire(mode)}', so it is not attached. Set "
+            + $"'{WorkloadNetworkAttachmentGrammar.NetworkModeParameter}' to "
+            + $"'{WorkloadNetworkAttachmentGrammar.OperatorNetworkMode}' to attach it.";
     }
 
     private static int? RequestedHostPort(WorkloadPort port, IReadOnlyDictionary<string, string?> resolved, bool publishesExternalOnHost)

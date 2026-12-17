@@ -28,15 +28,18 @@ public sealed class WorkloadIdentityLabelTests
         var second = Labels(SecondInstance, "media-plane", "com.reeve.media-plane", "hash-2");
 
         first[WorkloadResourceLabels.WorkloadLabelKey].Should().Be("media-plane").And.Be(second[WorkloadResourceLabels.WorkloadLabelKey]);
-        first[WorkloadResourceLabels.ModuleLabelKey].Should().Be("com-reeve-media-plane").And.Be(second[WorkloadResourceLabels.ModuleLabelKey]);
+        first[WorkloadResourceLabels.ModuleLabelKey].Should().Be("com.reeve.media-plane").And.Be(second[WorkloadResourceLabels.ModuleLabelKey]);
         first[WorkloadResourceLabels.InstanceLabelKey].Should().NotBe(second[WorkloadResourceLabels.InstanceLabelKey]);
     }
 
     [Theory]
-    [InlineData("Plugin Pool/Main", "plugin-pool-main")]
-    [InlineData("matter_adapter", "matter-adapter")]
+    [InlineData("com.reeve.gateway", "com.reeve.gateway")]
+    [InlineData("matter_adapter", "matter_adapter")]
+    [InlineData("Media-Plane", "Media-Plane")]
+    [InlineData("Plugin Pool/Main", "Plugin-Pool-Main")]
+    [InlineData("..gateway.-", "gateway")]
     [InlineData("---", "x")]
-    public void Values_are_normalised_into_legal_label_values(string raw, string expected)
+    public void Values_stay_readable_and_become_legal_label_values(string raw, string expected)
     {
         var labels = Labels(FirstInstance, raw, raw);
 
@@ -45,17 +48,28 @@ public sealed class WorkloadIdentityLabelTests
     }
 
     [Fact]
-    public void A_value_longer_than_a_label_allows_is_shortened_deterministically_and_stays_legal()
+    public void A_value_longer_than_a_label_allows_is_shortened_with_a_hash_of_the_whole_id_and_stays_legal()
     {
         var longId = "com.reeve." + new string('a', 80) + ".module";
+        var otherLongId = "com.reeve." + new string('a', 80) + ".other";
 
         var first = Labels(FirstInstance, longId, longId);
         var second = Labels(SecondInstance, longId, longId);
+        var other = Labels(FirstInstance, otherLongId, otherLongId);
 
         var value = first[WorkloadResourceLabels.ModuleLabelKey];
         value.Length.Should().BeLessThanOrEqualTo(63);
-        value.Should().MatchRegex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$");
+        value.Should().MatchRegex("^[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$").And.StartWith("com.reeve.aaa");
         second[WorkloadResourceLabels.ModuleLabelKey].Should().Be(value);
+        other[WorkloadResourceLabels.ModuleLabelKey].Should().NotBe(value);
+    }
+
+    [Fact]
+    public void A_value_of_exactly_the_limit_is_kept_whole()
+    {
+        var id = "a" + new string('b', 62);
+
+        Labels(FirstInstance, id, id)[WorkloadResourceLabels.WorkloadLabelKey].Should().Be(id);
     }
 
     [Fact]

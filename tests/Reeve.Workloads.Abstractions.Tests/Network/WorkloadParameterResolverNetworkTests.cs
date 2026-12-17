@@ -51,15 +51,15 @@ public sealed class WorkloadParameterResolverNetworkTests
 
     [Theory]
     [InlineData("kubernetes", true, "hostNetwork")]
-    [InlineData("kubernetes", false, null)]
+    [InlineData("kubernetes", false, "cluster")]
     [InlineData("docker", true, "hostNetwork")]
-    [InlineData("docker", false, null)]
+    [InlineData("docker", false, "cluster")]
     [InlineData("manual", true, "hostNetwork")]
-    [InlineData("manual", false, null)]
+    [InlineData("manual", false, "cluster")]
     public void The_resolved_map_carries_both_reserved_network_keys_on_every_provider(
         string providerId,
         bool hostNetworkLimb,
-        string? expectedMode)
+        string expectedMode)
     {
         var provider = StandInProviders.For(WorkloadProviderId.Parse(providerId));
         var wl = hostNetworkLimb ? HostNetworkWorkload() : SlotDeclaringWorkload();

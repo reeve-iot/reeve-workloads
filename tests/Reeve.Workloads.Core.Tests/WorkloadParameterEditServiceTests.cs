@@ -1357,6 +1357,27 @@ public sealed class WorkloadParameterEditServiceTests
     }
 
     [Fact]
+    public async Task The_edit_preview_of_a_stored_slot_under_the_cluster_mode_succeeds_and_stays_on_the_cluster_network()
+    {
+        var stored = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["serialPort"] = "/dev/ttyUSB0",
+            ["logLevel"] = "info",
+            ["net.iot"] = AttachmentName,
+            [WorkloadNetworkAttachmentGrammar.NetworkModeParameter] = WorkloadNetworkAttachmentGrammar.ClusterMode,
+        };
+        var instance = SeedHealthy(stored);
+        inputsProvider.Manifest = BuildAttachableManifest();
+        var edited = new Dictionary<string, string?>(stored, StringComparer.Ordinal) { ["logLevel"] = "debug" };
+
+        var preview = await new WorkloadRequirementsService(null!, null!, null!, repository, inputsProvider, null!)
+            .ForParameterEditAsync(instance.Id, edited);
+
+        preview.Read!.After.Values.Single().NetworkMode.Should().Be(WorkloadNetworkMode.Cluster);
+        (await EditJudgedAsync(CreateService(), instance.Id, edited)).Outcome.Should().Be(WorkloadParameterEditOutcome.Success);
+    }
+
+    [Fact]
     public async Task A_fingerprint_that_does_not_match_the_edit_writes_nothing()
     {
         var instance = SeedHealthy(new Dictionary<string, string?> { ["serialPort"] = "/dev/ttyUSB0", ["logLevel"] = "info" });

@@ -104,7 +104,7 @@ internal static class WorkloadReservedParameters
         if (string.Equals(name, WorkloadNetworkAttachmentGrammar.NetworkModeParameter, StringComparison.Ordinal))
             return workload.Network?.HostNetwork == true
                 ? WorkloadNetworkAttachmentGrammar.HostNetworkMode
-                : null;
+                : WorkloadNetworkAttachmentGrammar.ClusterMode;
         if (string.Equals(name, WorkloadParameterResolver.RunAsUserParameterName, StringComparison.Ordinal))
             return workload.Privileges?.RunAsRoot == true ? "0" : null;
         if (string.Equals(name, WorkloadParameterResolver.FsGroupParameterName, StringComparison.Ordinal))

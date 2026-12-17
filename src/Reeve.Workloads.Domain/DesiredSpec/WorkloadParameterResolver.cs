@@ -357,26 +357,13 @@ public static partial class WorkloadParameterResolver
 
         var mode = WorkloadNetworkResolution.ResolveMode(net, resolved);
 
-        if (mode != WorkloadNetworkMode.OperatorNetwork
-            && WorkloadNetworkResolution.FilledSlotParameter(net, resolved) is { } filledSlot)
-        {
-            throw new WorkloadParameterResolutionException(
-                filledSlot,
-                $"a network attachment is set, but the network mode is "
-                + $"'{WorkloadNetworkAttachmentGrammar.ToWire(mode)}', which would drop it. Clear this parameter, or set "
-                + $"'{WorkloadNetworkAttachmentGrammar.NetworkModeParameter}' to "
-                + $"'{WorkloadNetworkAttachmentGrammar.OperatorNetworkMode}' or leave it unset.");
-        }
-
         resolved.TryGetValue(WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter, out var rawAttachments);
 
         var normalized = WorkloadNetworkAttachmentGrammar.NormalizeForMode(mode, rawAttachments, out _);
         resolved[WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter] = normalized;
 
         var strict = provider.RequiresRfc1123AttachmentNames;
-        var attachments = mode == WorkloadNetworkMode.OperatorNetwork
-            ? WorkloadNetworkResolution.FlattenAttachments(net, resolved)
-            : [];
+        var attachments = WorkloadNetworkResolution.AppliedAttachments(net, resolved);
         var combined = string.Join(',', attachments);
         var normalizedIsValid = WorkloadNetworkAttachmentGrammar.IsValidValue(normalized, strict);
         if (!normalizedIsValid || !WorkloadNetworkAttachmentGrammar.IsValidValue(combined, strict))

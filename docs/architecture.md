@@ -106,18 +106,21 @@ once, and only once, after an upgrade that adds a label.
 A manifest declares attachment slots as `networkAttachment` parameters listed under `network.attachments`. The mode
 and the attachments resolve in one place:
 
-- An explicit `network.mode` wins. `operatorNetwork` attaches the names of the reserved `network.attachments`
-  parameter followed by the filled slots, without duplicates, at most 8.
-- With no `network.mode`, a manifest that declares `hostNetwork` runs on the host network, and any other manifest runs
-  on the operator network as soon as one slot or the reserved `network.attachments` parameter has a value, and on the
-  cluster network otherwise. Filling the slot is enough; the mode need not be set.
-- A filled slot under an explicit `cluster` or `hostNetwork`, or under a manifest that declares `hostNetwork`, is
-  refused with a message naming the slot, because the mode would drop the attachment. A value in the reserved
-  `network.attachments` parameter under another mode is still dropped.
-- `operatorNetwork` with no name in the reserved parameter and no filled slot is refused.
+- `network.mode` is what the stored or submitted parameter says. Left out, it is `hostNetwork` for a manifest that
+  declares `hostNetwork` and `cluster` for any other.
+- Only `operatorNetwork` attaches networks: the names of the reserved `network.attachments` parameter followed by the
+  filled slots, without duplicates, at most 8. `operatorNetwork` with no name in the reserved parameter and no filled
+  slot is refused. The slot values are checked against the name grammar (and the RFC 1123 form where a provider asks
+  for it) only where they are applied.
+- Under `cluster` or `hostNetwork` nothing is attached. A filled slot under either is not an error, because instances
+  store the mode their form submitted: the deployment carries a feature degradation that names the slot and the mode
+  and tells the operator to set `network.mode` to `operatorNetwork` to attach it. A value in the reserved
+  `network.attachments` parameter under another mode is dropped.
 
-The requirements the host judges for consent use the same resolution, so a slot-only deploy asks for the operator
-network.
+`WorkloadNetworkAttachments.Resolve(manifest, resolvedParameters)` returns the names that will be applied, in order,
+and an empty list under any other mode. A host that pins the attachments it accepted pins that list, because the
+reconcile compares the pin with the names the deployment applies, slots included. The requirements a host judges for
+consent carry the same mode.
 
 ### Stable labels and network policy
 
@@ -127,12 +130,17 @@ Jobs, the Services and the PersistentVolumeClaims) carries:
 | Label | Value |
 | --- | --- |
 | `reeve-iot.dev/workload` | the manifest workload id, for example `media-plane` |
-| `reeve-iot.dev/module` | the id of the module the workload belongs to, for example the plugin or application type |
+| `reeve-iot.dev/module` | the id of the module the workload belongs to, for example `com.reeve.media` |
 
-Both values are lowercased, anything outside `[a-z0-9]` becomes `-`, and a value over 63 characters is shortened with
-a hash suffix, so a value is always a legal label value and is the same on every redeploy.
-`reeve-iot.dev/workload-instance` still changes with each deployment and stays the key of adoption, drift and
-teardown; the selectors of Deployments and Services use it alone. Select by the stable labels in network policies:
+Letters, digits, `.`, `_` and `-` of an id are kept as they are, every other character becomes `-`, and the value
+starts and ends with a letter or digit, so `com.reeve.gateway` and `matter_adapter` stay readable. Only a value over
+63 characters is shortened, with a hash of the whole id as suffix. A value is always a legal label value and is the
+same on every redeploy.
+
+A workload id is unique only within its module, so `reeve-iot.dev/workload` identifies a workload only together with
+`reeve-iot.dev/module`; a selector that names the workload alone also matches a workload of the same id in another
+module. `reeve-iot.dev/workload-instance` still changes with each deployment and stays the key of adoption, drift and
+teardown; the selectors of Deployments and Services use it alone. Select by both stable labels in network policies:
 
 ```yaml
 apiVersion: cilium.io/v2
@@ -142,6 +150,7 @@ metadata:
 spec:
   endpointSelector:
     matchLabels:
+      reeve-iot.dev/module: com.reeve.media
       reeve-iot.dev/workload: media-plane
   egress:
     - toEntities: [world]
@@ -155,13 +164,19 @@ metadata:
 spec:
   podSelector:
     matchLabels:
+      reeve-iot.dev/module: com.reeve.media
       reeve-iot.dev/workload: media-plane
   ingress:
     - from:
         - podSelector:
             matchLabels:
-              reeve-iot.dev/module: com-reeve-gateway
+              reeve-iot.dev/module: com.reeve.gateway
+              reeve-iot.dev/workload: gateway
 ```
+
+The labels name what the library created; they are not a security boundary of their own. Anyone who can create or
+relabel pods in the namespace can carry the same labels, so a network policy built on them is only as strong as the
+Kubernetes access control that decides who may do that.
 
 Docker containers carry the same ids under `dev.reeve-iot.workload-id` and `dev.reeve-iot.plugin-type-id`, which are
 the raw, unsanitised ids.

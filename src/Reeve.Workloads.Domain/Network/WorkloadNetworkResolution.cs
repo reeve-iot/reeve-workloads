@@ -14,20 +14,8 @@ internal static class WorkloadNetworkResolution
             return explicitMode;
         }
 
-        if (net is null)
-            return WorkloadNetworkMode.Cluster;
-
-        if (net.HostNetwork)
-            return WorkloadNetworkMode.HostNetwork;
-
-        return SlotNames(net, resolved).Any()
-            ? WorkloadNetworkMode.OperatorNetwork
-            : WorkloadNetworkMode.Cluster;
+        return net?.HostNetwork == true ? WorkloadNetworkMode.HostNetwork : WorkloadNetworkMode.Cluster;
     }
-
-    internal static IReadOnlyList<string> SlotNames(
-        WorkloadNetwork net, IReadOnlyDictionary<string, string?> resolved)
-        => AttachmentNames(net.Attachments.Select(slot => slot.Parameter), resolved);
 
     internal static List<string> FlattenAttachments(
         WorkloadNetwork net, IReadOnlyDictionary<string, string?> resolved)
@@ -37,11 +25,18 @@ internal static class WorkloadNetworkResolution
                 .Prepend(WorkloadNetworkAttachmentGrammar.NetworkAttachmentsParameter),
             resolved);
 
-    internal static string? FilledSlotParameter(
+    internal static List<string> AppliedAttachments(
+        WorkloadNetwork? net, IReadOnlyDictionary<string, string?> resolved)
+        => net is not null && ResolveMode(net, resolved) == WorkloadNetworkMode.OperatorNetwork
+            ? FlattenAttachments(net, resolved)
+            : [];
+
+    internal static List<string> FilledSlotParameters(
         WorkloadNetwork net, IReadOnlyDictionary<string, string?> resolved)
         => net.Attachments
             .Select(slot => slot.Parameter)
-            .FirstOrDefault(parameter => AttachmentNames([parameter], resolved).Count > 0);
+            .Where(parameter => AttachmentNames([parameter], resolved).Count > 0)
+            .ToList();
 
     private static List<string> AttachmentNames(
         IEnumerable<string> parameterNames, IReadOnlyDictionary<string, string?> resolved)

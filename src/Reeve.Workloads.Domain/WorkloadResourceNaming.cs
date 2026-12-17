@@ -225,6 +225,62 @@ public static class WorkloadResourceNaming
         return result.Length == 0 ? "x" : result;
     }
 
+    /// <summary>Turns a free-form id into a legal label value that keeps the id readable: letters, digits, <c>.</c>,
+    /// <c>_</c> and <c>-</c> stay as they are (case included), every other character becomes <c>-</c>, and the value
+    /// starts and ends alphanumeric. Only a value over the DNS ceiling is shortened, with a hash of the whole id as
+    /// suffix, so two long ids never collide. An id with nothing usable becomes <c>x</c>.</summary>
+    public static string LabelValue(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "x";
+        }
+
+        var trimmed = value.Trim();
+        var sb = new StringBuilder(trimmed.Length);
+        foreach (var ch in trimmed)
+        {
+            sb.Append(IsLabelValueCharacter(ch) ? ch : '-');
+        }
+
+        var cleaned = TrimToAlphanumeric(sb.ToString());
+        if (cleaned.Length == 0)
+        {
+            return "x";
+        }
+
+        if (cleaned.Length <= Dns1123MaxLength)
+        {
+            return cleaned;
+        }
+
+        var head = TrimToAlphanumeric(cleaned[..(Dns1123MaxLength - HashSuffixLength - 1)]);
+        return $"{head}-{ShortHash(trimmed)}";
+    }
+
+    private static bool IsLabelValueCharacter(char ch)
+        => IsAsciiAlphanumeric(ch) || ch is '.' or '_' or '-';
+
+    private static bool IsAsciiAlphanumeric(char ch)
+        => (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
+
+    private static string TrimToAlphanumeric(string value)
+    {
+        var start = 0;
+        var end = value.Length;
+        while (start < end && !IsAsciiAlphanumeric(value[start]))
+        {
+            start++;
+        }
+
+        while (end > start && !IsAsciiAlphanumeric(value[end - 1]))
+        {
+            end--;
+        }
+
+        return value[start..end];
+    }
+
     /// <summary>Normalises the instance discriminator, which every name embeds and none may omit.</summary>
     public static string NormalizeInst8(string inst8)
     {

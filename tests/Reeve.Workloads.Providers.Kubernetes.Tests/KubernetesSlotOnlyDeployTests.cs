@@ -24,19 +24,22 @@ public sealed class KubernetesSlotOnlyDeployTests
             Kind = WorkloadKind.Service,
             Network = new WorkloadNetwork
             {
-                Ports = [new WorkloadPort { Name = "api", Port = 8080, Protocol = "tcp" }],
+                Ports = [new WorkloadPort { Name = "api", Port = 8080, Protocol = "tcp", External = true }],
                 Attachments = [new WorkloadNetworkAttachmentSlot { Parameter = "camerasNetwork" }],
             },
+            Volumes = [new WorkloadVolume { Id = "data", MountPath = "/data", Size = "1Gi", Criticality = VolumeCriticality.Critical }],
             Parameters = [new WorkloadParameter { Name = "camerasNetwork", Type = WorkloadParameterType.NetworkAttachment }],
             Health = new WorkloadHealth { Mode = WorkloadHealthMode.Container },
         };
 
-    private static RenderedKubernetesObjects Render(string? camerasNetwork)
+    private static RenderedKubernetesObjects Render(string? camerasNetwork, string mode = "operatorNetwork")
     {
         var manifest = MediaPlane();
         var provider = StandInProviders.Kubernetes;
         var resolved = WorkloadParameterResolver.Resolve(
-            manifest, new Dictionary<string, string?> { ["camerasNetwork"] = camerasNetwork }, provider);
+            manifest,
+            new Dictionary<string, string?> { ["camerasNetwork"] = camerasNetwork, ["network.mode"] = mode, ["network.externalService"] = "nodePort" },
+            provider);
         var spec = WorkloadDesiredSpecFactory.Compute(
             manifest,
             new WorkloadOrchestratorSettings(),
@@ -63,9 +66,9 @@ public sealed class KubernetesSlotOnlyDeployTests
     }
 
     [Fact]
-    public void A_deploy_with_an_empty_slot_gives_the_pod_no_multus_attachment()
+    public void A_filled_slot_under_the_cluster_mode_gives_the_pod_no_multus_attachment()
     {
-        var rendered = Render(null);
+        var rendered = Render("vlan30-media", "cluster");
 
         rendered.Deployment!.Spec.Template.Metadata.Annotations.Should()
             .NotContainKey(KubernetesWorkloadRenderer.NetworksAnnotationKey);
@@ -81,12 +84,14 @@ public sealed class KubernetesSlotOnlyDeployTests
             ["pod template"] = rendered.Deployment!.Spec.Template.Metadata.Labels,
             ["deployment"] = rendered.Deployment.Metadata.Labels,
             ["service"] = rendered.Service!.Metadata.Labels,
+            ["external service"] = rendered.ExternalService!.Metadata.Labels,
+            ["persistent volume claim"] = rendered.PersistentVolumeClaims.Single().Metadata.Labels,
         };
 
         foreach (var (name, labels) in carriers)
         {
             labels.Should().Contain(WorkloadResourceLabels.WorkloadLabelKey, "media-plane", name);
-            labels.Should().Contain(WorkloadResourceLabels.ModuleLabelKey, "com-reeve-media-plane", name);
+            labels.Should().Contain(WorkloadResourceLabels.ModuleLabelKey, "com.reeve.media-plane", name);
         }
     }
 

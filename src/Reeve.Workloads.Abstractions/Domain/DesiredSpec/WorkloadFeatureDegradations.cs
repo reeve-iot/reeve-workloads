@@ -19,6 +19,13 @@ internal static class WorkloadFeatureDegradations
         Message = message,
     };
 
+    public static WorkloadFeatureDegradation AttachmentNotApplied(string message) => new()
+    {
+        Feature = WorkloadFeature.OperatorNetworks,
+        Reason = WorkloadDegradationReason.NetworkMode,
+        Message = message,
+    };
+
     public static WorkloadFeatureDegradation UserNamespaceSkippedForHostNetwork() => new()
     {
         Feature = WorkloadFeature.UserNamespace,
