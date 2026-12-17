@@ -6,6 +6,41 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.11.0 - 2026-12-17
+
+A manifest's network attachment slot attaches the workload on its own, and every workload carries stable identity
+labels. Every workload is applied once more after the upgrade.
+
+### Added
+
+- Every object a workload creates on Kubernetes (pod template, Deployment, DaemonSet, scan Jobs, Services and
+  PersistentVolumeClaims) carries `reeve-iot.dev/workload` (the manifest workload id) and `reeve-iot.dev/module` (the
+  module id), sanitised into legal label values. Unlike `reeve-iot.dev/workload-instance` they survive a redeploy, so
+  a network policy can select on them. `WorkloadLabelSubject` has the optional `WorkloadId` and `ModuleId`, which the
+  default namer turns into the two labels, and `WorkloadResourceLabels` has `WorkloadLabelKey` and `ModuleLabelKey`.
+  A namer of your own should stamp them as well.
+
+### Changed
+
+- A filled `networkAttachment` slot of a manifest (`network.attachments[].parameter`) selects the `operatorNetwork`
+  mode when no `network.mode` is set, and its names are attached after those of the reserved `network.attachments`
+  parameter. The slot used to be ignored unless `network.mode` was set to `operatorNetwork`. The check that
+  `operatorNetwork` needs at least one attachment counts the slots too, and the requirements a host judges for consent
+  follow the same resolution.
+- `network.mode` has no synthesised default for a manifest that does not declare `hostNetwork`. It resolved to
+  `cluster` before, which counted as an explicit choice.
+- The spec hash carries an identity-label baseline, so every workload is applied once after the upgrade and picks up the
+  new labels. Labels themselves stay out of the hash.
+
+### Fixed
+
+- A deploy that only filled a `networkAttachment` slot stored the value but gave the pod no Multus attachment, and
+  setting `network.mode` to `operatorNetwork` alone was then refused for having no attachment name.
+- A filled slot under an explicit `cluster` or `hostNetwork` mode, or under a manifest that declares `hostNetwork`, is
+  refused with a message naming the slot, where the attachment used to be dropped without a word. An instance whose
+  stored parameters set `network.mode` to `cluster` next to a filled slot fails its next parameter edit with that
+  message until the mode is cleared or set to `operatorNetwork`.
+
 ## 1.10.0 - 2026-12-17
 
 A product image is never refused for having no digest. Nothing changes for a host that already sets a digest.

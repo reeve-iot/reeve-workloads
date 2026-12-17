@@ -9,7 +9,7 @@
 # IDesignTimeDbContextFactory. They are public because a TOOL requires it, are named by that tool, and
 # are found by reflection, so squashing or renaming one is not a source break. Matched by base type and
 # not by namespace, so a hand-written type never falls through. See IsScaffolded in ci/api-surface.
-# 12 packages, 5197 public members.
+# 12 packages, 5201 public members.
 
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution|protected Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution.WorkloadReferenceResolution(Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution original)
@@ -719,6 +719,8 @@ Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abs
 Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadLabelSubject|public static bool Reeve.Workloads.Abstractions.Providers.WorkloadLabelSubject.operator !=(Reeve.Workloads.Abstractions.Providers.WorkloadLabelSubject left, Reeve.Workloads.Abstractions.Providers.WorkloadLabelSubject right)
 Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadLabelSubject|public static bool Reeve.Workloads.Abstractions.Providers.WorkloadLabelSubject.operator ==(Reeve.Workloads.Abstractions.Providers.WorkloadLabelSubject left, Reeve.Workloads.Abstractions.Providers.WorkloadLabelSubject right)
 Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadLabelSubject|public string? Reeve.Workloads.Abstractions.Providers.WorkloadLabelSubject.Criticality { get; init; }
+Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadLabelSubject|public string? Reeve.Workloads.Abstractions.Providers.WorkloadLabelSubject.ModuleId { get; init; }
+Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadLabelSubject|public string? Reeve.Workloads.Abstractions.Providers.WorkloadLabelSubject.WorkloadId { get; init; }
 Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadNamingSubject
 Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadNamingSubject|public bool Reeve.Workloads.Abstractions.Providers.WorkloadNamingSubject.Equals(Reeve.Workloads.Abstractions.Providers.WorkloadNamingSubject other)
 Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadNamingSubject|public override bool Reeve.Workloads.Abstractions.Providers.WorkloadNamingSubject.Equals(object obj)
@@ -3975,9 +3977,11 @@ Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Do
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels|public const string Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels.CriticalityLabelKey
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels|public const string Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels.InstallationLabelKey
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels|public const string Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels.InstanceLabelKey
+Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels|public const string Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels.ModuleLabelKey
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels|public const string Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels.ScanNodeLabelKey
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels|public const string Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels.ScanRunLabelKey
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels|public const string Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels.SpecHashLabelKey
+Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels|public const string Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels.WorkloadLabelKey
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Network.NetworkAttachmentCheckIds
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Network.NetworkAttachmentCheckIds|public const string Reeve.Workloads.Abstractions.Network.NetworkAttachmentCheckIds.Exists
 Reeve.Workloads.Abstractions|public static class Reeve.Workloads.Abstractions.Network.NetworkAttachmentCheckIds|public const string Reeve.Workloads.Abstractions.Network.NetworkAttachmentCheckIds.NodeEligibility
