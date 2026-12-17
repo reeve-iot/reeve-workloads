@@ -107,12 +107,11 @@ public sealed class WorkloadOrchestratorSettingsRulesTests
     [Fact]
     public void ResolveMasked_takes_the_non_secret_fields_of_the_document_from_the_submission()
     {
-        var submitted = new WorkloadOrchestratorSettings { Provider = ManualProvider.Id, AllowUnpinnedImages = true, ReconciliationPaused = true };
+        var submitted = new WorkloadOrchestratorSettings { Provider = ManualProvider.Id, ReconciliationPaused = true };
 
         var resolved = rules.ResolveMasked(submitted, SettingsKit.Docker());
 
         resolved.Provider.Should().Be(ManualProvider.Id);
-        resolved.AllowUnpinnedImages.Should().BeTrue();
         resolved.ReconciliationPaused.Should().BeTrue();
     }
 

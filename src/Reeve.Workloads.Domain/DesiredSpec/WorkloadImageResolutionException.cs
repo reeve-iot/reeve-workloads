@@ -28,6 +28,7 @@ public enum WorkloadImageResolutionFailure
     /// <summary>The product-image entry exists but has no <c>ref</c> (registry/repository) configured.</summary>
     MissingRef,
 
-    /// <summary>The entry resolved tag-only (no digest) while <c>allowUnpinnedImages</c> is not enabled.</summary>
+    /// <summary>Never produced: a product image is not refused for having no digest. Removed in 2.0.0.</summary>
+    [Obsolete("Never produced. Removed in 2.0.0.")]
     UnpinnedImageBlocked,
 }

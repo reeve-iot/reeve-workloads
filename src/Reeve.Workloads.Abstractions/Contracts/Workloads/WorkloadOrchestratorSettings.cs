@@ -40,8 +40,9 @@ public sealed record WorkloadOrchestratorSettings
     [JsonIgnore]
     public IReadOnlyCollection<WorkloadProviderId>? ConfiguredProviders { get; init; }
 
-    /// <summary>Permit workloads whose image is not digest-pinned. Default false.</summary>
-    /// <remarks>A supply-chain POLICY over what this installation will run, not a trait of one runtime; it applies to every provider.</remarks>
+    /// <summary>Ignored. A product image is never refused for having no digest.</summary>
+    /// <remarks>Kept so stored settings still deserialize; removed in 2.0.0.</remarks>
+    [Obsolete("Ignored: a product image is never refused for having no digest. Removed in 2.0.0.")]
     [JsonPropertyName("allowUnpinnedImages")]
     public bool AllowUnpinnedImages { get; init; }
 

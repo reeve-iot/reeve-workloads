@@ -26,11 +26,11 @@ public sealed class WorkloadOrchestratorSettingsServiceTests
     [Fact]
     public async Task GetAsync_serves_what_the_source_holds_with_secrets_masked()
     {
-        source.Document = SettingsKit.Docker("registry-secret") with { AllowUnpinnedImages = true };
+        source.Document = SettingsKit.Docker("registry-secret") with { ReconciliationPaused = true };
 
         var response = await CreateService().GetAsync();
 
-        response.Settings.AllowUnpinnedImages.Should().BeTrue();
+        response.Settings.ReconciliationPaused.Should().BeTrue();
         DockerProviderSettings.From(response.Settings).RegistryCredentials[0].Token.Should().Be(WorkloadSecretMask.Sentinel);
         response.EffectiveProvider.Should().Be(DockerProvider.Id);
         response.AutoDetected.Should().BeFalse();

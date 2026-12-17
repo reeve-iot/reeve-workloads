@@ -6,6 +6,22 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.10.0 - 2026-12-17
+
+A product image is never refused for having no digest. Nothing changes for a host that already sets a digest.
+
+### Changed
+
+- A product-image component (a host's own bundled image) with a tag and no digest resolves to `ref:tag`, or to the
+  bare `ref` when it has no tag, whatever the settings say. It was refused with `UnpinnedImageBlocked` unless
+  `allowUnpinnedImages` was on. A component with a digest still resolves to `ref@digest`.
+
+### Deprecated
+
+- `WorkloadOrchestratorSettings.AllowUnpinnedImages` (`allowUnpinnedImages`) is ignored and is removed in 2.0.0.
+  Stored settings that carry it still load. `WorkloadImageResolutionFailure.UnpinnedImageBlocked` is never produced
+  and is removed in 2.0.0.
+
 ## 1.9.1 - 2026-12-16
 
 ### Fixed

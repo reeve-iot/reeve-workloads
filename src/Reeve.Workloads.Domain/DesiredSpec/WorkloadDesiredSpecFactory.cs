@@ -242,14 +242,6 @@ public static class WorkloadDesiredSpecFactory
             return $"{rewritten}@{digest}";
         }
 
-        if (!settings.AllowUnpinnedImages)
-        {
-            throw new WorkloadImageResolutionException(
-                $"product-image component '{component}' resolved to an UNPINNED (tag-only) image but " +
-                "'allowUnpinnedImages' is not enabled — configure a CI-stamped digest or enable unpinned images.",
-                WorkloadImageResolutionFailure.UnpinnedImageBlocked);
-        }
-
         var tag = string.IsNullOrWhiteSpace(entry.Tag) ? null : entry.Tag.Trim();
         return tag is null ? rewritten : $"{rewritten}:{tag}";
     }
