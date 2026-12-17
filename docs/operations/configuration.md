@@ -149,7 +149,7 @@ stores it, protects its secrets and decides who edits it. Every field is optiona
 | --- | --- | --- |
 | `provider` | null | The selected provider id. Null auto-detects through the registered providers, in ascending priority: in-cluster first, then a local runtime, the always-available fallback last. |
 | `providers` | empty | Each provider's own entry, keyed by provider id. The engine never looks inside one. The provider's codec validates and masks it. |
-| `allowUnpinnedImages` | false | Permit workload images that are not pinned by digest. |
+| `allowUnpinnedImages` | false | Ignored. A product image is never refused for having no digest. Removed in 2.0.0. |
 | `mirrors` | empty | Registry mirror rewrite rules (`matchRegistry`, `mirrorRegistry`), digest-preserving. |
 | `reconciliationPaused` | false | Global kill switch: status reads continue, every mutation queues. The per-workload observe-only flag lives on the instance. |
 
@@ -377,7 +377,7 @@ running host's version.
 ```
 
 `Ref` carries no tag, so the registry mirror rewrite applies unchanged. With `Digest` set the render pins by digest;
-a tag alone is accepted only with `allowUnpinnedImages`. A component with no entry fails closed at render.
+without it the render uses `ref:tag`, or the bare `ref` when there is no tag. A component with no entry fails closed at render.
 
 ### Not configurable
 

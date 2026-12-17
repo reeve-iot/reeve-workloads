@@ -39,7 +39,7 @@ public sealed class ProductImageOptions
 }
 
 /// <summary><see cref="Ref"/> has NO tag — same shape as a manifest <c>image.ref</c>, so the existing
-/// registry-mirror rewrite applies unchanged. Tag-only (no <see cref="Digest"/>) is permitted only under <c>allowUnpinnedImages</c>.</summary>
+/// registry-mirror rewrite applies unchanged. A tag-only entry (no <see cref="Digest"/>) resolves to <c>ref:tag</c>.</summary>
 public sealed class ProductImageEntry
 {
     /// <summary>Registry-host/repository, NO tag (e.g. <c>registry.example.com/reeve/virtual-devices</c>).</summary>

@@ -694,11 +694,10 @@ public sealed class WorkloadDesiredSpecFactoryTests
         };
 
     private static WorkloadOrchestratorSettings SettingsWith(
-        bool allowUnpinnedImages = false, IReadOnlyList<RegistryMirror>? mirrors = null)
+        IReadOnlyList<RegistryMirror>? mirrors = null)
         => new()
         {
             Mirrors = mirrors ?? Array.Empty<RegistryMirror>(),
-            AllowUnpinnedImages = allowUnpinnedImages,
         };
 
     private static WorkloadDesiredSpec ComputeComponent(
@@ -729,9 +728,9 @@ public sealed class WorkloadDesiredSpecFactoryTests
     }
 
     [Fact]
-    public void Component_without_digest_resolves_to_tag_only_when_unpinned_images_are_allowed()
+    public void Component_without_digest_resolves_to_ref_and_tag()
     {
-        var settings = SettingsWith(allowUnpinnedImages: true);
+        var settings = SettingsWith();
         var images = ProductImages("virtual-devices", @ref: "registry.example.com/reeve/virtual-devices", tag: "1.4.0");
 
         var spec = ComputeComponent(ComponentWorkload("virtual-devices"), settings, images);
@@ -740,20 +739,19 @@ public sealed class WorkloadDesiredSpecFactoryTests
     }
 
     [Fact]
-    public void Component_without_digest_is_rejected_when_unpinned_images_are_not_allowed()
+    public void Component_without_digest_or_tag_resolves_to_the_bare_ref()
     {
-        var settings = SettingsWith(allowUnpinnedImages: false);
-        var images = ProductImages("virtual-devices", @ref: "registry.example.com/reeve/virtual-devices", tag: "1.4.0");
+        var images = ProductImages("virtual-devices", @ref: "registry.example.com/reeve/virtual-devices", tag: null);
 
-        var act = () => ComputeComponent(ComponentWorkload("virtual-devices"), settings, images);
+        var spec = ComputeComponent(ComponentWorkload("virtual-devices"), SettingsWith(), images);
 
-        act.Should().Throw<WorkloadImageResolutionException>().WithMessage("*allowUnpinnedImages*");
+        spec.Image.Should().Be("registry.example.com/reeve/virtual-devices");
     }
 
     [Fact]
     public void Component_with_no_matching_product_image_config_entry_fails_closed()
     {
-        var settings = SettingsWith(allowUnpinnedImages: true);
+        var settings = SettingsWith();
         var images = ProductImages("discovery-host", @ref: "registry.example.com/reeve/discovery-host", tag: "1.4.0");
 
         var act = () => ComputeComponent(ComponentWorkload("virtual-devices"), settings, images);
@@ -764,7 +762,7 @@ public sealed class WorkloadDesiredSpecFactoryTests
     [Fact]
     public void An_external_or_non_bundled_workload_cannot_resolve_a_component()
     {
-        var settings = SettingsWith(allowUnpinnedImages: true);
+        var settings = SettingsWith();
 
         var act = () => ComputeComponent(ComponentWorkload("virtual-devices"), settings, productImages: new ProductImageOptions());
 

@@ -420,7 +420,7 @@ public sealed class WorkloadOrchestratorSettingsJudgeTests
         source.Document = SettingsKit.Docker();
         RunOn(DockerProvider.Id);
 
-        var verdict = await Judge(SettingsKit.Docker(token: "rotated") with { AllowUnpinnedImages = true });
+        var verdict = await Judge(SettingsKit.Docker(token: "rotated") with { ReconciliationPaused = true });
 
         verdict.IsApplicable.Should().BeTrue();
     }
