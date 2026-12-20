@@ -439,8 +439,9 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         foreach (var scratch in spec.ScratchMounts.Where(m => m.Medium == ScratchMedium.Disk))
         {
             yield return "The scratch directory " + scratch.MountPath + " is disk-backed and compose mounts it as an "
-                + "anonymous volume without the " + scratch.Size + " bound, which compose cannot enforce. The Docker "
-                + "provider refuses a disk-backed scratch directory.";
+                + "anonymous volume without the " + scratch.Size + " bound, which compose cannot enforce. Compose keeps an "
+                + "anonymous volume across 'up' recreation unless 'up' is run with -V (--renew-anon-volumes), and "
+                + "'down -v' removes it. The Docker provider refuses a disk-backed scratch directory.";
         }
     }
 

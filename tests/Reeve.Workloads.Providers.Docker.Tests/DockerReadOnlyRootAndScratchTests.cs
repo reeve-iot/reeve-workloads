@@ -88,7 +88,7 @@ public sealed class DockerReadOnlyRootAndScratchTests
     {
         var act = () => Build(DiskScratchSpec());
 
-        act.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("/var/cache/app").And.Contain("1Gi");
+        act.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("/var/cache/app").And.Contain("1Gi").And.Contain("Kubernetes").And.Contain("publisher");
     }
 
     [Fact]

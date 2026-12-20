@@ -64,15 +64,16 @@ internal sealed class DockerDeploymentValidator : IDockerDeploymentValidator
         {
             checks.Add(PreflightCheck.Fail(
                 DiskScratchRejectionId, PreflightSeverity.Error, DiskScratchMessage(scratch),
-                fixSnippet: "Declare the directory with medium memory, or mount a volume at its path."));
+                fixSnippet: "Run the module on Kubernetes, or ask its publisher for a memory scratch directory."));
         }
 
         return checks;
     }
 
     internal static string DiskScratchMessage(ResolvedScratchMount scratch)
-        => $"The scratch directory {scratch.MountPath} is disk-backed, which the docker provider cannot bound to {scratch.Size}: "
-            + "a docker volume has no size limit and a tmpfs is memory.";
+        => $"The module declares a disk scratch directory at {scratch.MountPath} limited to {scratch.Size}, which the docker provider cannot bound: "
+            + "a docker volume has no size limit and a tmpfs is memory. The module cannot run on docker as published; "
+            + "run it on Kubernetes, or ask its publisher for a memory scratch directory.";
 
     internal static bool SkipsScan(WorkloadDesiredSpec spec)
         => spec.Kind == WorkloadKind.ScanPerNode

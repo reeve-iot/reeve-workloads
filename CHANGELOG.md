@@ -20,8 +20,10 @@ All notable changes to this project are documented in this file. The format foll
 
 - A `service` workload with more than one replica on Kubernetes carries a soft topology spread over
   `kubernetes.io/hostname` (`maxSkew: 1`, `ScheduleAnyway`) selecting its own pods, in the Deployment and in the Helm
-  values. Nothing is pinned. The spec hash is unchanged, so an existing workload gets the spread the next time its
-  Deployment is applied. An `unsupportedPodPatch` may not change the spread.
+  values, and by `matchLabelKeys: [pod-template-hash]` so each revision spreads on its own. Nothing is pinned. The spec
+  hash of such a workload carries a replica-spread baseline, so every multi-replica Kubernetes workload is applied and
+  rolls once on upgrade (a rolling update with `maxSurge: 1` and `maxUnavailable: 0`); the hash of a single-replica,
+  `per-node` or `scan-per-node` workload does not change.
 
 ## 1.11.0 - 2026-12-17
 

@@ -817,16 +817,16 @@ public sealed class KubernetesPatchRevalidatorTests
             .Should().ContainSingle().Which.Should().Contain("priorityClassName");
 
     [Fact]
-    public void APatchThatTurnsTheSoftSpreadIntoAHardOne_IsAViolation()
+    public void APatchThatAddsAZoneSpreadToASpreadWorkload_IsNotAViolation()
         => PatchAndValidate(Spec() with { Replicas = 3 },
-                """[{"op":"replace","path":"/spec/template/spec/topologySpreadConstraints/0/whenUnsatisfiable","value":"DoNotSchedule"}]""")
-            .Should().ContainSingle().Which.Should().Contain("topologySpreadConstraints");
+                """[{"op":"add","path":"/spec/template/spec/topologySpreadConstraints/-","value":{"maxSkew":1,"topologyKey":"topology.kubernetes.io/zone","whenUnsatisfiable":"DoNotSchedule"}}]""")
+            .Should().BeEmpty();
 
     [Fact]
-    public void APatchThatAddsASpreadToASingleReplicaWorkload_IsAViolation()
+    public void APatchThatAddsASpreadToASingleReplicaWorkload_IsNotAViolation()
         => PatchAndValidate(Spec(),
                 """[{"op":"add","path":"/spec/template/spec/topologySpreadConstraints","value":[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"DoNotSchedule"}]}]""")
-            .Should().ContainSingle().Which.Should().Contain("topologySpreadConstraints");
+            .Should().BeEmpty();
 
     [Fact]
     public void ADiskScratchDirectoryThatStaysAnUnnamedMediumEmptyDir_IsNotAViolation()

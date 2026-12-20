@@ -91,6 +91,12 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
                 sb.Append("        ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(key)).Append(": ")
                     .Append(WorkloadArtifactEscaping.YamlScalar(value)).Append('\n');
             }
+
+            sb.Append("    matchLabelKeys:\n");
+            foreach (var key in c.MatchLabelKeys)
+            {
+                sb.Append("      - ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(key)).Append('\n');
+            }
         }
     }
 

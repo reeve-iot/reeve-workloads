@@ -595,7 +595,15 @@ public sealed class HelmValuesArtifactRendererTests
         var content = Renderer.Render(spec, External()).PrimaryContent;
 
         content.Should().Contain("topologySpreadConstraints:\n  - maxSkew: 1\n    topologyKey: kubernetes.io/hostname\n    whenUnsatisfiable: ScheduleAnyway\n    labelSelector:\n      matchLabels:\n        ");
+        content.Should().Contain("    matchLabelKeys:\n      - pod-template-hash\n");
         content.Should().NotContain("DoNotSchedule");
         Renderer.Render(Spec(), External()).PrimaryContent.Should().NotContain("topologySpreadConstraints");
     }
+
+    [Theory]
+    [InlineData(WorkloadKind.PerNode)]
+    [InlineData(WorkloadKind.ScanPerNode)]
+    public void A_workload_that_runs_on_every_node_lands_in_the_values_without_a_spread(WorkloadKind kind)
+        => Renderer.Render(Spec() with { Kind = kind, Replicas = 3 }, External()).PrimaryContent
+            .Should().NotContain("topologySpreadConstraints");
 }

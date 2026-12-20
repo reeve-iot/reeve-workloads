@@ -9,7 +9,7 @@
 # IDesignTimeDbContextFactory. They are public because a TOOL requires it, are named by that tool, and
 # are found by reflection, so squashing or renaming one is not a source break. Matched by base type and
 # not by namespace, so a hand-written type never falls through. See IsScaffolded in ci/api-surface.
-# 12 packages, 5210 public members.
+# 12 packages, 5212 public members.
 
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution|protected Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution.WorkloadReferenceResolution(Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution original)
@@ -4859,6 +4859,8 @@ Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.Wo
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public static string? Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.AppArmorProfile(System.Collections.Generic.IReadOnlyDictionary<string, string?> resolved)
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public static string? Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.DescribeInvalidAnnotations(string? raw)
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver|public static string? Reeve.Workloads.Domain.DesiredSpec.WorkloadParameterResolver.DescribeInvalidDeviceResource(string name)
+Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadReplicaSpread
+Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.DesiredSpec.WorkloadReplicaSpread|public static bool Reeve.Workloads.Domain.DesiredSpec.WorkloadReplicaSpread.Applies(Reeve.Workloads.Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec spec)
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.Network.WorkloadNetworkAttachmentGrammar
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.Network.WorkloadNetworkAttachmentGrammar|public const int Reeve.Workloads.Domain.Network.WorkloadNetworkAttachmentGrammar.MaxAttachments
 Reeve.Workloads.Domain|public static class Reeve.Workloads.Domain.Network.WorkloadNetworkAttachmentGrammar|public const int Reeve.Workloads.Domain.Network.WorkloadNetworkAttachmentGrammar.MaxRfc1123SubdomainLength

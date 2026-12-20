@@ -1604,6 +1604,7 @@ public sealed class KubernetesWorkloadRendererTests
         constraint.MaxSkew.Should().Be(1);
         constraint.TopologyKey.Should().Be("kubernetes.io/hostname");
         constraint.WhenUnsatisfiable.Should().Be("ScheduleAnyway");
+        constraint.MatchLabelKeys.Should().Equal("pod-template-hash");
         constraint.LabelSelector.MatchLabels.Should().Equal(
             new Dictionary<string, string> { [WorkloadResourceLabels.InstanceLabelKey] = spec.Labels[WorkloadResourceLabels.InstanceLabelKey] });
         constraint.LabelSelector.MatchLabels.Should().Equal(r.Deployment!.Spec.Selector.MatchLabels);

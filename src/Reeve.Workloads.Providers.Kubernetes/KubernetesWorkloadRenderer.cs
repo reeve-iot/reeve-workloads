@@ -527,8 +527,10 @@ internal sealed partial class KubernetesWorkloadRenderer
 
     internal const string HostnameTopologyKey = "kubernetes.io/hostname";
 
+    internal const string PodTemplateHashLabelKey = "pod-template-hash";
+
     internal static List<V1TopologySpreadConstraint>? RenderTopologySpread(WorkloadDesiredSpec spec)
-        => spec.Replicas > 1
+        => WorkloadReplicaSpread.Applies(spec)
             ?
             [
                 new V1TopologySpreadConstraint
@@ -537,6 +539,7 @@ internal sealed partial class KubernetesWorkloadRenderer
                     TopologyKey = HostnameTopologyKey,
                     WhenUnsatisfiable = "ScheduleAnyway",
                     LabelSelector = new V1LabelSelector { MatchLabels = InstanceSelector(spec) },
+                    MatchLabelKeys = [PodTemplateHashLabelKey],
                 },
             ]
             : null;

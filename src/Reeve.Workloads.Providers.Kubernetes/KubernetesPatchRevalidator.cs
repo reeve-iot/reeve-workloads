@@ -368,11 +368,6 @@ internal sealed class KubernetesPatchRevalidator
             violations.Add("patch alters pod affinity — node placement beyond the arch affinity the renderer derives from the declared platforms.");
         }
 
-        if (pod.TopologySpreadConstraints is { Count: > 0 } && !SameTopologySpread(pod.TopologySpreadConstraints, KubernetesWorkloadRenderer.RenderTopologySpread(desired)))
-        {
-            violations.Add("patch alters pod topologySpreadConstraints — placement beyond the soft hostname spread the renderer derives from the replica count.");
-        }
-
         foreach (var (key, value) in pod.NodeSelector ?? new Dictionary<string, string>())
         {
             if (!desired.NodeSelector.TryGetValue(key, out var declared)
@@ -629,11 +624,6 @@ internal sealed class KubernetesPatchRevalidator
             }
         }
     }
-
-    private static bool SameTopologySpread(
-        IList<V1TopologySpreadConstraint> patched, IList<V1TopologySpreadConstraint>? rendered)
-        => rendered is not null
-            && string.Equals(KubernetesJson.Serialize(patched), KubernetesJson.Serialize(rendered), StringComparison.Ordinal);
 
     private static bool SameAffinity(V1Affinity? left, V1Affinity? right)
         => (left is null && right is null)

@@ -669,6 +669,7 @@ public sealed class ComposeArtifactRendererTests
         var artifact = Renderer.Render(spec, External());
 
         artifact.PrimaryContent.Should().Contain("      - type: volume\n        target: \"/cache\"").And.NotContain("tmpfs");
-        artifact.Notes.Should().ContainSingle(n => n.Contains("/cache") && n.Contains("1Gi") && n.Contains("refuses"));
+        artifact.Notes.Should().ContainSingle(n => n.Contains("/cache") && n.Contains("1Gi") && n.Contains("refuses")
+            && n.Contains("--renew-anon-volumes") && n.Contains("down -v"));
     }
 }

@@ -23,6 +23,16 @@ public sealed class SpecHasherGoldenTests
 
     private const string ScanPerNodeGoldenHash = "3af966d07404db26f9b5dcc4cf689ff35c9d2a22df6d47735b82154fa5382f83";
 
+    private const string MemoryScratchGoldenHash = "31a680ddbc024843571f90ca900f3f44b7462b7c34a91323de97fbc6f5a295c0";
+
+    private const string SingleReplicaServiceGoldenHash = "2af73382cf6c961914c8d780d0f392d079b15bcef018743dd7961404cbe52ab5";
+
+    private const string PerNodeReplicasGoldenHash = "74bf1620381fed43a0e0ed41b666619cd38cfa20a5ac08506aa0ef96c8c1975e";
+
+    private const string ServiceReplicasBeforeSpreadGoldenHash = "339707f0a222a86dccd4d2a27df39b133352a253968f1582f730713b580f1fac";
+
+    private const string SpreadServiceGoldenHash = "697ae69f79db46193887dd9b0b4a71003c8a8c32681ee54b66a168eac70a334a";
+
     [Fact]
     public void The_canonical_key_for_the_owning_plugin_type_is_frozen()
     {
@@ -99,6 +109,39 @@ public sealed class SpecHasherGoldenTests
         };
 
         SpecHasher.Compute(flagged).Should().Be(MatterGoldenHash);
+    }
+
+    private static WorkloadDesiredSpec MatterWithMemoryScratch()
+        => ComputeMatter() with
+        {
+            ReadOnlyRootFilesystem = true,
+            ScratchMounts = [new ResolvedScratchMount { MountPath = "/tmp", Size = "64Mi", SizeBytes = 64L * 1024 * 1024 }],
+        };
+
+    [Fact]
+    public void A_memory_scratch_mount_hashes_as_it_did_before_a_medium_existed()
+    {
+        SpecHasher.Compute(MatterWithMemoryScratch()).Should().Be(MemoryScratchGoldenHash);
+    }
+
+    [Fact]
+    public void A_single_replica_service_hashes_as_it_did_before_the_replica_spread()
+    {
+        SpecHasher.Compute(ComputeMatter() with { Kind = WorkloadKind.Service }).Should().Be(SingleReplicaServiceGoldenHash);
+    }
+
+    [Fact]
+    public void A_per_node_workload_hashes_as_it_did_before_the_replica_spread_whatever_its_replica_count()
+    {
+        SpecHasher.Compute(ComputeMatter() with { Kind = WorkloadKind.PerNode, Replicas = 3 }).Should().Be(PerNodeReplicasGoldenHash);
+    }
+
+    [Fact]
+    public void A_service_with_several_replicas_hashes_with_the_replica_spread_baseline()
+    {
+        var spread = SpecHasher.Compute(ComputeMatter() with { Kind = WorkloadKind.Service, Replicas = 3 });
+
+        spread.Should().Be(SpreadServiceGoldenHash).And.NotBe(ServiceReplicasBeforeSpreadGoldenHash);
     }
 
     private static WorkloadDesiredSpec ComputeMatter()
