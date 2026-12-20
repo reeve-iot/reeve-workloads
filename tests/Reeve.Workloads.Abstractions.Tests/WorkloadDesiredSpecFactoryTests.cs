@@ -2450,4 +2450,18 @@ public sealed class WorkloadDesiredSpecFactoryTests
         spec.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.Replicas)
             .Which.Reason.Should().Be(WorkloadDegradationReason.InvalidValue);
     }
+
+    [Fact]
+    public void A_disk_scratch_directory_reaches_the_spec_and_moves_the_hash_while_a_memory_one_does_not_change_it()
+    {
+        var memory = MqttWorkload() with { Scratch = [new WorkloadScratchMount { MountPath = "/c", Size = "1Gi" }] };
+        var disk = MqttWorkload() with { Scratch = [new WorkloadScratchMount { MountPath = "/c", Size = "1Gi", Medium = ScratchMedium.Disk }] };
+
+        var memorySpec = ComputeWith(memory, new Dictionary<string, string?>());
+        var diskSpec = ComputeWith(disk, new Dictionary<string, string?>());
+
+        memorySpec.ScratchMounts.Single().Medium.Should().Be(ScratchMedium.Memory);
+        diskSpec.ScratchMounts.Single().Medium.Should().Be(ScratchMedium.Disk);
+        diskSpec.SpecHash.Should().NotBe(memorySpec.SpecHash);
+    }
 }

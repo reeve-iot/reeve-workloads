@@ -805,4 +805,43 @@ public sealed class KubernetesPatchRevalidatorTests
             new ResolvedEnvVar { Name = "GATEWAY_URL", Kind = ResolvedEnvKind.Literal, Value = "wss://reeve/ws" },
         ],
     };
+
+    [Fact]
+    public void ARenderedHostnameSpread_IsNotAViolation()
+        => Violations(Rendered(Spec() with { Replicas = 3 }), Spec() with { Replicas = 3 }).Should().BeEmpty();
+
+    [Fact]
+    public void ADeclaredPatchOnASpreadWorkload_KeepsTheRenderedSpread()
+        => PatchAndValidate(Spec() with { Replicas = 3 },
+                """[{"op":"add","path":"/spec/template/spec/priorityClassName","value":"x"}]""")
+            .Should().ContainSingle().Which.Should().Contain("priorityClassName");
+
+    [Fact]
+    public void APatchThatTurnsTheSoftSpreadIntoAHardOne_IsAViolation()
+        => PatchAndValidate(Spec() with { Replicas = 3 },
+                """[{"op":"replace","path":"/spec/template/spec/topologySpreadConstraints/0/whenUnsatisfiable","value":"DoNotSchedule"}]""")
+            .Should().ContainSingle().Which.Should().Contain("topologySpreadConstraints");
+
+    [Fact]
+    public void APatchThatAddsASpreadToASingleReplicaWorkload_IsAViolation()
+        => PatchAndValidate(Spec(),
+                """[{"op":"add","path":"/spec/template/spec/topologySpreadConstraints","value":[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"DoNotSchedule"}]}]""")
+            .Should().ContainSingle().Which.Should().Contain("topologySpreadConstraints");
+
+    [Fact]
+    public void ADiskScratchDirectoryThatStaysAnUnnamedMediumEmptyDir_IsNotAViolation()
+    {
+        var spec = Spec() with { ScratchMounts = [new ResolvedScratchMount { MountPath = "/c", Size = "1Gi", SizeBytes = 1073741824, Medium = ScratchMedium.Disk }] };
+
+        Violations(Rendered(spec), spec).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void APatchThatMovesADiskScratchDirectoryIntoMemory_IsAViolation()
+    {
+        var spec = Spec() with { ScratchMounts = [new ResolvedScratchMount { MountPath = "/c", Size = "1Gi", SizeBytes = 1073741824, Medium = ScratchMedium.Disk }] };
+
+        PatchAndValidate(spec, """[{"op":"add","path":"/spec/template/spec/volumes/0/emptyDir/medium","value":"Memory"}]""")
+            .Should().ContainSingle().Which.Should().Contain("scratch directory").And.Contain("node's disk");
+    }
 }

@@ -131,6 +131,7 @@ internal sealed partial class KubernetesWorkloadRenderer
                 break;
 
             default:
+                podSpec.TopologySpreadConstraints = RenderTopologySpread(spec);
                 deployment = new V1Deployment
                 {
                     ApiVersion = "apps/v1",
@@ -517,7 +518,28 @@ internal sealed partial class KubernetesWorkloadRenderer
 
     internal const string AppArmorLocalhost = "Localhost";
 
-    internal const string ScratchMedium = "Memory";
+    internal static string? EmptyDirMedium(ScratchMedium medium) => medium switch
+    {
+        ScratchMedium.Memory => "Memory",
+        ScratchMedium.Disk => null,
+        _ => throw new ArgumentOutOfRangeException(nameof(medium), medium, null),
+    };
+
+    internal const string HostnameTopologyKey = "kubernetes.io/hostname";
+
+    internal static List<V1TopologySpreadConstraint>? RenderTopologySpread(WorkloadDesiredSpec spec)
+        => spec.Replicas > 1
+            ?
+            [
+                new V1TopologySpreadConstraint
+                {
+                    MaxSkew = 1,
+                    TopologyKey = HostnameTopologyKey,
+                    WhenUnsatisfiable = "ScheduleAnyway",
+                    LabelSelector = new V1LabelSelector { MatchLabels = InstanceSelector(spec) },
+                },
+            ]
+            : null;
 
     internal static string ScratchVolumeName(int index) => $"scratch-{index}";
 
@@ -598,7 +620,7 @@ internal sealed partial class KubernetesWorkloadRenderer
             volumes.Add(new V1Volume
             {
                 Name = name,
-                EmptyDir = new V1EmptyDirVolumeSource { Medium = ScratchMedium, SizeLimit = new ResourceQuantity(scratch.Size) },
+                EmptyDir = new V1EmptyDirVolumeSource { Medium = EmptyDirMedium(scratch.Medium), SizeLimit = new ResourceQuantity(scratch.Size) },
             });
             mounts.Add(new V1VolumeMount { Name = name, MountPath = scratch.MountPath });
         }

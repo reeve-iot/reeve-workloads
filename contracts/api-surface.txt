@@ -9,7 +9,7 @@
 # IDesignTimeDbContextFactory. They are public because a TOOL requires it, are named by that tool, and
 # are found by reflection, so squashing or renaming one is not a source break. Matched by base type and
 # not by namespace, so a hand-written type never falls through. See IsScaffolded in ci/api-surface.
-# 12 packages, 5204 public members.
+# 12 packages, 5210 public members.
 
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution|protected Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution.WorkloadReferenceResolution(Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution original)
@@ -38,6 +38,9 @@ Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.HostRequirementKind|Reeve.Workloads.Abstractions.Contracts.Deployment.HostRequirementKind.KernelModule
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.HostRequirementKind|Reeve.Workloads.Abstractions.Contracts.Deployment.HostRequirementKind.Multicast
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.HostRequirementKind|Reeve.Workloads.Abstractions.Contracts.Deployment.HostRequirementKind.UdevSerial
+Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.ScratchMedium
+Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.ScratchMedium|Reeve.Workloads.Abstractions.Contracts.Deployment.ScratchMedium.Disk
+Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.ScratchMedium|Reeve.Workloads.Abstractions.Contracts.Deployment.ScratchMedium.Memory
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.VolumeCriticality
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.VolumeCriticality|Reeve.Workloads.Abstractions.Contracts.Deployment.VolumeCriticality.Cache
 Reeve.Workloads.Abstractions|public enum Reeve.Workloads.Abstractions.Contracts.Deployment.VolumeCriticality|Reeve.Workloads.Abstractions.Contracts.Deployment.VolumeCriticality.Critical
@@ -994,6 +997,7 @@ Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Do
 Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Domain.Entities.Documents.SpecScratchMountDocument|public long Reeve.Workloads.Abstractions.Domain.Entities.Documents.SpecScratchMountDocument.SizeBytes { get; init; }
 Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Domain.Entities.Documents.SpecScratchMountDocument|public string Reeve.Workloads.Abstractions.Domain.Entities.Documents.SpecScratchMountDocument.MountPath { get; init; }
 Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Domain.Entities.Documents.SpecScratchMountDocument|public string Reeve.Workloads.Abstractions.Domain.Entities.Documents.SpecScratchMountDocument.Size { get; init; }
+Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Domain.Entities.Documents.SpecScratchMountDocument|public string? Reeve.Workloads.Abstractions.Domain.Entities.Documents.SpecScratchMountDocument.Medium { get; init; }
 Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Domain.Entities.Documents.SpecVolumeDocument
 Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Domain.Entities.Documents.SpecVolumeDocument|public Reeve.Workloads.Abstractions.Domain.Entities.Documents.SpecVolumeDocument.SpecVolumeDocument()
 Reeve.Workloads.Abstractions|public sealed class Reeve.Workloads.Abstractions.Domain.Entities.Documents.SpecVolumeDocument|public bool Reeve.Workloads.Abstractions.Domain.Entities.Documents.SpecVolumeDocument.ExistingClaim { get; init; }
@@ -1702,6 +1706,7 @@ Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstrac
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadResources|public static bool Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadResources.operator !=(Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadResources? left, Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadResources? right)
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadResources|public static bool Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadResources.operator ==(Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadResources? left, Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadResources? right)
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadScratchMount
+Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadScratchMount|public Reeve.Workloads.Abstractions.Contracts.Deployment.ScratchMedium Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadScratchMount.Medium { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadScratchMount|public Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadScratchMount.WorkloadScratchMount()
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadScratchMount|public bool Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadScratchMount.Equals(Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadScratchMount? other)
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadScratchMount|public override bool Reeve.Workloads.Abstractions.Contracts.Deployment.WorkloadScratchMount.Equals(object? obj)
@@ -2604,6 +2609,7 @@ Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstrac
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Domain.DesiredSpec.ResolvedResources|public string? Reeve.Workloads.Abstractions.Domain.DesiredSpec.ResolvedResources.RequestsCpu { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Domain.DesiredSpec.ResolvedResources|public string? Reeve.Workloads.Abstractions.Domain.DesiredSpec.ResolvedResources.RequestsMemory { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Domain.DesiredSpec.ResolvedScratchMount
+Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Domain.DesiredSpec.ResolvedScratchMount|public Reeve.Workloads.Abstractions.Contracts.Deployment.ScratchMedium Reeve.Workloads.Abstractions.Domain.DesiredSpec.ResolvedScratchMount.Medium { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Domain.DesiredSpec.ResolvedScratchMount|public Reeve.Workloads.Abstractions.Domain.DesiredSpec.ResolvedScratchMount.ResolvedScratchMount()
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Domain.DesiredSpec.ResolvedScratchMount|public bool Reeve.Workloads.Abstractions.Domain.DesiredSpec.ResolvedScratchMount.Equals(Reeve.Workloads.Abstractions.Domain.DesiredSpec.ResolvedScratchMount? other)
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Domain.DesiredSpec.ResolvedScratchMount|public override bool Reeve.Workloads.Abstractions.Domain.DesiredSpec.ResolvedScratchMount.Equals(object? obj)

@@ -823,6 +823,7 @@ public static class WorkloadDesiredSpecFactory
             {
                 MountPath = m.MountPath,
                 Size = m.Size,
+                Medium = m.Medium,
                 SizeBytes = StorageQuantity.TryParseBytes(m.Size, out var bytes) && bytes > 0
                     ? bytes
                     : throw new InvalidOperationException(

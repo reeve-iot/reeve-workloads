@@ -572,4 +572,30 @@ public sealed class HelmValuesArtifactRendererTests
         artifact.PrimaryContent.Should().NotContain("livenessProbe").And.NotContain("readinessProbe");
         artifact.Notes.Should().NotContain(n => n.Contains("livenessProbe"));
     }
+
+    [Fact]
+    public void A_disk_scratch_directory_lands_in_the_values_without_a_medium()
+    {
+        var spec = Spec() with
+        {
+            ScratchMounts = [new ResolvedScratchMount { MountPath = "/cache", Size = "1Gi", SizeBytes = 1073741824, Medium = ScratchMedium.Disk }],
+        };
+
+        var content = Renderer.Render(spec, External()).PrimaryContent;
+
+        content.Should().Contain("scratch:\n  - mountPath: /cache\n    sizeLimit: \"1Gi\"");
+        content.Should().NotContain("medium:");
+    }
+
+    [Fact]
+    public void Several_replicas_land_in_the_values_as_a_soft_hostname_spread_over_the_instance_label()
+    {
+        var spec = Spec() with { Replicas = 3 };
+
+        var content = Renderer.Render(spec, External()).PrimaryContent;
+
+        content.Should().Contain("topologySpreadConstraints:\n  - maxSkew: 1\n    topologyKey: kubernetes.io/hostname\n    whenUnsatisfiable: ScheduleAnyway\n    labelSelector:\n      matchLabels:\n        ");
+        content.Should().NotContain("DoNotSchedule");
+        Renderer.Render(Spec(), External()).PrimaryContent.Should().NotContain("topologySpreadConstraints");
+    }
 }

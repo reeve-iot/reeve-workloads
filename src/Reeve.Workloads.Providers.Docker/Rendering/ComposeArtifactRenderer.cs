@@ -296,10 +296,7 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
 
         foreach (var scratch in spec.ScratchMounts)
         {
-            lines.Add(ListItemPrefix + "type: tmpfs\n"
-                + "        target: " + ComposeValue(scratch.MountPath) + "\n"
-                + "        tmpfs:\n"
-                + "          size: " + scratch.SizeBytes.ToString(CultureInfo.InvariantCulture));
+            lines.Add(ScratchMountLine(scratch));
         }
 
         if (lines.Count == 0)
@@ -313,6 +310,17 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
             sb.Append(line).Append('\n');
         }
     }
+
+    private static string ScratchMountLine(ResolvedScratchMount scratch) => scratch.Medium switch
+    {
+        ScratchMedium.Memory => ListItemPrefix + "type: tmpfs\n"
+            + "        target: " + ComposeValue(scratch.MountPath) + "\n"
+            + "        tmpfs:\n"
+            + "          size: " + scratch.SizeBytes.ToString(CultureInfo.InvariantCulture),
+        ScratchMedium.Disk => ListItemPrefix + "type: volume\n"
+            + "        target: " + ComposeValue(scratch.MountPath),
+        _ => throw new ArgumentOutOfRangeException(nameof(scratch), scratch.Medium, null),
+    };
 
     private static void AppendTopLevelVolumes(StringBuilder sb, IReadOnlyList<NamedVolume> named)
     {
@@ -352,6 +360,7 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         notes.AddRange(ResourceConstraintNotes(spec.Resources));
         notes.AddRange(HttpHealthNotes(spec.Health));
         notes.AddRange(ReplicaNotes(spec));
+        notes.AddRange(DiskScratchNotes(spec));
 
         return notes;
     }
@@ -422,6 +431,16 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
             yield return "This workload requests " + string.Join(" and ", needs)
                 + " but is not host-networked — full macvlan/IPv6 compose config is out of scope; "
                 + "wire a macvlan/IPv6-enabled network yourself if the sidecar needs it.";
+        }
+    }
+
+    private static IEnumerable<string> DiskScratchNotes(WorkloadDesiredSpec spec)
+    {
+        foreach (var scratch in spec.ScratchMounts.Where(m => m.Medium == ScratchMedium.Disk))
+        {
+            yield return "The scratch directory " + scratch.MountPath + " is disk-backed and compose mounts it as an "
+                + "anonymous volume without the " + scratch.Size + " bound, which compose cannot enforce. The Docker "
+                + "provider refuses a disk-backed scratch directory.";
         }
     }
 

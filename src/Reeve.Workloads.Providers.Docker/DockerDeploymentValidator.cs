@@ -18,6 +18,8 @@ internal sealed class DockerDeploymentValidator : IDockerDeploymentValidator
 
     public const string HttpHealthRejectionId = "docker-rejects-http-health";
 
+    public const string DiskScratchRejectionId = "docker-rejects-disk-scratch";
+
     private const string NotFromFactory =
         "The spec factory of this release falls back from this on docker, so the spec was computed elsewhere: frozen by an update that started under an earlier release, or written by hand.";
 
@@ -58,8 +60,19 @@ internal sealed class DockerDeploymentValidator : IDockerDeploymentValidator
             checks.Add(Refuse(HttpHealthRejectionId, "The spec asks for 'http' health, which the docker provider cannot probe."));
         }
 
+        foreach (var scratch in spec.ScratchMounts.Where(m => m.Medium == ScratchMedium.Disk))
+        {
+            checks.Add(PreflightCheck.Fail(
+                DiskScratchRejectionId, PreflightSeverity.Error, DiskScratchMessage(scratch),
+                fixSnippet: "Declare the directory with medium memory, or mount a volume at its path."));
+        }
+
         return checks;
     }
+
+    internal static string DiskScratchMessage(ResolvedScratchMount scratch)
+        => $"The scratch directory {scratch.MountPath} is disk-backed, which the docker provider cannot bound to {scratch.Size}: "
+            + "a docker volume has no size limit and a tmpfs is memory.";
 
     internal static bool SkipsScan(WorkloadDesiredSpec spec)
         => spec.Kind == WorkloadKind.ScanPerNode

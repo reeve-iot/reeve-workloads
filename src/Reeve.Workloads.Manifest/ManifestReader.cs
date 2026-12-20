@@ -190,6 +190,11 @@ internal static class ManifestReader
         return fallback;
     }
 
+    internal static TEnum ReadOptionalEnum<TEnum>(
+        JsonElement obj, string field, string path, List<DeploymentValidationError> errs,
+        Func<string?, TEnum?> map, TEnum fallback) where TEnum : struct, Enum
+        => obj.TryGetProperty(field, out _) ? ReadRequiredEnum(obj, field, path, errs, map, fallback) : fallback;
+
     internal static bool TryGetObject(
         JsonElement parent, string field, string path, bool required,
         List<DeploymentValidationError> errs, out JsonElement obj)

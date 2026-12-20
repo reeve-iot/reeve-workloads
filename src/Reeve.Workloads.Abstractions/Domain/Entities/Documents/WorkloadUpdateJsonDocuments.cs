@@ -272,6 +272,8 @@ public sealed class SpecScratchMountDocument
     public string Size { get; init; } = string.Empty;
 
     public long SizeBytes { get; init; }
+
+    public string? Medium { get; init; }
 }
 
 public sealed class SpecConfigMapMountDocument

@@ -19,6 +19,13 @@ internal static class ManifestFields
         _ => null,
     };
 
+    internal static ScratchMedium? ParseScratchMedium(string? s) => s switch
+    {
+        "memory" => ScratchMedium.Memory,
+        "disk" => ScratchMedium.Disk,
+        _ => null,
+    };
+
     internal static string ParameterTypeName(WorkloadParameterType type) => type switch
     {
         WorkloadParameterType.Text => "text",

@@ -74,4 +74,34 @@ public sealed class DockerReadOnlyRootAndScratchTests
     [Fact]
     public void A_workload_without_volumes_or_scratch_mounts_nothing()
         => Build(Spec()).HostConfig!.Mounts.Should().BeNull();
+
+    private static WorkloadDesiredSpec DiskScratchSpec() => Spec() with
+    {
+        ScratchMounts =
+        [
+            new ResolvedScratchMount { MountPath = "/var/cache/app", Size = "1Gi", SizeBytes = 1073741824, Medium = ScratchMedium.Disk },
+        ],
+    };
+
+    [Fact]
+    public void A_disk_scratch_directory_is_refused_at_the_mount_with_the_path_and_size_named()
+    {
+        var act = () => Build(DiskScratchSpec());
+
+        act.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("/var/cache/app").And.Contain("1Gi");
+    }
+
+    [Fact]
+    public void A_disk_scratch_directory_is_refused_by_the_deployment_validator()
+        => new DockerDeploymentValidator().Validate(DiskScratchSpec())
+            .Should().ContainSingle(c => c.Id == DockerDeploymentValidator.DiskScratchRejectionId)
+            .Which.Should().Match<Reeve.Workloads.Abstractions.Providers.PreflightCheck>(c => !c.Passed);
+
+    [Fact]
+    public void A_memory_scratch_directory_passes_the_deployment_validator()
+        => new DockerDeploymentValidator().Validate(Spec() with
+            {
+                ScratchMounts = [new ResolvedScratchMount { MountPath = "/tmp", Size = "64Mi", SizeBytes = 67108864 }],
+            })
+            .Should().BeEmpty();
 }

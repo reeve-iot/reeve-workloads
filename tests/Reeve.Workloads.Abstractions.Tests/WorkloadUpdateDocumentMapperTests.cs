@@ -162,6 +162,25 @@ public sealed partial class WorkloadUpdateDocumentMapperTests
     }
 
     [Fact]
+    public void A_scratch_medium_round_trips_and_memory_is_not_written()
+    {
+        var spec = Specs()["matter"] with
+        {
+            ScratchMounts =
+            [
+                new ResolvedScratchMount { MountPath = "/tmp", Size = "64Mi", SizeBytes = 67108864 },
+                new ResolvedScratchMount { MountPath = "/c", Size = "1Gi", SizeBytes = 1073741824, Medium = ScratchMedium.Disk },
+            ],
+        };
+
+        var document = WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = spec }).Workloads.Single();
+
+        document.ScratchMounts!.Select(m => m.Medium).Should().Equal(null, "Disk");
+        WorkloadDocumentMapper.FromDocument(WorkloadDocumentMapper.SpecMap(new Dictionary<string, WorkloadDesiredSpec> { ["matter"] = spec }))
+            ["matter"].ScratchMounts.Should().Equal(spec.ScratchMounts);
+    }
+
+    [Fact]
     public void Device_passthrough_fields_round_trip_and_off_is_not_written()
     {
         var off = Specs()["zigbee"];

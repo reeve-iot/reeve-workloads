@@ -153,11 +153,20 @@ public static class SpecHasher
             w.WriteStartObject();
             w.WriteString("mountPath", mount.MountPath);
             w.WriteString("size", mount.Size);
+            if (MediumWire(mount.Medium) is { } medium)
+                w.WriteString("medium", medium);
             w.WriteEndObject();
         }
 
         w.WriteEndArray();
     }
+
+    private static string? MediumWire(ScratchMedium medium) => medium switch
+    {
+        ScratchMedium.Memory => null,
+        ScratchMedium.Disk => "disk",
+        _ => throw new ArgumentOutOfRangeException(nameof(medium), medium, null),
+    };
 
     private static void WriteParameterReferences(Utf8JsonWriter w, IReadOnlyDictionary<string, string?>? parameterReferencesForHash)
     {

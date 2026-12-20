@@ -17,7 +17,7 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215221358_WorkloadExternalServiceAndDeviceResources";
+    public override string LastMigrationId => "20261220224309_WorkloadScratchMedium";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -983,6 +983,8 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
 
                                 b2.ComplexCollection(typeof(List<Dictionary<string, object>>), "ScratchMounts", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.PreviousSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.ScratchMounts#SpecScratchMountDocument", b3 =>
                                     {
+                                        b3.Property<string>("Medium");
+
                                         b3.Property<string>("MountPath")
                                             .IsRequired();
 
@@ -1365,6 +1367,8 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
 
                                 b2.ComplexCollection(typeof(List<Dictionary<string, object>>), "ScratchMounts", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.TargetSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.ScratchMounts#SpecScratchMountDocument", b3 =>
                                     {
+                                        b3.Property<string>("Medium");
+
                                         b3.Property<string>("MountPath")
                                             .IsRequired();
 

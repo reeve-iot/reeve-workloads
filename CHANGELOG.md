@@ -6,6 +6,23 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+### Added
+
+- A scratch directory may set `medium` to `disk`: on Kubernetes an `emptyDir` without a medium, bounded by the size and
+  counted against the pod's ephemeral storage. `memory` stays the default, so a manifest without `medium` renders and
+  hashes as before. `ScratchMedium` is new, and `WorkloadScratchMount` and `ResolvedScratchMount` have a `Medium`
+  property. The Docker provider refuses a disk directory (`docker-rejects-disk-scratch`), and the Compose artifact mounts
+  it as an anonymous volume without the bound and says so. A provider of your own must switch over the medium. The
+  migration `WorkloadScratchMedium` only updates the model snapshot; stored update documents without a medium read as
+  memory.
+
+### Changed
+
+- A `service` workload with more than one replica on Kubernetes carries a soft topology spread over
+  `kubernetes.io/hostname` (`maxSkew: 1`, `ScheduleAnyway`) selecting its own pods, in the Deployment and in the Helm
+  values. Nothing is pinned. The spec hash is unchanged, so an existing workload gets the spread the next time its
+  Deployment is applied. An `unsupportedPodPatch` may not change the spread.
+
 ## 1.11.0 - 2026-12-17
 
 The network attachment checks count a manifest's attachment slots, and every workload carries stable identity labels.

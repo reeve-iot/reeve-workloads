@@ -127,7 +127,13 @@ internal static partial class WorkloadDocumentMapper
             .Select(mount => new ResolvedConfigMapMount { MountPath = mount.MountPath, ConfigMapName = mount.ConfigMapName })
             .ToList(),
         ScratchMounts = (document.ScratchMounts ?? [])
-            .Select(mount => new ResolvedScratchMount { MountPath = mount.MountPath, Size = mount.Size, SizeBytes = mount.SizeBytes })
+            .Select(mount => new ResolvedScratchMount
+            {
+                MountPath = mount.MountPath,
+                Size = mount.Size,
+                SizeBytes = mount.SizeBytes,
+                Medium = mount.Medium is null ? ScratchMedium.Memory : Parse<ScratchMedium>(mount.Medium),
+            })
             .ToList(),
         Health = new WorkloadHealth
         {
@@ -247,7 +253,13 @@ internal static partial class WorkloadDocumentMapper
         ScratchMounts = spec.ScratchMounts.Count == 0
             ? null
             : spec.ScratchMounts
-                .Select(mount => new SpecScratchMountDocument { MountPath = mount.MountPath, Size = mount.Size, SizeBytes = mount.SizeBytes })
+                .Select(mount => new SpecScratchMountDocument
+                {
+                    MountPath = mount.MountPath,
+                    Size = mount.Size,
+                    SizeBytes = mount.SizeBytes,
+                    Medium = mount.Medium == ScratchMedium.Memory ? null : mount.Medium.ToString(),
+                })
                 .ToList(),
         Health = new SpecHealthDocument
         {

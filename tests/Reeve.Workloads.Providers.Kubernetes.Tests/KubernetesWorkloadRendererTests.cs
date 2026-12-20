@@ -1592,4 +1592,54 @@ public sealed class KubernetesWorkloadRendererTests
             }
         }
     }
+
+    [Fact]
+    public void A_service_with_several_replicas_spreads_over_hosts_softly_selecting_only_its_own_pods()
+    {
+        var spec = Spec(kind: WorkloadKind.Service) with { Replicas = 3 };
+
+        var r = Renderer.Render(spec, Ctx);
+
+        var constraint = PodSpec(r).TopologySpreadConstraints.Should().ContainSingle().Subject;
+        constraint.MaxSkew.Should().Be(1);
+        constraint.TopologyKey.Should().Be("kubernetes.io/hostname");
+        constraint.WhenUnsatisfiable.Should().Be("ScheduleAnyway");
+        constraint.LabelSelector.MatchLabels.Should().Equal(
+            new Dictionary<string, string> { [WorkloadResourceLabels.InstanceLabelKey] = spec.Labels[WorkloadResourceLabels.InstanceLabelKey] });
+        constraint.LabelSelector.MatchLabels.Should().Equal(r.Deployment!.Spec.Selector.MatchLabels);
+        PodSpec(r).NodeSelector.Should().BeNull();
+        PodSpec(r).Affinity.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_single_replica_service_renders_no_spread()
+        => PodSpec(Renderer.Render(Spec(kind: WorkloadKind.Service), Ctx)).TopologySpreadConstraints.Should().BeNull();
+
+    [Theory]
+    [InlineData(WorkloadKind.PerNode)]
+    [InlineData(WorkloadKind.ScanPerNode)]
+    public void A_workload_that_runs_on_every_node_renders_no_spread(WorkloadKind kind)
+    {
+        var r = Renderer.Render(Spec(kind: kind) with { Replicas = 3 }, Ctx, ["node-a", "node-b"], "run-1");
+
+        var pods = new[] { r.DaemonSet?.Spec.Template.Spec }.Concat(r.Jobs.Select(j => j.Spec.Template.Spec)).OfType<V1PodSpec>().ToList();
+        pods.Should().NotBeEmpty();
+        pods.Should().OnlyContain(p => p.TopologySpreadConstraints == null);
+    }
+
+    [Fact]
+    public void A_disk_scratch_directory_is_an_emptyDir_without_a_medium_beside_a_memory_one()
+    {
+        var r = Renderer.Render(Spec() with
+        {
+            ScratchMounts =
+            [
+                new ResolvedScratchMount { MountPath = "/var/cache/app", Size = "1Gi", SizeBytes = 1073741824, Medium = ScratchMedium.Disk },
+                new ResolvedScratchMount { MountPath = "/tmp", Size = "64Mi", SizeBytes = 67108864 },
+            ],
+        }, Ctx);
+
+        PodSpec(r).Volumes!.Where(v => v.EmptyDir is not null).Select(v => (v.EmptyDir!.Medium, v.EmptyDir.SizeLimit!.ToString()))
+            .Should().Equal((null, "1Gi"), ("Memory", "64Mi"));
+    }
 }

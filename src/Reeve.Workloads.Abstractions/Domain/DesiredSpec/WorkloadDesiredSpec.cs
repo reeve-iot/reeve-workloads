@@ -400,7 +400,9 @@ public sealed record ResolvedVolume
     public string? StorageClassName { get; init; }
 }
 
-/// <summary>A writable in-memory directory: tmpfs on Docker, a memory-backed <c>emptyDir</c> on Kubernetes.</summary>
+/// <summary>A writable, size-bounded directory: tmpfs on Docker and a memory-backed <c>emptyDir</c> on Kubernetes for
+/// <see cref="ScratchMedium.Memory"/>, an <c>emptyDir</c> on the node's disk on Kubernetes for
+/// <see cref="ScratchMedium.Disk"/>.</summary>
 public sealed record ResolvedScratchMount
 {
     [JsonPropertyName("mountPath")]
@@ -413,6 +415,10 @@ public sealed record ResolvedScratchMount
     /// <summary><see cref="Size"/> in bytes, for a runtime that takes a byte count.</summary>
     [JsonPropertyName("sizeBytes")]
     public required long SizeBytes { get; init; }
+
+    /// <summary>What backs the directory.</summary>
+    [JsonPropertyName("medium")]
+    public ScratchMedium Medium { get; init; } = ScratchMedium.Memory;
 }
 
 /// <summary>A resolved ConfigMap mount — the operator-created ConfigMap name is resolved from its parameter.</summary>
