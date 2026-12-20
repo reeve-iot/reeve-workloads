@@ -259,7 +259,8 @@ or use `connectionMode: remoteKubeconfig`.
   briefly. While only some replicas are ready the instance is not healthy: it stays `Deploying` until the deploy
   stall bound, or is `Degraded` once it has been healthy, and its message says how many are ready. On Kubernetes the
   pods spread over hosts softly (`ScheduleAnyway`), so several replicas land on one node only when no other can take
-  them.
+  them. The spread selects its own revision with `matchLabelKeys`, which needs Kubernetes 1.27 or newer; an older API
+  server drops the field, and the spread then counts pods across revisions.
 - User namespaces. The reserved `security.userNamespace` parameter runs a workload in its own user namespace. It
   needs Kubernetes 1.33 or newer and nodes whose runtime, kernel and volumes support it. A workload on the host
   network, or one that binds a device (which runs privileged on Kubernetes), runs without it, and the preflight

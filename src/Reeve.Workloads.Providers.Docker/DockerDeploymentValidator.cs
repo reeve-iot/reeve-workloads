@@ -71,7 +71,7 @@ internal sealed class DockerDeploymentValidator : IDockerDeploymentValidator
     }
 
     internal static string DiskScratchMessage(ResolvedScratchMount scratch)
-        => $"The module declares a disk scratch directory at {scratch.MountPath} limited to {scratch.Size}, which the docker provider cannot bound: "
+        => $"The module declares a disk scratch directory at {scratch.MountPath} limited to {scratch.Size}, which the Docker provider cannot bound: "
             + "a docker volume has no size limit and a tmpfs is memory. The module cannot run on docker as published; "
             + "run it on Kubernetes, or ask its publisher for a memory scratch directory.";
 

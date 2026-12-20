@@ -347,11 +347,13 @@ gets the feature back on a provider that has it.
 A `service` workload with more than one replica on Kubernetes carries one soft spread over hosts: `maxSkew: 1`,
 `topologyKey: kubernetes.io/hostname`, `whenUnsatisfiable: ScheduleAnyway`, selecting its own pods by the
 `reeve-iot.dev/workload-instance` label the Deployment selects on and by `matchLabelKeys: [pod-template-hash]`, so
-during a rollout each revision spreads on its own. It never pins: the scheduler still places every
+during a rollout each revision spreads on its own. `matchLabelKeys` needs Kubernetes 1.27 or newer; an older API
+server drops the field, and the spread then counts pods across revisions. It never pins: the scheduler still places every
 replica when the nodes cannot take an even spread, and it adds no node selector or affinity. One replica carries no
 spread, nor does a `per-node` or `scan-per-node` workload. The Helm values carry the same constraint as
-`topologySpreadConstraints`. An `unsupportedPodPatch` may add or replace spread constraints, as it may any other pod
-field the typed schema does not own.
+`topologySpreadConstraints`. The rendered spread comes from the replica count. A publisher's `unsupportedPodPatch` may
+add or replace spread constraints, and a hard (`DoNotSchedule`) constraint on a node label only narrows where the
+workload's own pods can run.
 
 A workload also runs one replica, whatever `workload.replicas` asks and whatever the provider, when it mounts a volume
 (a claim is `ReadWriteOnce`, so a second pod could not mount it), binds a device or runs on the host network (a second
