@@ -6,6 +6,30 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.12.0 - 2026-12-21
+
+### Added
+
+- A scratch directory may set `medium` to `disk`: on Kubernetes an `emptyDir` without a medium, bounded by the size and
+  counted against the pod's ephemeral storage. `memory` stays the default, so a manifest without `medium` renders and
+  hashes as before. `ScratchMedium` is new, and `WorkloadScratchMount` and `ResolvedScratchMount` have a `Medium`
+  property. The Docker provider refuses a disk directory (`docker-rejects-disk-scratch`), and the Compose artifact mounts
+  it as an anonymous volume without the bound and says so. A provider of your own must switch over the medium. The
+  migration `WorkloadScratchMedium` only updates the model snapshot; stored update documents without a medium read as
+  memory.
+- `WorkloadReplicaSpread.Applies(spec)` is new and public: it says whether a spec carries the replica spread, so a
+  provider of your own renders it for the same workloads.
+
+### Changed
+
+- A `service` workload with more than one replica on Kubernetes carries a soft topology spread over
+  `kubernetes.io/hostname` (`maxSkew: 1`, `ScheduleAnyway`) selecting its own pods, in the Deployment and in the Helm
+  values, and by `matchLabelKeys: [pod-template-hash]` so each revision spreads on its own. Nothing is pinned. The spec
+  hash of such a workload carries a replica-spread baseline, so every multi-replica workload on Kubernetes or on the
+  Manual provider gets a new spec hash. On Kubernetes it is applied and rolls once on upgrade (a rolling update with
+  `maxSurge: 1` and `maxUnavailable: 0`); on Manual the rendered artifacts gain the spread. The hash of a
+  single-replica, `per-node` or `scan-per-node` workload does not change.
+
 ## 1.11.0 - 2026-12-17
 
 The network attachment checks count a manifest's attachment slots, and every workload carries stable identity labels.

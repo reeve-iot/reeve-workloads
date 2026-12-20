@@ -88,6 +88,7 @@ public sealed class SpecHasherEveryFieldTests
         SpecHasher.Compute(spec with { UserNamespace = false }).Should().NotBe(EveryFieldGoldenHash);
         SpecHasher.Compute(spec with { ReadOnlyRootFilesystem = false }).Should().NotBe(EveryFieldGoldenHash);
         SpecHasher.Compute(spec with { ScratchMounts = [] }).Should().NotBe(EveryFieldGoldenHash);
+        SpecHasher.Compute(spec with { ScratchMounts = [.. spec.ScratchMounts.Select(m => m with { Medium = ScratchMedium.Disk })] }).Should().NotBe(EveryFieldGoldenHash);
         SpecHasher.Compute(spec with { Health = spec.Health with { Http = null } }).Should().NotBe(EveryFieldGoldenHash);
     }
 

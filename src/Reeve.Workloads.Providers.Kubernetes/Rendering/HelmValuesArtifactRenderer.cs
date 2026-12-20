@@ -40,6 +40,7 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
 
         AppendImage(sb, spec);
         AppendReplicaCount(sb, spec);
+        AppendTopologySpread(sb, spec);
         AppendEnv(sb, env);
         AppendResources(sb, spec.Resources);
         AppendNetwork(sb, spec.Network);
@@ -68,6 +69,35 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
     {
         sb.Append("image:\n");
         sb.Append("  reference: ").Append(WorkloadArtifactEscaping.YamlScalar(spec.Image)).Append('\n');
+    }
+
+    private static void AppendTopologySpread(StringBuilder sb, WorkloadDesiredSpec spec)
+    {
+        if (KubernetesWorkloadRenderer.RenderTopologySpread(spec) is not { } constraints)
+        {
+            return;
+        }
+
+        sb.Append("topologySpreadConstraints:\n");
+        foreach (var c in constraints)
+        {
+            sb.Append("  - maxSkew: ").Append(c.MaxSkew.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            sb.Append("    topologyKey: ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(c.TopologyKey)).Append('\n');
+            sb.Append("    whenUnsatisfiable: ").Append(c.WhenUnsatisfiable).Append('\n');
+            sb.Append("    labelSelector:\n");
+            sb.Append("      matchLabels:\n");
+            foreach (var (key, value) in c.LabelSelector.MatchLabels.OrderBy(l => l.Key, StringComparer.Ordinal))
+            {
+                sb.Append("        ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(key)).Append(": ")
+                    .Append(WorkloadArtifactEscaping.YamlScalar(value)).Append('\n');
+            }
+
+            sb.Append("    matchLabelKeys:\n");
+            foreach (var key in c.MatchLabelKeys)
+            {
+                sb.Append("      - ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(key)).Append('\n');
+            }
+        }
     }
 
     private static void AppendReplicaCount(StringBuilder sb, WorkloadDesiredSpec spec)
@@ -285,7 +315,10 @@ public sealed class HelmValuesArtifactRenderer : IWorkloadArtifactRenderer
         foreach (var m in spec.ScratchMounts.OrderBy(m => m.MountPath, StringComparer.Ordinal))
         {
             sb.Append("  - mountPath: ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(m.MountPath)).Append('\n');
-            sb.Append("    medium: Memory\n");
+            if (KubernetesWorkloadRenderer.EmptyDirMedium(m.Medium) is { } medium)
+            {
+                sb.Append("    medium: ").Append(medium).Append('\n');
+            }
             sb.Append("    sizeLimit: ").Append(WorkloadArtifactEscaping.YamlScalar(m.Size)).Append('\n');
         }
     }

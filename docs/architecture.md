@@ -99,7 +99,8 @@ also carries a security-baseline version; it is raised, on purpose, when the har
 spec changes, so that no workload keeps running under the weaker baseline. A workload under `http` health also carries
 an HTTP-probe baseline, raised when the way the providers render its probes changes, and an identity-label baseline,
 raised when the stable labels below change. Labels are not hashed, so the baseline is what re-applies every workload
-once, and only once, after an upgrade that adds a label.
+once, and only once, after an upgrade that adds a label. A workload rendered as a Deployment with more than one
+replica also carries a replica-spread baseline, raised when the host spread below changes.
 
 ### Network mode and attachments
 
@@ -343,6 +344,17 @@ gets the feature back on a provider that has it.
 | `escape.podPatch` | The patch is skipped | Docker |
 | `privileges.deviceResources` | No device-plugin resource is requested | Docker, Manual |
 
+A `service` workload with more than one replica on Kubernetes carries one soft spread over hosts: `maxSkew: 1`,
+`topologyKey: kubernetes.io/hostname`, `whenUnsatisfiable: ScheduleAnyway`, selecting its own pods by the
+`reeve-iot.dev/workload-instance` label the Deployment selects on and by `matchLabelKeys: [pod-template-hash]`, so
+during a rollout each revision spreads on its own. `matchLabelKeys` needs Kubernetes 1.27 or newer; an older API
+server drops the field, and the spread then counts pods across revisions. It never pins: the scheduler still places every
+replica when the nodes cannot take an even spread, and it adds no node selector or affinity. One replica carries no
+spread, nor does a `per-node` or `scan-per-node` workload. The Helm values carry the same constraint as
+`topologySpreadConstraints`. The rendered spread comes from the replica count. A publisher's `unsupportedPodPatch` may
+add or replace spread constraints, and a hard (`DoNotSchedule`) constraint on a node label only narrows where the
+workload's own pods can run.
+
 A workload also runs one replica, whatever `workload.replicas` asks and whatever the provider, when it mounts a volume
 (a claim is `ReadWriteOnce`, so a second pod could not mount it), binds a device or runs on the host network (a second
 pod on the node would need the same ports), and when its `unsupportedPodPatch` touches the replica count, the
@@ -421,11 +433,17 @@ no other extended resource. Docker and Manual request nothing and report it.
   pinned busybox image, never the workload's image.
 - The reserved `security.readOnlyRootFilesystem` parameter, off by default, makes a container's root filesystem
   read-only on every provider. A manifest may suggest it with a `true` default; the operator's value decides. A
-  workload that needs somewhere to write besides its volumes declares `scratch` directories: each has a mount path and
-  a size and is memory-backed. Docker and Compose mount a `tmpfs` bounded by the size, which starts empty with every
-  new container. Kubernetes mounts an `emptyDir` with `medium: Memory` and that size as its `sizeLimit`; it starts
-  empty with every new pod and keeps its contents when the container restarts inside the same pod. A scratch directory
-  counts against the container's memory.
+  workload that needs somewhere to write besides its volumes declares `scratch` directories: each has a mount path, a
+  size and an optional `medium`, `memory` (the default) or `disk`. A memory directory is backed by memory: Docker and
+  Compose mount a `tmpfs` bounded by the size, which starts empty with every new container, and Kubernetes mounts an
+  `emptyDir` with `medium: Memory` and that size as its `sizeLimit`; it starts empty with every new pod and keeps its
+  contents when the container restarts inside the same pod. It counts against the container's memory. A `disk`
+  directory is an `emptyDir` without a medium on the node's disk, with the size as its `sizeLimit`, and counts against
+  the pod's ephemeral storage. Docker has no bounded directory on disk, so the Docker provider refuses a spec with a
+  `disk` directory (`docker-rejects-disk-scratch`) and the Compose artifact mounts it as an anonymous volume without the
+  bound and says so in its notes: Compose keeps an anonymous volume across `up` recreation unless `-V` is passed, and
+  `down -v` removes it. Changing the medium changes the spec hash, so it redeploys; a directory that does
+  not name a medium hashes as before.
 - Added capabilities come from a closed list: `NET_ADMIN`, `NET_RAW`, `SYS_ADMIN`, `NET_BIND_SERVICE`, `SETUID` and
   `SETGID`. Docker containers, Compose services and Kubernetes containers drop all capabilities and add back only the
   consented ones. `SETUID` and `SETGID` are for a workload that starts as root and runs its other processes as an

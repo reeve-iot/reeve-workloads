@@ -69,4 +69,24 @@ public sealed class DeploymentManifestScratchTests
 
         errors.Should().ContainSingle().Which.Path.Should().EndWith("scratch[0].size");
     }
+
+    [Fact]
+    public void A_scratch_directory_is_memory_backed_unless_it_asks_for_disk()
+    {
+        var parsed = Parse("""[{ "mountPath": "/tmp", "size": "64Mi" }, { "mountPath": "/c", "size": "1Gi", "medium": "disk" }, { "mountPath": "/m", "size": "1Mi", "medium": "memory" }]""", out var errors);
+
+        errors.Should().BeEmpty();
+        parsed!.Workloads.Single().Scratch.Select(s => s.Medium)
+            .Should().Equal(ScratchMedium.Memory, ScratchMedium.Disk, ScratchMedium.Memory);
+    }
+
+    [Theory]
+    [InlineData("""[{ "mountPath": "/tmp", "size": "64Mi", "medium": "ssd" }]""", DeploymentValidationCodes.UnknownEnumValue)]
+    [InlineData("""[{ "mountPath": "/tmp", "size": "64Mi", "medium": 1 }]""", DeploymentValidationCodes.WrongType)]
+    public void A_scratch_medium_that_is_not_memory_or_disk_is_refused(string scratch, string code)
+    {
+        Parse(scratch, out var errors);
+
+        errors.Should().ContainSingle().Which.Code.Should().Be(code);
+    }
 }

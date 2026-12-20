@@ -657,4 +657,19 @@ public sealed class ComposeArtifactRendererTests
     [Fact]
     public void Container_health_adds_no_http_health_note()
         => Renderer.Render(Spec(), External()).Notes.Should().NotContain(n => n.Contains("http probe"));
+
+    [Fact]
+    public void A_disk_scratch_directory_renders_an_anonymous_volume_and_says_it_is_unbounded()
+    {
+        var spec = Spec() with
+        {
+            ScratchMounts = [new ResolvedScratchMount { MountPath = "/cache", Size = "1Gi", SizeBytes = 1073741824, Medium = ScratchMedium.Disk }],
+        };
+
+        var artifact = Renderer.Render(spec, External());
+
+        artifact.PrimaryContent.Should().Contain("      - type: volume\n        target: \"/cache\"").And.NotContain("tmpfs");
+        artifact.Notes.Should().ContainSingle(n => n.Contains("/cache") && n.Contains("1Gi") && n.Contains("refuses")
+            && n.Contains("--renew-anon-volumes") && n.Contains("down -v"));
+    }
 }

@@ -401,6 +401,15 @@
       ]
     },
     {
+      "name": "ScratchMedium",
+      "kind": "enum",
+      "file": "src/Reeve.Workloads.Abstractions/Contracts/Deployment/DeploymentManifest.cs",
+      "values": [
+        "memory",
+        "disk"
+      ]
+    },
+    {
       "name": "SetWorkloadObserveOnlyRequest",
       "kind": "object",
       "file": "src/Reeve.Workloads.Abstractions/Contracts/Workloads/WorkloadInstanceContracts.cs",
@@ -2368,6 +2377,13 @@
       "kind": "object",
       "file": "src/Reeve.Workloads.Abstractions/Contracts/Deployment/DeploymentManifest.cs",
       "properties": [
+        {
+          "wire": "medium",
+          "clr": "Medium",
+          "kind": "ref",
+          "required": false,
+          "nullable": false
+        },
         {
           "wire": "mountPath",
           "clr": "MountPath",

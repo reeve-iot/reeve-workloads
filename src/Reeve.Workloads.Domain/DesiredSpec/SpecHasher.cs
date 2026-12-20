@@ -26,6 +26,8 @@ public static class SpecHasher
 
     internal const int HttpProbeBaseline = 1;
 
+    internal const int ReplicaSpreadBaseline = 1;
+
     /// <summary>The version of the stable identity labels (workload and module) rendered onto every object. Labels are
     /// not hashed, so raising this is what re-applies every workload once and puts a new label on the objects already
     /// running.</summary>
@@ -68,6 +70,9 @@ public static class SpecHasher
 
             if (spec.Replicas != 1)
                 w.WriteNumber("replicas", spec.Replicas);
+
+            if (WorkloadReplicaSpread.Applies(spec))
+                w.WriteNumber("replicaSpreadBaseline", ReplicaSpreadBaseline);
 
             WriteNodeSelector(w, spec);
 
@@ -153,11 +158,20 @@ public static class SpecHasher
             w.WriteStartObject();
             w.WriteString("mountPath", mount.MountPath);
             w.WriteString("size", mount.Size);
+            if (MediumWire(mount.Medium) is { } medium)
+                w.WriteString("medium", medium);
             w.WriteEndObject();
         }
 
         w.WriteEndArray();
     }
+
+    private static string? MediumWire(ScratchMedium medium) => medium switch
+    {
+        ScratchMedium.Memory => null,
+        ScratchMedium.Disk => "disk",
+        _ => throw new ArgumentOutOfRangeException(nameof(medium), medium, null),
+    };
 
     private static void WriteParameterReferences(Utf8JsonWriter w, IReadOnlyDictionary<string, string?>? parameterReferencesForHash)
     {

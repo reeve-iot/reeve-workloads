@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
 using Docker.DotNet.Models;
+using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Domain.DesiredSpec;
@@ -599,16 +600,23 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
 
         foreach (var scratch in spec.ScratchMounts)
         {
-            mounts.Add(new Mount
-            {
-                Type = "tmpfs",
-                Target = scratch.MountPath,
-                TmpfsOptions = new TmpfsOptions { SizeBytes = scratch.SizeBytes },
-            });
+            mounts.Add(ScratchMount(scratch));
         }
 
         return mounts.Count == 0 ? null : mounts;
     }
+
+    private static Mount ScratchMount(ResolvedScratchMount scratch) => scratch.Medium switch
+    {
+        ScratchMedium.Memory => new Mount
+        {
+            Type = "tmpfs",
+            Target = scratch.MountPath,
+            TmpfsOptions = new TmpfsOptions { SizeBytes = scratch.SizeBytes },
+        },
+        ScratchMedium.Disk => throw new InvalidOperationException(DockerDeploymentValidator.DiskScratchMessage(scratch)),
+        _ => throw new ArgumentOutOfRangeException(nameof(scratch), scratch.Medium, null),
+    };
 
     internal static bool IsReadOnlyAccessMode(string? accessMode)
         => accessMode is not null && accessMode.StartsWith("ro", StringComparison.OrdinalIgnoreCase);

@@ -403,9 +403,10 @@ public sealed record WorkloadVolume
     public string AccessMode { get; init; } = "rwo";
 }
 
-/// <summary>A writable in-memory directory: a tmpfs on Docker, which lives as long as the container, and a
-/// memory-backed <c>emptyDir</c> on Kubernetes, which lives as long as the pod and keeps its contents across a
-/// container restart.</summary>
+/// <summary>A writable, size-bounded directory that starts empty. With <see cref="ScratchMedium.Memory"/> it is a tmpfs
+/// on Docker, which lives as long as the container, and a memory-backed <c>emptyDir</c> on Kubernetes, which lives as
+/// long as the pod and keeps its contents across a container restart. With <see cref="ScratchMedium.Disk"/> it is an
+/// <c>emptyDir</c> on the node's disk, on Kubernetes only.</summary>
 public sealed record WorkloadScratchMount
 {
     /// <summary>Absolute path the directory is mounted at, e.g. <c>/tmp</c>.</summary>
@@ -415,6 +416,23 @@ public sealed record WorkloadScratchMount
     /// <summary>The most the directory may hold, as a Kubernetes quantity, e.g. <c>"64Mi"</c>.</summary>
     [JsonPropertyName("size")]
     public required string Size { get; init; }
+
+    /// <summary>What backs the directory; memory when the manifest does not say.</summary>
+    [JsonPropertyName("medium")]
+    public ScratchMedium Medium { get; init; } = ScratchMedium.Memory;
+}
+
+/// <summary>What backs a scratch directory.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ScratchMedium>))]
+public enum ScratchMedium
+{
+    /// <summary>Memory: it counts against the container's memory limit.</summary>
+    [JsonStringEnumMemberName("memory")]
+    Memory = 0,
+
+    /// <summary>The node's disk: it counts against the pod's ephemeral storage. Kubernetes only; Docker refuses it.</summary>
+    [JsonStringEnumMemberName("disk")]
+    Disk = 1,
 }
 
 /// <summary>A curated, kubernetes-only, read-only ConfigMap mount, whose name a declared parameter supplies.

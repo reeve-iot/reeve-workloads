@@ -48,9 +48,10 @@ The other traits default to what most runtimes do:
   `security.runAsUser`.
 
 - Every provider renders `WorkloadDesiredSpec.ReadOnlyRootFilesystem` and `ScratchMounts`; there is no flag to opt
-  out. A scratch mount is memory-backed and bounded by `SizeBytes`. A workload may not rely on it being empty after a
-  restart: on Kubernetes it keeps its contents until the pod is replaced. A runtime that cannot bound it should refuse
-  the spec rather than mount an unbounded directory.
+  out. A scratch mount is bounded by `SizeBytes` and backed by `ResolvedScratchMount.Medium`: memory, or the node's disk. Switch
+  exhaustively over the medium. A workload may not rely on it being empty after a restart: on Kubernetes it keeps its
+  contents until the pod is replaced. A runtime that cannot bound a medium should refuse the spec rather than mount an
+  unbounded directory, as the Docker provider does for disk.
 
 With `DevicePassthroughRequiresPrivileged`, a workload that binds a device requires privileged mode. Its desired spec
 carries `ResolvedPrivileges.DevicePassthroughPrivileged` next to the declared `Privileged`. A renderer that needs the
@@ -93,7 +94,8 @@ it is, and the fallback is reported in the preflight and on the instance
 A provider that declares `workload.replicas` runs `WorkloadDesiredSpec.Replicas` copies of a `service` workload. While
 only some of them are ready it reports `ProviderReady` with `WorkloadStatus.ReadyReplicas` and `DesiredReplicas`
 set. The engine counts the instance as not ready until every replica is: it stays `Deploying` or becomes `Degraded`,
-and an update's health gate does not pass.
+and an update's health gate does not pass. A provider with a scheduler should spread the replicas over hosts without
+pinning them, as the Kubernetes provider does with a `ScheduleAnyway` topology spread.
 
 Declare every feature the provider renders. A feature left out falls back. Where the fallback takes a field out, the
 spec hash changes and the workload is applied again without it. Where the field stays, the hash does not change,

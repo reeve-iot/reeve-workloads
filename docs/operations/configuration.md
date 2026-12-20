@@ -243,10 +243,12 @@ or use `connectionMode: remoteKubeconfig`.
   `runAsNonRoot`. The kubelet then starts it whatever that user is. A namespace at Pod Security Admission level
   `restricted` refuses such a pod, and the `psa-enforcement` preflight check says so; set a non-zero user there.
 - Read-only root and scratch. `security.readOnlyRootFilesystem` sets the container's `readOnlyRootFilesystem`.
-  Each `scratch` directory of a manifest is an `emptyDir` with `medium: Memory` and its size as `sizeLimit`. Its
-  bytes count against the container's memory limit, and the kubelet evicts the pod when it fills past the limit.
-  An `unsupportedPodPatch` may not make the root writable again when the operator made it read-only, nor take a
-  scratch directory off memory or raise or remove its `sizeLimit`. Nor may it replace or remove the user and group
+  Each `scratch` directory of a manifest is an `emptyDir` with `medium: Memory` and its size as `sizeLimit`, or, when
+  the manifest sets its `medium` to `disk`, an `emptyDir` without a medium on the node's disk. A memory directory's
+  bytes count against the container's memory limit, a disk directory's against the pod's ephemeral storage, and the
+  kubelet evicts the pod when it fills past the limit. The Docker provider refuses a disk directory.
+  An `unsupportedPodPatch` may not make the root writable again when the operator made it read-only, nor change the
+  medium of a scratch directory or raise or remove its `sizeLimit`. Nor may it replace or remove the user and group
   the operator set, or drop `runAsNonRoot` from a non-zero user, in any container.
 - Replicas. The reserved `workload.replicas` parameter, 1 by default, runs a `service` workload as that many pods,
   up to 20. A value outside 1 to 20 is refused when it is set. A workload that mounts a volume, binds a device, runs
@@ -255,7 +257,10 @@ or use `connectionMode: remoteKubeconfig`.
   replica rolls with `RollingUpdate`, so set it only for a workload whose copies can run side by side: two versions
   serve together during an update. Changing the count replaces every pod, and going down to one stops the workload
   briefly. While only some replicas are ready the instance is not healthy: it stays `Deploying` until the deploy
-  stall bound, or is `Degraded` once it has been healthy, and its message says how many are ready.
+  stall bound, or is `Degraded` once it has been healthy, and its message says how many are ready. On Kubernetes the
+  pods spread over hosts softly (`ScheduleAnyway`), so several replicas land on one node only when no other can take
+  them. The spread selects its own revision with `matchLabelKeys`, which needs Kubernetes 1.27 or newer; an older API
+  server drops the field, and the spread then counts pods across revisions.
 - User namespaces. The reserved `security.userNamespace` parameter runs a workload in its own user namespace. It
   needs Kubernetes 1.33 or newer and nodes whose runtime, kernel and volumes support it. A workload on the host
   network, or one that binds a device (which runs privileged on Kubernetes), runs without it, and the preflight

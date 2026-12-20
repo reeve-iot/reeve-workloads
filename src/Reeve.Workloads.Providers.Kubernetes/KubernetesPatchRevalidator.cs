@@ -5,6 +5,7 @@ using System.Linq;
 using k8s;
 using k8s.Models;
 using Reeve.Workloads.Domain.DesiredSpec;
+using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 
 namespace Reeve.Workloads.Providers.Kubernetes;
@@ -537,7 +538,7 @@ internal sealed class KubernetesPatchRevalidator
         {
             ValidateOwnScratch(volume, scratch, violations);
         }
-        else if (string.Equals(volume.EmptyDir?.Medium, KubernetesWorkloadRenderer.ScratchMedium, StringComparison.Ordinal))
+        else if (string.Equals(volume.EmptyDir?.Medium, KubernetesWorkloadRenderer.EmptyDirMedium(ScratchMedium.Memory), StringComparison.Ordinal))
         {
             violations.Add($"patch mounts volume '{volume.Name}' as an in-memory emptyDir, which the typed schema never grants.");
         }
@@ -580,11 +581,18 @@ internal sealed class KubernetesPatchRevalidator
     {
         var emptyDir = volume.EmptyDir;
         var bounded = emptyDir?.SizeLimit is { } limit && limit.ToDecimal() <= scratch.SizeBytes;
-        if (!string.Equals(emptyDir?.Medium, KubernetesWorkloadRenderer.ScratchMedium, StringComparison.Ordinal) || !bounded)
+        if (!string.Equals(emptyDir?.Medium, KubernetesWorkloadRenderer.EmptyDirMedium(scratch.Medium), StringComparison.Ordinal) || !bounded)
         {
-            violations.Add($"patch changes scratch directory '{volume.Name}' ({scratch.MountPath}): it must stay an in-memory emptyDir with a sizeLimit of at most {scratch.Size}.");
+            violations.Add($"patch changes scratch directory '{volume.Name}' ({scratch.MountPath}): it must stay {ScratchMediumDescription(scratch.Medium)} with a sizeLimit of at most {scratch.Size}.");
         }
     }
+
+    private static string ScratchMediumDescription(ScratchMedium medium) => medium switch
+    {
+        ScratchMedium.Memory => "an in-memory emptyDir",
+        ScratchMedium.Disk => "an emptyDir on the node's disk, without a medium",
+        _ => throw new ArgumentOutOfRangeException(nameof(medium), medium, null),
+    };
 
     private static void ValidateProjectedSources(WorkloadDesiredSpec desired, V1Volume volume, List<string> violations)
     {
