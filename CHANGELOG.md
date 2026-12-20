@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.12.0 - 2026-12-21
+
 ### Added
 
 - A scratch directory may set `medium` to `disk`: on Kubernetes an `emptyDir` without a medium, bounded by the size and
