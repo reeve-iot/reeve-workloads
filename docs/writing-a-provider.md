@@ -96,6 +96,12 @@ it is, and the fallback is reported in the preflight and on the instance
 - A disk scratch directory keeps `Medium = Disk` and its size. A provider that does not declare `storage.diskScratch`
   gets a degradation and renders the directory without the bound.
 
+A provider can also fall back when it applies, for reasons only it can see: its own settings or what the cluster or host
+requires. It returns the fallbacks in `WorkloadApplyResult.Degradations`, each a `WorkloadFeatureDegradation` with a
+feature, a reason and a message the operator reads. The engine records them on the instance after a successful apply,
+replaces them on the next successful apply, and leaves them alone when an apply fails. Return one only when the
+workload runs without the thing; refuse it when it cannot run without it.
+
 How much a fallback costs is the feature's weight, `WorkloadFeatures.WeightOf`, and no provider changes it. `None` and
 `Performance` are calm: everything the workload declared runs, on a provider that bounds less or has less capacity.
 `Functional` means part of the workload does not happen, and `Security` that it runs less isolated than the operator

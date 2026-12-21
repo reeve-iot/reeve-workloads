@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.13.0 - 2026-12-21
+
 ### Added
 
 - `WorkloadFeature.DiskScratch` (wire name `storage.diskScratch`) is new: a scratch directory on the node's disk bounded
@@ -14,6 +16,18 @@ All notable changes to this project are documented in this file. The format foll
 - The Docker provider runs a `scan-per-node` workload: an operator-triggered scan starts one run-once container, the
   Docker host being every node, and replaces the container of the previous run. A non-zero exit records the host as a
   node that contributed no results. Docker now declares `workload.scanPerNode`.
+- `WorkloadApplyResult.Degradations` carries what a provider applied in place of what the spec asked, decided when it
+  applies. The engine records it on the instance after a successful apply (scan runs and a sidecar's rollout or
+  restore included), next to the degradations of the spec, and a later successful apply replaces it. The migration
+  `WorkloadApplyDegradations` only updates the model snapshot: a stored degradations document gains an `atApply` flag,
+  and one without it reads as an entry of the spec. `WorkloadInstance.RecordApplyDegradations` is new, and
+  `InMemoryWorkloadProvider.ApplyDegradations` simulates it in tests. A provider of your own may return degradations
+  and needs no change otherwise.
+- `WorkloadFeature.UnboundedResources` (wire name `resources.unbounded`, weight `Performance`) is new: running without
+  CPU or memory requests or limits. Kubernetes declares it as `DependsOnInstallation`, Docker and Manual as
+  `Supported`.
+- `WorkloadDegradationReason` has three new members: `InstallationSetting`, `Escalation` and `ResourceQuota`. Code
+  that switches over the reasons must handle them.
 
 ### Changed
 
@@ -27,6 +41,16 @@ All notable changes to this project are documented in this file. The format foll
   `Performance`, where both were `Functional`. A calm degradation is one with weight `None` or `Performance`.
   `WorkloadFeatures.WeightOf` throws `ArgumentOutOfRangeException` for a value that is not a member of the catalog,
   where it used to answer `Functional`.
+- The Kubernetes provider no longer rejects a workload whose `unsupportedPodPatch` is not allowed
+  (`allowUnsupportedOverrides` off) or would grant more than the spec resolved. It applies the pod without the patch
+  and records an `escape.podPatch` degradation with the reason `installationSetting` or `escalation`. A patch that is
+  not valid RFC 6902 is still rejected. A change of `allowUnsupportedOverrides` takes effect at the workload's next
+  apply.
+- The Kubernetes provider no longer fails the preflight when a namespace `ResourceQuota` needs CPU or memory values the
+  workload lacks. It fills the uncovered ones with small defaults, honouring the namespace's `LimitRange` defaults, and
+  records a `resources.unbounded` degradation; the preflight reports it as a passing `feature-degraded` check. Only a
+  quota with too little room left for the pod rejects the workload, naming the quota and the room. The service account
+  now needs list on `limitranges` in the workload namespace; without it a LimitRange is assumed absent.
 
 ## 1.12.0 - 2026-12-21
 

@@ -356,6 +356,7 @@ the workload does not run, and `security` that it runs less isolated than asked;
 | `health.http` | Health follows the container's state | none | Docker |
 | `escape.podPatch` | The patch is skipped | functional | Docker |
 | `privileges.deviceResources` | No device-plugin resource is requested | functional | Docker, Manual |
+| `resources.unbounded` | The provider fills small defaults where the namespace requires them | performance | recorded by Kubernetes only |
 
 A `service` workload with more than one replica on Kubernetes carries one soft spread over hosts: `maxSkew: 1`,
 `topologyKey: kubernetes.io/hostname`, `whenUnsatisfiable: ScheduleAnyway`, selecting its own pods by the
@@ -388,6 +389,34 @@ preflight carries one `feature-degraded:<feature>` check per degradation, a warn
 or isolation and a passing note otherwise, and never a blocking error; `WorkloadInstance.GetDegradations()` returns
 those of the instance's last desired spec, which the host projects as `WorkloadInstanceSummary.Degradations`; and an
 update intent freezes them with its specs.
+
+Three degradations are decided by the provider when it applies, because they depend on the installation's settings and
+on the cluster rather than on the spec. `WorkloadApplyResult.Degradations` carries them, and the engine records them on
+the instance next to the spec's own (`WorkloadInstance.RecordApplyDegradations`, kept apart from the spec's entries by a
+flag in the stored document). A later successful apply replaces them and a failed apply leaves them as they were. They
+reach the instance after the apply, the preflight shows the first and the third in advance, and the update
+orchestrator records those of a sidecar's apply too.
+
+- The Kubernetes provider's `allowUnsupportedOverrides` is off and the workload declares an `unsupportedPodPatch`: the
+  pod is rendered without the patch, and `escape.podPatch` is recorded with the reason `installationSetting`. A change
+  of the setting takes effect when the workload is next applied, not at once.
+- The patch is allowed but would grant more than the spec resolved (it fails the re-validation against the security
+  baseline): the unpatched pod is applied and `escape.podPatch` is recorded with the reason `escalation`, naming the
+  violations. A patch that is not valid RFC 6902, or cannot be applied to the pod, still rejects the workload.
+- The namespace has a `ResourceQuota` that tracks CPU or memory (`requests.cpu`, `requests.memory`, `limits.cpu`,
+  `limits.memory`, or the short `cpu` and `memory`, which count as requests) and the workload declares no value for a
+  tracked resource. A tracked resource is covered when the workload declares it (a declared limit covers the request the
+  cluster derives from it) or a `LimitRange` of type `Container` in the namespace has a `default` (limits) or a
+  `defaultRequest` (requests) for it. The provider fills only the uncovered ones, in every container and init
+  container of the pod: requests `10m` CPU and `32Mi` memory, limits `1` CPU and `1Gi` memory. A limit is capped at the
+  room the tightest quota has left (hard minus used), divided by the replica count of a `service` workload, and is never
+  below the pod's request. The apply records `resources.unbounded` with the reason `resourceQuota`, naming the
+  quotas and the values. When the room left is below what the pod needs (the request, or any amount for a limit), the
+  pod would not be admitted: the apply is rejected, and the preflight fails with an error that names the quota, the
+  resource and the room left, so the operator can raise the quota or set the workload's resources. Quotas with scopes
+  are treated as applying. The values are fixed when the workload is applied; the provider does not re-read the quota
+  to change them. When the quotas cannot be read, the workload is applied as declared. The preflight reports the fill
+  as a passing `feature-degraded:resources.unbounded` check.
 
 ### Publishing ports outside
 
