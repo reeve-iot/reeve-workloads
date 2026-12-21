@@ -248,7 +248,7 @@ or use `connectionMode: remoteKubeconfig`.
   Each `scratch` directory of a manifest is an `emptyDir` with `medium: Memory` and its size as `sizeLimit`, or, when
   the manifest sets its `medium` to `disk`, an `emptyDir` without a medium on the node's disk. A memory directory's
   bytes count against the container's memory limit, a disk directory's against the pod's ephemeral storage, and the
-  kubelet evicts the pod when it fills past the limit. The Docker provider mounts a disk directory as an anonymous volume with no size bound and records a `storage.diskScratch` degradation.
+  kubelet evicts the pod when it fills past the limit. The Docker provider mounts a disk directory as an anonymous volume with no size bound, makes it writable by any user with a short-lived helper container (the pinned `busybox` image, pulled on first use), and records a `storage.diskScratch` degradation.
   An `unsupportedPodPatch` may not make the root writable again when the operator made it read-only, nor change the
   medium of a scratch directory or raise or remove its `sizeLimit`. Nor may it replace or remove the user and group
   the operator set, or drop `runAsNonRoot` from a non-zero user, in any container.

@@ -282,8 +282,10 @@ one provider, and the settings choose where new installs land.
   short-lived helper container, and attaches operator networks in declared order. A scan-per-node workload runs once,
   because the one host is every node: an operator-triggered scan starts one run-once container (restart policy `no`),
   labelled with the run id, and replaces the container of the previous run. The container's exit code decides the run:
-  a non-zero exit records the host, named as the daemon names itself, as a node that contributed no results. The
-  container is removed with the instance. Per-node workloads, operator ConfigMap mounts, `unsupportedPodPatch`, HTTP
+  a non-zero exit, a container that died, or a run that is still going after five minutes (the deadline of a Kubernetes
+  scan Job, enforced when the status is read or the run is applied again) records the host, named as the daemon names
+  itself, as a node that contributed no results. A scan workload without a pending run removes the containers of the
+  kind it replaced and keeps the last run's container for its status. The container is removed with the instance. Per-node workloads, operator ConfigMap mounts, `unsupportedPodPatch`, HTTP
   health checks, external Services and device-plugin resources fall back as [provider features](#provider-features)
   describe. Registry credentials are never sent to a
   loopback registry.
@@ -393,8 +395,8 @@ update intent freezes them with its specs.
 Three degradations are decided by the provider when it applies, because they depend on the installation's settings and
 on the cluster rather than on the spec. `WorkloadApplyResult.Degradations` carries them, and the engine records them on
 the instance next to the spec's own (`WorkloadInstance.RecordApplyDegradations`, kept apart from the spec's entries by a
-flag in the stored document). A later successful apply replaces them and a failed apply leaves them as they were. They
-reach the instance after the apply, the preflight shows the first and the third in advance, and the update
+flag in the stored document, `AtApply`). A later successful apply replaces them and a failed apply leaves them as they
+were. They reach the instance after the apply, the preflight shows the first and the third in advance, and the update
 orchestrator records those of a sidecar's apply too.
 
 - The Kubernetes provider's `allowUnsupportedOverrides` is off and the workload declares an `unsupportedPodPatch`: the
@@ -409,13 +411,18 @@ orchestrator records those of a sidecar's apply too.
   cluster derives from it) or a `LimitRange` of type `Container` in the namespace has a `default` (limits) or a
   `defaultRequest` (requests) for it. The provider fills only the uncovered ones, in every container and init
   container of the pod: requests `10m` CPU and `32Mi` memory, limits `1` CPU and `1Gi` memory. A limit is capped at the
-  room the tightest quota has left (hard minus used), divided by the replica count of a `service` workload, and is never
-  below the pod's request. The apply records `resources.unbounded` with the reason `resourceQuota`, naming the
+  room the tightest quota has left, and is never below the pod's request. The room is the quota's hard value minus what
+  is used, plus what the instance's own pods already use (they are counted in `used`, so a re-apply must not see them
+  as taken), divided by the pods that share it: the replicas plus the surge pod for a service that rolls (more than one
+  replica), the ready nodes for a scan, and one for any other workload. The room of a `per-node` workload is not shared
+  between its nodes: a quota that is tight for the number of nodes can still reject the pods of the later nodes. A
+  quota that tracks only limits also gets the default request for the resource the workload declares no request for,
+  and a `LimitRange` `default` without a `defaultRequest` covers the request too. The apply records `resources.unbounded` with the reason `resourceQuota`, naming the
   quotas and the values. When the room left is below what the pod needs (the request, or any amount for a limit), the
   pod would not be admitted: the apply is rejected, and the preflight fails with an error that names the quota, the
   resource and the room left, so the operator can raise the quota or set the workload's resources. Quotas with scopes
-  are treated as applying. The values are fixed when the workload is applied; the provider does not re-read the quota
-  to change them. When the quotas cannot be read, the workload is applied as declared. The preflight reports the fill
+  are treated as applying. The values are fixed when the workload is applied; the provider reads the quota again only at
+  the next apply and does not change them in between. When the quotas cannot be read, the workload is applied as declared. The preflight reports the fill
   as a passing `feature-degraded:resources.unbounded` check.
 
 ### Publishing ports outside
@@ -482,8 +489,9 @@ no other extended resource. Docker and Manual request nothing and report it.
   contents when the container restarts inside the same pod. It counts against the container's memory. A `disk`
   directory is an `emptyDir` without a medium on the node's disk, with the size as its `sizeLimit`, and counts against
   the pod's ephemeral storage. Docker has no bounded directory on disk, so the Docker provider mounts a `disk`
-  directory as an anonymous volume per container without the bound, removed together with the container, and the
-  factory records a `storage.diskScratch` degradation of weight none that names the directories. The Compose artifact
+  directory as an anonymous volume per container without the bound, removed together with the container (every removal
+  of a workload container passes `v=true`; named volumes stay), and made writable by any user, as an `emptyDir` is, by
+  a short-lived helper container that sets mode 1777 before the workload starts. The factory records a `storage.diskScratch` degradation of weight none that names the directories. The Compose artifact
   mounts it the same way and says so in its notes: Compose keeps an anonymous volume across `up` recreation unless `-V`
   is passed, and `down -v` removes it. Changing the medium changes the spec hash, so it redeploys; a directory that does
   not name a medium hashes as before.

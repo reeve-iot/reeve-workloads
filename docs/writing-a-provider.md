@@ -52,7 +52,7 @@ The other traits default to what most runtimes do:
   exhaustively over the medium. A workload may not rely on it being empty after a restart: on Kubernetes it keeps its
   contents until the pod is replaced. A runtime that cannot bound a medium renders the closest unbounded equivalent
   and leaves `storage.diskScratch` undeclared: the factory then records a degradation that names the directories, as
-  the Docker provider does for disk, which mounts an anonymous volume per container.
+  the Docker provider does for disk, which mounts an anonymous volume per container and makes it writable by any user.
 
 With `DevicePassthroughRequiresPrivileged`, a workload that binds a device requires privileged mode. Its desired spec
 carries `ResolvedPrivileges.DevicePassthroughPrivileged` next to the declared `Privileged`. A renderer that needs the
@@ -100,7 +100,9 @@ A provider can also fall back when it applies, for reasons only it can see: its 
 requires. It returns the fallbacks in `WorkloadApplyResult.Degradations`, each a `WorkloadFeatureDegradation` with a
 feature, a reason and a message the operator reads. The engine records them on the instance after a successful apply,
 replaces them on the next successful apply, and leaves them alone when an apply fails. Return one only when the
-workload runs without the thing; refuse it when it cannot run without it.
+workload runs without the thing; refuse it when it cannot run without it. To show one in advance, add
+`PreflightCheck.ForDegradation(degradation)` to the preflight: it is a warning for a `Functional` or `Security` weight
+and a passing note otherwise, with the id `PreflightCheck.DegradationIdPrefix` followed by the feature's wire name.
 
 How much a fallback costs is the feature's weight, `WorkloadFeatures.WeightOf`, and no provider changes it. `None` and
 `Performance` are calm: everything the workload declared runs, on a provider that bounds less or has less capacity.

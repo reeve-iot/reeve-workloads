@@ -100,6 +100,9 @@ library upgrade adds one, or when a stage is registered only under some configur
 before such a rollout, and do not start one while replicas run different builds. To recover a walk that ended this
 way, redeploy the plugin at the version you want.
 
+While a replica of 1.12 still runs, it rewrites the degradations document of an instance and drops the entries a
+provider recorded when it applied the spec; they return at the workload's next apply.
+
 A build applies only the desired-spec fields it knows. While replicas run different builds, the older one can apply a
 workload without a field the newer build added, and an update it applies that way is recorded with the update's own
 hash, so nothing applies it again: a replica count set by an update during the rollout can leave the workload on one

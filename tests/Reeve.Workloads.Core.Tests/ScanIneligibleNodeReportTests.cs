@@ -211,6 +211,32 @@ public sealed class ScanIneligibleNodeReportTests
         instance.GetDegradations().Should().Equal(skipped);
     }
 
+    [Fact]
+    public async Task A_scan_run_records_what_the_provider_applied_in_place_of_the_spec_next_to_the_degradations_of_the_spec()
+    {
+        var instance = SeedScanInstance();
+        instance.BeginScanRun("run-1", Now);
+        var fromSpec = new WorkloadFeatureDegradation
+        {
+            Feature = WorkloadFeature.HostPort,
+            Reason = WorkloadDegradationReason.ProviderUnsupported,
+            Message = "port.http.hostPort is not published.",
+        };
+        var fromApply = new WorkloadFeatureDegradation
+        {
+            Feature = WorkloadFeature.UnboundedResources,
+            Reason = WorkloadDegradationReason.ResourceQuota,
+            Message = "The quota requires values; the provider set requests.cpu 10m.",
+        };
+        degradations = [fromSpec];
+        provider.ApplyDegradations = [fromApply];
+        provider.Preflight = new WorkloadPreflightResult { Checks = [], ReadyNodeNames = [EligibleNode] };
+
+        await CreateEngine().ReconcileInstanceAsync(instance, CancellationToken.None);
+
+        instance.GetDegradations().Should().Equal(fromSpec, fromApply);
+    }
+
     private WorkloadOperationsService CreateService()
         => new(repository, intentProvider, bus.Nudge, new ScanClock(Now), opsLog,
             new FixedInputsProvider(BuildInputs()), new SingleProviderRegistry(provider));
@@ -312,13 +338,15 @@ public sealed class ScanIneligibleNodeReportTests
 
         public int ApplyCount { get; private set; }
 
+        public IReadOnlyList<WorkloadFeatureDegradation> ApplyDegradations { get; set; } = [];
+
         public Task<WorkloadApplyResult> ApplyAsync(
             WorkloadDesiredSpec spec, IProgress<WorkloadApplyProgress>? progress,
             CancellationToken cancellationToken = default, bool forceConflicts = false)
         {
             LastAppliedSpec = spec;
             ApplyCount++;
-            return Task.FromResult(WorkloadApplyResult.Applied(spec.SpecHash));
+            return Task.FromResult(WorkloadApplyResult.Applied(spec.SpecHash) with { Degradations = ApplyDegradations });
         }
 
         public Task TeardownAsync(WorkloadRef reference, bool retainVolumes, CancellationToken cancellationToken = default)
