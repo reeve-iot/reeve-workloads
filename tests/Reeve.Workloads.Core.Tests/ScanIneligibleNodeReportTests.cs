@@ -203,12 +203,28 @@ public sealed class ScanIneligibleNodeReportTests
         };
         degradations = [skipped];
         provider.Preflight = WorkloadPreflightResult.Ok(
-            [PreflightCheck.Fail("nodes-readable", PreflightSeverity.Error, "the node list is forbidden")]);
+            [PreflightCheck.Fail("scan-nodes-readable", PreflightSeverity.Error, "the node list is forbidden")]);
 
-        await CreateEngine().ReconcileInstanceAsync(instance, CancellationToken.None);
+        var outcome = await CreateEngine().ReconcileInstanceAsync(instance, CancellationToken.None);
 
         instance.HasPendingScanRun.Should().BeTrue("an unreadable node list retains the marker");
         instance.GetDegradations().Should().Equal(skipped);
+        outcome.Message.Should().Contain("the node list is forbidden", "the blocking check names the cause");
+    }
+
+    [Fact]
+    public async Task A_scan_pass_refused_by_another_blocking_check_names_that_check_and_not_the_node_list()
+    {
+        var instance = SeedScanInstance();
+        instance.BeginScanRun("run-1", Now);
+        provider.Preflight = WorkloadPreflightResult.Ok(
+            [PreflightCheck.Fail("image-pullable", PreflightSeverity.Error, "the image cannot be pulled")]);
+
+        var outcome = await CreateEngine().ReconcileInstanceAsync(instance, CancellationToken.None);
+
+        instance.HasPendingScanRun.Should().BeTrue("a refused preflight retains the marker");
+        outcome.Message.Should().Contain("the image cannot be pulled");
+        outcome.Message.Should().NotContain("node");
     }
 
     [Fact]

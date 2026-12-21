@@ -19,12 +19,11 @@ All notable changes to this project are documented in this file. The format foll
   results. A scan workload without a pending run removes the containers of the kind it replaced. Docker now declares
   `workload.scanPerNode`.
 - `WorkloadApplyResult.Degradations` carries what a provider applied in place of what the spec asked, decided when it
-  applies. The engine records it on the instance after a successful apply (scan runs and a sidecar's rollout or
-  restore included), next to the degradations of the spec, and a later successful apply replaces it. The migration
+  applies. The engine records it on the instance after a successful apply (scan runs and a sidecar's rollout or restore
+  included), next to the degradations of the spec, and a later successful apply replaces it. The migration
   `WorkloadApplyDegradations` only updates the model snapshot: a stored degradations document gains an optional
-  `AtApply` flag, and
-  one without it reads as an entry of the spec. `WorkloadInstance.RecordApplyDegradations` is new, and
-  `InMemoryWorkloadProvider.ApplyDegradations` simulates it in tests. A provider of your own may return degradations
+  `AtApply` flag, and one without it reads as an entry of the spec. `WorkloadInstance.RecordApplyDegradations` is new,
+  and `InMemoryWorkloadProvider.ApplyDegradations` simulates it in tests. A provider of your own may return degradations
   and needs no change otherwise. `PreflightCheck.ForDegradation` and `PreflightCheck.DegradationIdPrefix` are new: a
   provider of your own can surface the degradations it applies in its preflight with the same check the other
   degradations get.
@@ -40,12 +39,13 @@ All notable changes to this project are documented in this file. The format foll
   anonymous volume per container without a size bound, empty whatever the image has at that path, makes the directory
   writable by any user (mode 1777, as an `emptyDir` is) with a short-lived helper container before the workload starts,
   and the spec factory records a `storage.diskScratch` degradation naming the directories. Every disk scratch container
-  needs the helper image; a daemon that has not got it and cannot pull it refuses the apply, naming the image. Every
+  needs the helper image; a daemon that does not have it and cannot pull it refuses the apply, naming the image. Every
   removal of a workload container now passes `v=true`, so a container's anonymous volumes go with it; named volumes
   are kept.
 - The Docker provider's `fsGroup` helper image that the daemon lacks and cannot pull is now a refusal naming the image
   and saying to load it or allow pulling, where 1.12 reported the pull's own error as a helper that could not run. A
-  failed connection to the registry is reported as unreachable.
+  connection to the Docker daemon that fails during the pull is reported as unreachable; a registry failure stays a
+  refusal.
 - The Docker deployment validator no longer refuses a `scan-per-node` spec (`docker-rejects-scan-per-node`). A
   provider that lacks `workload.scanPerNode` still gets the scan recorded as skipped.
 - The weights of the feature catalog are decided one by one: `health.http` is now `None` and `workload.replicas`

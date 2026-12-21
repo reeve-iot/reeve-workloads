@@ -85,6 +85,38 @@ public sealed class DockerDiskScratchTests
             "the scratch helper image is unavailable and not pullable on this runner.");
 
         var manager = new DockerContainerManager();
+
+        var control = await manager.CreateAndStartAsync(
+            client,
+            new CreateContainerParameters
+            {
+                Image = BusyboxImage,
+                Entrypoint = new List<string> { "sh", "-c", "test -n \"$(ls -A /var)\"" },
+                Labels = new Dictionary<string, string>(_docker.BuildLabels())
+                {
+                    [DockerProviderConstants.InstanceLabelKey] = Guid.NewGuid().ToString("D"),
+                },
+                HostConfig = new HostConfig { NetworkMode = "none" },
+            },
+            CancellationToken.None);
+        control.Succeeded.Should().BeTrue(control.Message);
+        try
+        {
+            var controlExit = await client.Containers.WaitContainerAsync(control.Container!.Id, CancellationToken.None);
+            controlExit.StatusCode.Should().Be(0, "the image has files at /var, so the empty directory below is the mount's doing");
+        }
+        finally
+        {
+            try
+            {
+                await client.Containers.RemoveContainerAsync(
+                    control.Container!.Id, new ContainerRemoveParameters { Force = true, RemoveVolumes = true }, CancellationToken.None);
+            }
+            catch (DockerApiException)
+            {
+            }
+        }
+
         var parameters = new CreateContainerParameters
         {
             Image = BusyboxImage,

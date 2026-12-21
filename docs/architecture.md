@@ -481,23 +481,22 @@ no other extended resource. Docker and Manual request nothing and report it.
   resolution. Docker containers and Compose services always run with `no-new-privileges`. The `fsGroup` helper runs a
   pinned busybox image, never the workload's image.
 - The reserved `security.readOnlyRootFilesystem` parameter, off by default, makes a container's root filesystem
-  read-only on every provider. A manifest may suggest it with a `true` default; the operator's value decides. A
-  workload that needs somewhere to write besides its volumes declares `scratch` directories: each has a mount path, a
-  size and an optional `medium`, `memory` (the default) or `disk`. A memory directory is backed by memory: Docker and
-  Compose mount a `tmpfs` bounded by the size, which starts empty with every new container, and Kubernetes mounts an
-  `emptyDir` with `medium: Memory` and that size as its `sizeLimit`; it starts empty with every new pod and keeps its
-  contents when the container restarts inside the same pod. It counts against the container's memory. A `disk`
-  directory is an `emptyDir` without a medium on the node's disk, with the size as its `sizeLimit`, and counts against
-  the pod's ephemeral storage. Docker has no bounded directory on disk, so the Docker provider mounts a `disk`
-  directory as an anonymous volume per container without the bound, removed together with the container (every removal
-  of a workload container passes `v=true`; named volumes stay), empty whatever the image has at that path, and made
-  writable by any user, as an `emptyDir` is, by a short-lived helper container that mounts only those volumes and sets
-  mode 1777 before the workload starts, for every container, root or not; a daemon that has not the helper image and cannot
-  pull it refuses the apply, naming the image. The factory records a `storage.diskScratch` degradation of weight none
-  that names the directories. The Compose artifact
-  mounts it the same way and says so in its notes: Compose keeps an anonymous volume across `up` recreation unless `-V`
-  is passed, and `down -v` removes it. Changing the medium changes the spec hash, so it redeploys; a directory that does
-  not name a medium hashes as before.
+  read-only on every provider. A manifest may suggest it with a `true` default; the operator's value decides. A workload
+  that needs somewhere to write besides its volumes declares `scratch` directories: each has a mount path, a size and an
+  optional `medium`, `memory` (the default) or `disk`. A memory directory is backed by memory: Docker and Compose mount
+  a `tmpfs` bounded by the size, which starts empty with every new container, and Kubernetes mounts an `emptyDir` with
+  `medium: Memory` and that size as its `sizeLimit`; it starts empty with every new pod and keeps its contents when the
+  container restarts inside the same pod. It counts against the container's memory. A `disk` directory is an `emptyDir`
+  without a medium on the node's disk, with the size as its `sizeLimit`, and counts against the pod's ephemeral storage.
+  Docker has no bounded directory on disk, so the Docker provider mounts a `disk` directory as an anonymous volume per
+  container without the bound, removed together with the container (every removal of a workload container passes
+  `v=true`; named volumes stay), empty whatever the image has at that path, and made writable by any user, as an
+  `emptyDir` is, by a short-lived helper container that mounts only those volumes and sets mode 1777 before the workload
+  starts, for every container, root or not; a daemon that does not have the helper image and cannot pull it refuses the
+  apply, naming the image. The factory records a `storage.diskScratch` degradation of weight none that names the
+  directories. The Compose artifact mounts it the same way and says so in its notes: Compose keeps an anonymous volume
+  across `up` recreation unless `-V` is passed, and `down -v` removes it. Changing the medium changes the spec hash, so
+  it redeploys; a directory that does not name a medium hashes as before.
 - Added capabilities come from a closed list: `NET_ADMIN`, `NET_RAW`, `SYS_ADMIN`, `NET_BIND_SERVICE`, `SETUID` and
   `SETGID`. Docker containers, Compose services and Kubernetes containers drop all capabilities and add back only the
   consented ones. `SETUID` and `SETGID` are for a workload that starts as root and runs its other processes as an
