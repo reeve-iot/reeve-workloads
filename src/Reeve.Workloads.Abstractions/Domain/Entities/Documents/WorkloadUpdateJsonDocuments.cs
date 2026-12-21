@@ -347,6 +347,10 @@ public sealed class SpecDegradationDocument
     public string Reason { get; init; } = string.Empty;
 
     public string Message { get; init; } = string.Empty;
+
+    /// <summary>True for an entry the provider recorded when it applied the spec; a stored document without the key
+    /// reads as an entry of the spec.</summary>
+    public bool AtApply { get; init; }
 }
 
 public sealed class SpecHostRequirementDocument

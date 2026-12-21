@@ -529,19 +529,35 @@ public sealed class WorkloadInstance
         RecordDegradations(desired, nowUtc);
     }
 
-    /// <summary>Records the features the desired spec falls back from, leaving its hash alone. A stored entry this
-    /// build cannot read is replaced rather than parsed. Does not itself transition state.</summary>
+    /// <summary>Records the features the desired spec falls back from, leaving its hash alone and keeping what the
+    /// provider recorded at apply. A stored entry this build cannot read is replaced rather than parsed. Does not itself
+    /// transition state.</summary>
     public void RecordDegradations(WorkloadDesiredSpec desired, DateTimeOffset nowUtc)
     {
         ArgumentNullException.ThrowIfNull(desired);
-        var entries = desired.Degradations.Select(WorkloadDocumentMapper.Degradation).ToList();
-        if (DegradationsDocument is { Unreadable: false } stored
-            ? stored.Entries.SequenceEqual(entries, SpecDegradationDocumentComparer.Instance)
-            : entries.Count == 0 && DegradationsDocument is null)
+        ReplaceDegradations(desired.Degradations, atApply: false, nowUtc);
+    }
+
+    /// <summary>Records what the provider applied in place of what the spec asked, keeping the entries of the spec. A
+    /// stored entry this build cannot read is replaced rather than parsed. Does not itself transition state.</summary>
+    public void RecordApplyDegradations(IReadOnlyList<WorkloadFeatureDegradation> degradations, DateTimeOffset nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(degradations);
+        ReplaceDegradations(degradations, atApply: true, nowUtc);
+    }
+
+    private void ReplaceDegradations(IReadOnlyList<WorkloadFeatureDegradation> degradations, bool atApply, DateTimeOffset nowUtc)
+    {
+        var replacement = degradations.Select(degradation => WorkloadDocumentMapper.Degradation(degradation, atApply)).ToList();
+        var stored = DegradationsDocument is { Unreadable: false } document ? document.Entries : [];
+        var kept = stored.Where(entry => entry.AtApply != atApply).ToList();
+        var current = stored.Where(entry => entry.AtApply == atApply).ToList();
+        if (DegradationsDocument is not { Unreadable: true } && current.SequenceEqual(replacement, SpecDegradationDocumentComparer.Instance))
         {
             return;
         }
 
+        var entries = atApply ? kept.Concat(replacement).ToList() : replacement.Concat(kept).ToList();
         DegradationsDocument = entries.Count == 0 ? null : new WorkloadDegradationsDocument { Entries = entries };
         UpdatedAtUtc = nowUtc;
     }
@@ -554,12 +570,14 @@ public sealed class WorkloadInstance
             => x is not null && y is not null
                 && string.Equals(x.Feature, y.Feature, StringComparison.Ordinal)
                 && string.Equals(x.Reason, y.Reason, StringComparison.Ordinal)
-                && string.Equals(x.Message, y.Message, StringComparison.Ordinal);
+                && string.Equals(x.Message, y.Message, StringComparison.Ordinal)
+                && x.AtApply == y.AtApply;
 
-        public int GetHashCode(SpecDegradationDocument obj) => HashCode.Combine(obj.Feature, obj.Reason, obj.Message);
+        public int GetHashCode(SpecDegradationDocument obj) => HashCode.Combine(obj.Feature, obj.Reason, obj.Message, obj.AtApply);
     }
 
-    /// <summary>The features the desired spec last recorded for this instance falls back from; empty when none.</summary>
+    /// <summary>The features the desired spec last recorded for this instance falls back from, then what the provider
+    /// applied in their place; empty when none.</summary>
     public IReadOnlyList<WorkloadFeatureDegradation> GetDegradations()
         => DegradationsDocument is { Unreadable: false } document ? WorkloadDocumentMapper.FromDocument(document) : [];
 

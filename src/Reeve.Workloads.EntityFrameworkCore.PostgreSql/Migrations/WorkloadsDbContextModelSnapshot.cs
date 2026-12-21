@@ -17,7 +17,7 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220224309_WorkloadScratchMedium";
+    public override string LastMigrationId => "20261221093911_WorkloadApplyDegradations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -358,6 +358,8 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
                         b1.ComplexCollection(typeof(List<Dictionary<string, object>>), "Entries", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadInstance.DegradationsDocument#WorkloadDegradationsDocument.Entries#SpecDegradationDocument", b2 =>
                             {
                                 b2.IsRequired();
+
+                                b2.Property<bool>("AtApply");
 
                                 b2.Property<string>("Feature")
                                     .IsRequired();
@@ -764,6 +766,8 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
 
                                 b2.ComplexCollection(typeof(List<Dictionary<string, object>>), "Degradations", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.PreviousSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Degradations#SpecDegradationDocument", b3 =>
                                     {
+                                        b3.Property<bool>("AtApply");
+
                                         b3.Property<string>("Feature")
                                             .IsRequired();
 
@@ -1148,6 +1152,8 @@ partial class WorkloadsDbContextModelSnapshot : ModelSnapshot
 
                                 b2.ComplexCollection(typeof(List<Dictionary<string, object>>), "Degradations", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.TargetSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Degradations#SpecDegradationDocument", b3 =>
                                     {
+                                        b3.Property<bool>("AtApply");
+
                                         b3.Property<string>("Feature")
                                             .IsRequired();
 

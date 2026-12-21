@@ -23,6 +23,7 @@ public static class DockerProvider
         Features = new Dictionary<WorkloadFeature, WorkloadFeatureSupport>
         {
             [WorkloadFeature.ScanPerNode] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.UnboundedResources] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.HostPort] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.OperatorNetworks] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.AppArmor] = WorkloadFeatureSupport.DependsOnInstallation,

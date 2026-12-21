@@ -25,6 +25,10 @@ public sealed class InMemoryWorkloadProvider : IWorkloadProvider
     /// (armed) but ScanRunTerminal=false — the real status mapper's reading of a freshly-created per-node Job set whose pods aren't scheduled yet. Lets engine tests reproduce a premature same-pass marker-consume. Off by default: a fresh apply reports Running, not yet ready.</summary>
     public bool ScanFreshlyCreatedReadsReadyNotTerminal { get; set; }
 
+    /// <summary>Test hook: what every successful apply reports in <see cref="WorkloadApplyResult.Degradations"/>, so the
+    /// reconciler's recording of apply-time degradations can be exercised. Empty by default.</summary>
+    public IReadOnlyList<WorkloadFeatureDegradation> ApplyDegradations { get; set; } = [];
+
     /// <summary>The set of adopted-claim PVC names the fake treats as present when FailAbsentAdoptedClaims
     /// is on; an absent name is refused. Ignored when the flag is off.</summary>
     public HashSet<string> PresentAdoptedClaimNames { get; } = new(StringComparer.Ordinal);
@@ -81,7 +85,7 @@ public sealed class InMemoryWorkloadProvider : IWorkloadProvider
                 _retainedVolumes.Remove(spec.InstanceId);
             }
 
-            return Task.FromResult(WorkloadApplyResult.Applied(spec.SpecHash));
+            return Task.FromResult(WorkloadApplyResult.Applied(spec.SpecHash) with { Degradations = ApplyDegradations });
         }
     }
 

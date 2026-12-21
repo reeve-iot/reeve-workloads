@@ -27,6 +27,7 @@ public static class ManualProvider
         {
             [WorkloadFeature.PerNode] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.ScanPerNode] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.UnboundedResources] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.CpuRequest] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.NodeSelector] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.OperatorNetworks] = WorkloadFeatureSupport.Supported,

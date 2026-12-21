@@ -301,7 +301,7 @@ internal static partial class WorkloadDocumentMapper
         UserNamespace = spec.UserNamespace ? true : null,
         Degradations = spec.Degradations.Count == 0
             ? null
-            : spec.Degradations.Select(Degradation).ToList(),
+            : spec.Degradations.Select(degradation => Degradation(degradation)).ToList(),
         AppArmorProfile = spec.AppArmorProfile,
         ReadOnlyRootFilesystem = spec.ReadOnlyRootFilesystem ? true : null,
         SpecHash = spec.SpecHash,

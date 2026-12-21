@@ -80,6 +80,11 @@ public enum WorkloadFeature
     /// <summary>A scratch directory on the node's disk bounded by its size. Fallback: the directory has no size bound.</summary>
     [JsonStringEnumMemberName("storage.diskScratch")]
     DiskScratch = 17,
+
+    /// <summary>Running without CPU or memory requests or limits. Fallback: the provider fills small defaults where the
+    /// namespace requires them.</summary>
+    [JsonStringEnumMemberName("resources.unbounded")]
+    UnboundedResources = 18,
 }
 
 /// <summary>How a provider supports one <see cref="WorkloadFeature"/>.</summary>
@@ -142,6 +147,7 @@ public static class WorkloadFeatures
         WorkloadFeature.DiskScratch => WorkloadFeatureWeight.None,
         WorkloadFeature.CpuRequest => WorkloadFeatureWeight.Performance,
         WorkloadFeature.Replicas => WorkloadFeatureWeight.Performance,
+        WorkloadFeature.UnboundedResources => WorkloadFeatureWeight.Performance,
         WorkloadFeature.UserNamespace => WorkloadFeatureWeight.Security,
         WorkloadFeature.AppArmor => WorkloadFeatureWeight.Security,
         WorkloadFeature.ScanPerNode => WorkloadFeatureWeight.Functional,
@@ -174,6 +180,7 @@ public static class WorkloadFeatures
         WorkloadFeature.ExternalService => "network.externalService",
         WorkloadFeature.DeviceResource => "privileges.deviceResources",
         WorkloadFeature.DiskScratch => "storage.diskScratch",
+        WorkloadFeature.UnboundedResources => "resources.unbounded",
         _ => throw new ArgumentOutOfRangeException(nameof(feature), feature, "Not a member of the feature catalog."),
     };
 }

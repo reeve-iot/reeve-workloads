@@ -52,6 +52,58 @@ public sealed class WorkloadJsonDocumentPersistenceTests
     }
 
     [Fact]
+    public async Task An_instance_reads_back_the_degradations_of_its_spec_and_of_its_apply()
+    {
+        var store = await postgres.CreateStoreAsync();
+        var instance = WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), "matter", "matter-server", Now);
+        var fromSpec = new Abstractions.Domain.DesiredSpec.WorkloadFeatureDegradation
+        {
+            Feature = Abstractions.Providers.WorkloadFeature.HttpHealth,
+            Reason = Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.ProviderUnsupported,
+            Message = "health follows the container's state",
+        };
+        var fromApply = new Abstractions.Domain.DesiredSpec.WorkloadFeatureDegradation
+        {
+            Feature = Abstractions.Providers.WorkloadFeature.UnboundedResources,
+            Reason = Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.ResourceQuota,
+            Message = "the provider set requests.cpu 10m",
+        };
+        instance.RecordDegradations(DesiredSpecWith(fromSpec), Now);
+        instance.RecordApplyDegradations([fromApply], Now);
+
+        await using (var writer = store.NewContext())
+        {
+            writer.WorkloadInstances.Add(instance);
+            await writer.SaveChangesAsync();
+        }
+
+        await using var reader = store.NewContext();
+        var loaded = await reader.WorkloadInstances.SingleAsync(row => row.Id == instance.Id);
+
+        loaded.GetDegradations().Should().Equal(fromSpec, fromApply);
+        loaded.DegradationsDocument!.Entries.Select(entry => entry.AtApply).Should().Equal(false, true);
+    }
+
+    private static Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec DesiredSpecWith(
+        Abstractions.Domain.DesiredSpec.WorkloadFeatureDegradation degradation) => new()
+    {
+        GroupInstanceId = Guid.NewGuid(),
+        GroupId = "matter",
+        WorkloadId = "matter-server",
+        InstanceId = Guid.NewGuid(),
+        Inst8 = "11111111",
+        Provider = WorkloadProviderId.Parse("docker"),
+        ResourceName = "reeve-matter",
+        SecretName = "reeve-matter-secret",
+        Labels = new Dictionary<string, string>(),
+        Image = "registry.example.com/acme/matter@sha256:deadbeef",
+        Kind = WorkloadKind.Service,
+        Health = new WorkloadHealth { Mode = WorkloadHealthMode.Container },
+        SpecHash = "hash",
+        Degradations = [degradation],
+    };
+
+    [Fact]
     public async Task An_instance_with_nothing_recorded_reads_back_no_documents()
     {
         var store = await postgres.CreateStoreAsync();

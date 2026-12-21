@@ -17,7 +17,7 @@ internal static class WorkloadDegradationPreflight
         return result with { Checks = [.. result.Checks, .. spec.Degradations.Select(Check)] };
     }
 
-    private static PreflightCheck Check(WorkloadFeatureDegradation degradation)
+    internal static PreflightCheck Check(WorkloadFeatureDegradation degradation)
     {
         var id = IdPrefix + WorkloadFeatures.Wire(degradation.Feature);
         return degradation.Weight is WorkloadFeatureWeight.Functional or WorkloadFeatureWeight.Security

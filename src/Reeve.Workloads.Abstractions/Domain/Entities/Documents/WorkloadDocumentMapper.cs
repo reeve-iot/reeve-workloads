@@ -75,11 +75,12 @@ internal static partial class WorkloadDocumentMapper
         AttachmentNames = [.. document.AttachmentNames],
     };
 
-    public static SpecDegradationDocument Degradation(WorkloadFeatureDegradation degradation) => new()
+    public static SpecDegradationDocument Degradation(WorkloadFeatureDegradation degradation, bool atApply = false) => new()
     {
         Feature = degradation.Feature.ToString(),
         Reason = degradation.Reason.ToString(),
         Message = degradation.Message,
+        AtApply = atApply,
     };
 
     public static WorkloadParameterMapDocument ParameterMap(

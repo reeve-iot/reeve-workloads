@@ -1,3 +1,5 @@
+using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
+
 namespace Reeve.Workloads.Abstractions.Providers;
 
 /// <summary>Outcome of <see cref="IWorkloadProvider.ApplyAsync"/>. Success carries <see cref="AppliedSpecHash"/>;
@@ -17,6 +19,10 @@ public sealed record WorkloadApplyResult
 
     /// <summary>For a k8s SSA 409 (<see cref="WorkloadApplyReason.FieldManagerConflict"/>): the conflicting manager name.</summary>
     public string? ConflictingFieldManager { get; init; }
+
+    /// <summary>What the provider applied in place of what the spec asked, on this installation and for this apply.
+    /// Recorded on the instance next to the spec's own degradations; empty when the apply did exactly what the spec says.</summary>
+    public IReadOnlyList<WorkloadFeatureDegradation> Degradations { get; init; } = [];
 
     /// <summary>A successful apply that recorded the supplied spec hash.</summary>
     public static WorkloadApplyResult Applied(string appliedSpecHash, string? message = null) => new()

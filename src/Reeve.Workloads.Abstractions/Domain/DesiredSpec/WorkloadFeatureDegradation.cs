@@ -54,4 +54,16 @@ public enum WorkloadDegradationReason
     /// count, the rollout strategy or the annotation a resume reads), so the feature's fallback applies.</summary>
     [JsonStringEnumMemberName("podPatch")]
     PodPatch = 6,
+
+    /// <summary>The installation's provider settings turn the feature off.</summary>
+    [JsonStringEnumMemberName("installationSetting")]
+    InstallationSetting = 7,
+
+    /// <summary>Applying the feature would grant more than the spec resolved.</summary>
+    [JsonStringEnumMemberName("escalation")]
+    Escalation = 8,
+
+    /// <summary>The namespace's resource quota requires values the workload does not declare.</summary>
+    [JsonStringEnumMemberName("resourceQuota")]
+    ResourceQuota = 9,
 }

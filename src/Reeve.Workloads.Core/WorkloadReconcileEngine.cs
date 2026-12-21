@@ -958,6 +958,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
 
         instance.MarkSpecAccepted(now);
         instance.SetAppliedSpecHash(desired.SpecHash, now);
+        instance.RecordApplyDegradations(applyResult.Degradations, now);
         referenceRolloutGuard?.RecordApplied(
             instance, attempt.UnpinnedReferences, attempt.RenderParameters, attempt.PasswordNames, now);
         if (!(attempt.ReappliesHeldSpec && HoldsDeployState(instance)))
@@ -1290,6 +1291,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         }
 
         instance.SetAppliedSpecHash(scanSpec.SpecHash, now);
+        instance.RecordApplyDegradations(applyResult.Degradations, now);
         referenceRolloutGuard?.RecordApplied(instance, unpinnedReferences, renderParameters, passwordNames, now);
 
         return await ReadStatusAndDriveAsync(
