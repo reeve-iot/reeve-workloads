@@ -101,8 +101,7 @@ internal static class KubernetesResourceFill
 
     public static int PodSharesOf(WorkloadDesiredSpec spec) => spec.Kind switch
     {
-        WorkloadKind.Service => Math.Max(1, spec.Replicas)
-            + (KubernetesWorkloadRenderer.DeploymentStrategyType(spec) == "RollingUpdate" ? KubernetesWorkloadRenderer.RollingMaxSurge : 0),
+        WorkloadKind.Service => Math.Max(1, spec.Replicas) + KubernetesWorkloadRenderer.RollingMaxSurge,
         WorkloadKind.ScanPerNode => Math.Max(1, spec.ScanReadyNodeNames?.Count ?? 0),
         _ => 1,
     };
@@ -143,7 +142,7 @@ internal static class KubernetesResourceFill
 
     private static ResourceFillDecision Refused(string quota, FillResource resource, long room, int divisor, long needed)
     {
-        var perReplica = divisor > 1 ? $" for each of the {divisor.ToString(CultureInfo.InvariantCulture)} replicas" : string.Empty;
+        var perReplica = divisor > 1 ? $" for each of the {divisor.ToString(CultureInfo.InvariantCulture)} pods that share it" : string.Empty;
         return new ResourceFillDecision
         {
             Fills = new Dictionary<FillResource, long>(),

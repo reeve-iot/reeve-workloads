@@ -477,11 +477,55 @@ public sealed class KubernetesResourceFillTests
     }
 
     [Fact]
-    public void A_single_replica_service_and_a_per_node_workload_keep_the_whole_room()
+    public void A_per_node_workload_keeps_the_whole_room_and_a_service_leaves_room_for_the_surge_pod_whatever_its_strategy()
     {
-        KubernetesResourceFill.PodSharesOf(ServiceSpec()).Should().Be(1);
+        KubernetesResourceFill.PodSharesOf(ServiceSpec()).Should().Be(1 + KubernetesWorkloadRenderer.RollingMaxSurge);
         KubernetesResourceFill.PodSharesOf(ServiceSpec() with { Kind = WorkloadKind.SingleNode }).Should().Be(1);
         KubernetesResourceFill.PodSharesOf(ServiceSpec() with { Kind = WorkloadKind.PerNode }).Should().Be(1);
+    }
+
+    [Fact]
+    public void Scaling_from_one_replica_to_two_leaves_room_for_the_surge_pod_next_to_the_old_pod()
+    {
+        var one = Decide(null, KubernetesResourceFill.PodSharesOf(ServiceSpec()), Quota("q", (FillResource.LimitsMemory, 2 * Gi, 0)));
+        var oldPod = one.Fills[FillResource.LimitsMemory];
+
+        var two = KubernetesResourceFill.Decide(
+            null,
+            KubernetesResourceFill.PodSharesOf(ServiceSpec() with { Replicas = 2 }),
+            Constraints([Quota("q", (FillResource.LimitsMemory, 2 * Gi, oldPod))]) with
+            {
+                OwnUsage = new Dictionary<FillResource, long> { [FillResource.LimitsMemory] = oldPod },
+            });
+
+        two.Refusal.Should().BeNull();
+        two.Fills[FillResource.LimitsMemory].Should().Be(2 * Gi / 3);
+    }
+
+    [Fact]
+    public void A_refusal_names_the_number_of_pods_that_share_the_room()
+    {
+        var decision = Decide(null, 4, Quota("q", (FillResource.RequestsMemory, 64 * Mi, 0)));
+
+        decision.Refusal.Should().Contain("16Mi of requests.memory for each of the 4 pods that share it");
+    }
+
+    [Fact]
+    public void A_limit_with_less_than_a_core_of_room_is_capped_at_the_room()
+    {
+        var decision = Decide(null, 1, Quota("q", (FillResource.LimitsCpu, 4000, 3500)));
+
+        decision.Refusal.Should().BeNull();
+        decision.Fills[FillResource.LimitsCpu].Should().Be(500);
+        decision.Degradation!.Message.Should().Contain("limits.cpu 500m");
+    }
+
+    [Fact]
+    public void An_over_used_quota_is_refused_with_no_room_left_and_not_a_negative_amount()
+    {
+        var decision = Decide(null, 1, Quota("over", (FillResource.LimitsMemory, Gi, 2 * Gi)));
+
+        decision.Refusal.Should().Contain("leaves 0 of limits.memory").And.NotContain("-");
     }
 
     [Fact]

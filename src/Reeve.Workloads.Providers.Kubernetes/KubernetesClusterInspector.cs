@@ -438,12 +438,7 @@ internal class KubernetesClusterInspector : IKubernetesClusterInspector
 
             Cover(covered, item.DefaultProperty, FillResource.LimitsCpu, FillResource.LimitsMemory);
             Cover(covered, item.DefaultRequest, FillResource.RequestsCpu, FillResource.RequestsMemory);
-            Cover(
-                covered,
-                item.DefaultProperty?.Where(pair => item.DefaultRequest is null || !item.DefaultRequest.ContainsKey(pair.Key))
-                    .ToDictionary(pair => pair.Key, pair => pair.Value),
-                FillResource.RequestsCpu,
-                FillResource.RequestsMemory);
+            Cover(covered, item.DefaultProperty, FillResource.RequestsCpu, FillResource.RequestsMemory);
         }
 
         return covered;

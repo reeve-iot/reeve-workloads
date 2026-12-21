@@ -413,8 +413,8 @@ orchestrator records those of a sidecar's apply too.
   container of the pod: requests `10m` CPU and `32Mi` memory, limits `1` CPU and `1Gi` memory. A limit is capped at the
   room the tightest quota has left, and is never below the pod's request. The room is the quota's hard value minus what
   is used, plus what the instance's own pods already use (they are counted in `used`, so a re-apply must not see them
-  as taken), divided by the pods that share it: the replicas plus the surge pod for a service that rolls (more than one
-  replica), the ready nodes for a scan, and one for any other workload. The room of a `per-node` workload is not shared
+  as taken), divided by the pods that share it: the replicas plus the surge pod for a service, the ready nodes for a scan
+  (the preflight counts the same ready nodes the apply will), and one for any other workload. The room of a `per-node` workload is not shared
   between its nodes: a quota that is tight for the number of nodes can still reject the pods of the later nodes. A
   quota that tracks only limits also gets the default request for the resource the workload declares no request for,
   and a `LimitRange` `default` without a `defaultRequest` covers the request too. The apply records `resources.unbounded` with the reason `resourceQuota`, naming the

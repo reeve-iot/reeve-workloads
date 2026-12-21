@@ -849,7 +849,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
             var partition = await _objectClient
                 .ListReadyNodesAsync(client, spec.NodeSelector, cancellationToken)
                 .ConfigureAwait(false);
-            return result with
+            return _preflightChecker.Check(spec with { ScanReadyNodeNames = partition.Matching }, settings, inspection) with
             {
                 ReadyNodeNames = partition.Matching,
                 IneligibleNodeNames = partition.Excluded,

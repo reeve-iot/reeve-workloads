@@ -130,6 +130,20 @@ public sealed class WorkloadInstanceDegradationTests
     }
 
     [Fact]
+    public void Recording_either_kind_again_when_both_are_stored_leaves_the_row_untouched()
+    {
+        var instance = Instance();
+        instance.RecordDegradations(Spec("degraded") with { Degradations = [HttpHealth] }, At);
+        instance.RecordApplyDegradations([Unbounded], At);
+
+        instance.RecordApplyDegradations([Unbounded with { }], Later);
+        instance.RecordDegradations(Spec("degraded") with { Degradations = [HttpHealth with { }] }, Later.AddMinutes(1));
+
+        instance.UpdatedAtUtc.Should().Be(At);
+        instance.GetDegradations().Should().Equal(HttpHealth, Unbounded);
+    }
+
+    [Fact]
     public void Clearing_both_kinds_leaves_no_document()
     {
         var instance = Instance();

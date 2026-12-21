@@ -55,7 +55,7 @@ All notable changes to this project are documented in this file. The format foll
   workload lacks. It fills the uncovered ones with small defaults, honouring the namespace's `LimitRange` defaults, and
   records a `resources.unbounded` degradation; the preflight reports it as a passing `feature-degraded` check. The room
   a quota leaves counts the pods the instance already runs as free, so a re-apply decides what the first apply did, and
-  it is shared between the replicas of a service (and the surge pod of a rolling update) or the nodes of a scan. A
+  it is shared between the replicas of a service and its surge pod, or the nodes of a scan; the preflight and the apply share it the same way. A
   quota that tracks only limits also gets the default request, so the cluster does not pin the request to the limit.
   Only a quota with too little room left for the pod rejects the workload, naming the quota and the room. The service account
   now needs list on `limitranges` in the workload namespace; without it a LimitRange is assumed absent.

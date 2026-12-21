@@ -1627,6 +1627,66 @@ public sealed class KubernetesWorkloadProviderTests
             "the enumerated Ready set must be threaded onto the result (not dropped)");
     }
 
+    private static NamespaceResourceConstraints MemoryQuota(long hard, long used) => new()
+    {
+        Quotas =
+        [
+            new ClusterResourceQuota
+            {
+                Name = "compute",
+                Tracked = new Dictionary<FillResource, QuotaTracking> { [FillResource.LimitsMemory] = new(hard, used) },
+            },
+        ],
+    };
+
+    [Fact]
+    public async Task Preflight_judges_the_quota_with_the_pods_the_instance_already_runs_as_apply_does()
+    {
+        const long Gi = 1024L * 1024 * 1024;
+        var provider = Build(
+            new FakeObjectClient(),
+            new RecordingCredentialPort(),
+            clientFactory: new StubClientFactory(),
+            constraints: MemoryQuota(Gi, Gi),
+            ownUsage: new Dictionary<FillResource, long> { [FillResource.LimitsMemory] = Gi });
+
+        var result = await provider.PreflightAsync(Spec(kind: WorkloadKind.SingleNode));
+
+        var check = result.Checks.Single(c => c.Id == "feature-degraded:resources.unbounded");
+        check.Passed.Should().BeTrue(check.Message);
+        check.Message.Should().Contain("limits.memory 1Gi");
+    }
+
+    [Fact]
+    public async Task Preflight_of_a_scan_judges_the_quota_for_each_ready_node_as_apply_does()
+    {
+        const long Gi = 1024L * 1024 * 1024;
+        var objectClient = new FakeObjectClient { ReadyNodeNames = new[] { "a", "b", "c", "d" } };
+        var provider = Build(
+            objectClient, new RecordingCredentialPort(), clientFactory: new StubClientFactory(), constraints: MemoryQuota(2 * Gi, 0));
+
+        var result = await provider.PreflightAsync(Spec(kind: WorkloadKind.ScanPerNode));
+
+        var check = result.Checks.Single(c => c.Id == "feature-degraded:resources.unbounded");
+        check.Message.Should().Contain("limits.memory 512Mi");
+    }
+
+    [Fact]
+    public async Task Preflight_of_a_scan_refuses_a_quota_that_cannot_hold_every_node_even_though_one_node_would_fit()
+    {
+        const long Mi = 1024L * 1024;
+        var objectClient = new FakeObjectClient { ReadyNodeNames = new[] { "a", "b", "c", "d" } };
+        var provider = Build(
+            objectClient, new RecordingCredentialPort(), clientFactory: new StubClientFactory(), constraints: MemoryQuota(100 * Mi, 0));
+
+        var result = await provider.PreflightAsync(Spec(kind: WorkloadKind.ScanPerNode));
+
+        var check = result.Checks.Single(c => c.Id == "resourcequota-requests");
+        check.Passed.Should().BeFalse();
+        check.Message.Should().Contain("for each of the 4 pods that share it");
+        result.HasBlockingError.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Preflight_threads_the_specs_node_eligibility_selector_into_the_node_read_and_DISCARDS_the_excluded_side()
     {
@@ -2050,7 +2110,12 @@ public sealed class KubernetesWorkloadProviderTests
         bool constraintReadThrows = false) : IKubernetesClusterInspector
     {
         public Task<KubernetesClusterInspection> InspectAsync(IKubernetes client, string @namespace, CancellationToken ct)
-            => Task.FromResult(new KubernetesClusterInspection { ApiReachable = true });
+            => Task.FromResult(new KubernetesClusterInspection
+            {
+                ApiReachable = true,
+                ResourceQuotaAvailable = constraints is not null,
+                ResourceConstraints = constraints ?? NamespaceResourceConstraints.None,
+            });
 
         public Task<NamespaceResourceConstraints?> ReadResourceConstraintsAsync(IKubernetes client, string @namespace, CancellationToken ct)
             => constraintReadThrows

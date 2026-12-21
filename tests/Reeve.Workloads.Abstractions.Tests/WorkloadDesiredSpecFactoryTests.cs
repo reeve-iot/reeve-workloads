@@ -2540,6 +2540,28 @@ public sealed class WorkloadDesiredSpecFactoryTests
     }
 
     [Fact]
+    public void Unbounded_resources_are_calm_and_a_skipped_pod_patch_is_functional_on_the_preflight_the_host_reads()
+    {
+        var unbounded = new WorkloadFeatureDegradation
+        {
+            Feature = WorkloadFeature.UnboundedResources,
+            Reason = WorkloadDegradationReason.ResourceQuota,
+            Message = "The quota requires values; the provider set requests.cpu 10m.",
+        };
+        var patch = new WorkloadFeatureDegradation
+        {
+            Feature = WorkloadFeature.PodPatch,
+            Reason = WorkloadDegradationReason.Escalation,
+            Message = "The pod patch would grant more than the declared privileges.",
+        };
+
+        unbounded.Weight.Should().Be(WorkloadFeatureWeight.Performance);
+        patch.Weight.Should().Be(WorkloadFeatureWeight.Functional);
+        PreflightCheck.ForDegradation(unbounded).Passed.Should().BeTrue();
+        PreflightCheck.ForDegradation(patch).Passed.Should().BeFalse();
+    }
+
+    [Fact]
     public void Every_feature_of_the_catalog_has_a_weight()
         => WorkloadFeatures.All.Should().OnlyContain(feature => FeatureHasWeight(feature));
 

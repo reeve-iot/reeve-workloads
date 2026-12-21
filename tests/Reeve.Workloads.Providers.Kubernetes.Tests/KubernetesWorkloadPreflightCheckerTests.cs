@@ -363,7 +363,7 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
         var check = Find(r, "resourcequota-requests");
         check.Passed.Should().BeFalse();
         check.Severity.Should().Be(PreflightSeverity.Error);
-        check.Message.Should().Contain("compute").And.Contain("requests.cpu").And.Contain("5m");
+        check.Message.Should().Contain("compute").And.Contain("requests.cpu").And.Contain("2m of requests.cpu for each of the 2 pods that share it");
         check.FixSnippet.Should().NotBeNullOrWhiteSpace();
         r.HasBlockingError.Should().BeTrue();
     }
