@@ -2197,16 +2197,6 @@ public sealed class WorkloadDesiredSpecFactoryTests
     }
 
     [Fact]
-    public void A_scan_per_node_workload_on_docker_keeps_its_kind_and_records_the_skipped_scan()
-    {
-        var spec = Compute(MqttWorkload() with { Kind = WorkloadKind.ScanPerNode }, resolved: new Dictionary<string, string?>(),
-            provider: StandInProviders.Docker);
-
-        spec.Kind.Should().Be(WorkloadKind.ScanPerNode);
-        spec.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.ScanPerNode);
-    }
-
-    [Fact]
     public void Http_health_on_docker_falls_back_to_the_container_state()
     {
         var wl = MqttWorkload() with
@@ -2224,7 +2214,7 @@ public sealed class WorkloadDesiredSpecFactoryTests
         docker.Health.Mode.Should().Be(WorkloadHealthMode.Container);
         docker.Health.Http.Should().BeNull();
         docker.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.HttpHealth)
-            .Which.Weight.Should().Be(WorkloadFeatureWeight.Functional);
+            .Which.Weight.Should().Be(WorkloadFeatureWeight.None);
         kubernetes.Health.Should().Be(wl.Health);
         kubernetes.Degradations.Should().BeEmpty();
     }
@@ -2463,5 +2453,125 @@ public sealed class WorkloadDesiredSpecFactoryTests
         memorySpec.ScratchMounts.Single().Medium.Should().Be(ScratchMedium.Memory);
         diskSpec.ScratchMounts.Single().Medium.Should().Be(ScratchMedium.Disk);
         diskSpec.SpecHash.Should().NotBe(memorySpec.SpecHash);
+    }
+
+    private static WorkloadManifest DiskScratchWorkload() => MqttWorkload() with
+    {
+        Scratch =
+        [
+            new WorkloadScratchMount { MountPath = "/cache", Size = "1Gi", Medium = ScratchMedium.Disk },
+            new WorkloadScratchMount { MountPath = "/work", Size = "2Gi", Medium = ScratchMedium.Disk },
+        ],
+    };
+
+    [Fact]
+    public void Disk_scratch_on_docker_keeps_the_disk_mounts_and_records_one_calm_degradation_naming_them()
+    {
+        var spec = Compute(DiskScratchWorkload(), provider: StandInProviders.Docker);
+
+        spec.ScratchMounts.Should().OnlyContain(m => m.Medium == ScratchMedium.Disk).And.HaveCount(2);
+        var degradation = spec.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.DiskScratch).Subject;
+        degradation.Weight.Should().Be(WorkloadFeatureWeight.None);
+        degradation.Message.Should().Contain("/cache 1Gi").And.Contain("/work 2Gi");
+    }
+
+    [Fact]
+    public void Disk_scratch_on_kubernetes_records_no_degradation()
+        => Compute(DiskScratchWorkload(), provider: StandInProviders.Kubernetes).Degradations
+            .Should().NotContain(d => d.Feature == WorkloadFeature.DiskScratch);
+
+    [Fact]
+    public void Memory_scratch_on_docker_records_no_degradation()
+    {
+        var wl = MqttWorkload() with { Scratch = [new WorkloadScratchMount { MountPath = "/tmp", Size = "64Mi" }] };
+
+        Compute(wl, provider: StandInProviders.Docker).Degradations.Should().NotContain(d => d.Feature == WorkloadFeature.DiskScratch);
+    }
+
+    [Fact]
+    public void A_scan_per_node_workload_on_docker_keeps_its_kind_and_records_no_skip()
+    {
+        var spec = Compute(MqttWorkload() with { Kind = WorkloadKind.ScanPerNode }, provider: StandInProviders.Docker);
+
+        spec.Kind.Should().Be(WorkloadKind.ScanPerNode);
+        spec.Degradations.Should().NotContain(d => d.Feature == WorkloadFeature.ScanPerNode);
+    }
+
+    [Fact]
+    public void A_scan_per_node_workload_on_a_provider_that_lacks_it_is_recorded_as_skipped()
+    {
+        var withoutScan = StandInProviders.Docker with
+        {
+            Features = StandInProviders.Docker.Features.Where(f => f.Key != WorkloadFeature.ScanPerNode).ToDictionary(f => f.Key, f => f.Value),
+        };
+
+        var spec = Compute(MqttWorkload() with { Kind = WorkloadKind.ScanPerNode }, provider: withoutScan);
+
+        spec.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.ScanPerNode)
+            .Which.Weight.Should().Be(WorkloadFeatureWeight.Functional);
+    }
+
+    [Fact]
+    public void Replicas_that_docker_cannot_run_are_a_performance_degradation()
+    {
+        var spec = ComputeWith(MqttWorkload(), new Dictionary<string, string?> { ["workload.replicas"] = "3" }, StandInProviders.Docker);
+
+        spec.Replicas.Should().Be(1);
+        spec.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.Replicas)
+            .Which.Weight.Should().Be(WorkloadFeatureWeight.Performance);
+    }
+
+    [Fact]
+    public void Features_that_leave_part_of_the_workload_out_are_functional_and_isolation_features_are_security()
+    {
+        var wl = MqttWorkload() with
+        {
+            Network = new WorkloadNetwork { Ports = [new WorkloadPort { Name = "http", Port = 8080, Protocol = "TCP" }] },
+        };
+        var kubernetes = Compute(wl, resolved: new Dictionary<string, string?> { ["port.http.hostPort"] = "18080" },
+            provider: StandInProviders.Kubernetes);
+        var docker = ComputeWith(MqttWorkload(), new Dictionary<string, string?> { ["security.appArmorProfile"] = "reeve-app" },
+            StandInProviders.Docker with { Features = new Dictionary<WorkloadFeature, WorkloadFeatureSupport>() });
+
+        kubernetes.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.HostPort)
+            .Which.Weight.Should().Be(WorkloadFeatureWeight.Functional);
+        docker.Degradations.Should().ContainSingle(d => d.Feature == WorkloadFeature.AppArmor)
+            .Which.Weight.Should().Be(WorkloadFeatureWeight.Security);
+    }
+
+    [Fact]
+    public void Unbounded_resources_are_calm_and_a_skipped_pod_patch_is_functional_on_the_preflight_the_host_reads()
+    {
+        var unbounded = new WorkloadFeatureDegradation
+        {
+            Feature = WorkloadFeature.UnboundedResources,
+            Reason = WorkloadDegradationReason.ResourceQuota,
+            Message = "The quota requires values; the provider set requests.cpu 10m.",
+        };
+        var patch = new WorkloadFeatureDegradation
+        {
+            Feature = WorkloadFeature.PodPatch,
+            Reason = WorkloadDegradationReason.Escalation,
+            Message = "The pod patch would grant more than the declared privileges.",
+        };
+
+        unbounded.Weight.Should().Be(WorkloadFeatureWeight.Performance);
+        patch.Weight.Should().Be(WorkloadFeatureWeight.Functional);
+        PreflightCheck.ForDegradation(unbounded).Passed.Should().BeTrue();
+        PreflightCheck.ForDegradation(patch).Passed.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Every_feature_of_the_catalog_has_a_weight()
+        => WorkloadFeatures.All.Should().OnlyContain(feature => FeatureHasWeight(feature));
+
+    [Fact]
+    public void A_value_outside_the_catalog_has_no_weight()
+        => FluentActions.Invoking(() => WorkloadFeatures.WeightOf((WorkloadFeature)9999)).Should().Throw<ArgumentOutOfRangeException>();
+
+    private static bool FeatureHasWeight(WorkloadFeature feature)
+    {
+        _ = WorkloadFeatures.WeightOf(feature);
+        return true;
     }
 }

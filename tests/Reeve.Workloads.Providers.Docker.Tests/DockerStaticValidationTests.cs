@@ -16,7 +16,6 @@ public sealed class DockerStaticValidationTests
     private static readonly IDockerDeploymentValidator Validator = new DockerDeploymentValidator();
 
     private const string PerNodeId = "docker-rejects-per-node";
-    private const string ScanPerNodeId = "docker-rejects-scan-per-node";
     private const string PodPatchId = "docker-rejects-unsupported-pod-patch";
     private const string ConfigMapId = "docker-rejects-operator-configmap";
     private const string HttpHealthId = "docker-rejects-http-health";
@@ -27,15 +26,6 @@ public sealed class DockerStaticValidationTests
         var checks = Validator.Validate(Spec(kind: WorkloadKind.PerNode));
 
         checks.Should().ContainSingle(c => c.Id == PerNodeId)
-            .Which.Should().Match<PreflightCheck>(c => !c.Passed && c.Severity == PreflightSeverity.Error);
-    }
-
-    [Fact]
-    public void Rejects_a_scan_per_node_workload_with_the_named_error()
-    {
-        var checks = Validator.Validate(Spec(kind: WorkloadKind.ScanPerNode));
-
-        checks.Should().ContainSingle(c => c.Id == ScanPerNodeId)
             .Which.Should().Match<PreflightCheck>(c => !c.Passed && c.Severity == PreflightSeverity.Error);
     }
 
@@ -134,25 +124,8 @@ public sealed class DockerStaticValidationTests
     }
 
     [Fact]
-    public void A_scan_per_node_spec_that_records_the_skipped_scan_passes_and_one_that_does_not_is_refused()
-    {
-        var skipped = Spec(kind: WorkloadKind.ScanPerNode) with
-        {
-            Degradations =
-            [
-                new WorkloadFeatureDegradation
-                {
-                    Feature = WorkloadFeature.ScanPerNode,
-                    Reason = WorkloadDegradationReason.ProviderUnsupported,
-                    Message = "the scan is skipped",
-                },
-            ],
-        };
-
-        BlockingErrors(Validator.Validate(skipped)).Should().BeEmpty();
-        BlockingErrors(Validator.Validate(Spec(kind: WorkloadKind.ScanPerNode))).Select(c => c.Id)
-            .Should().ContainSingle().Which.Should().Be(DockerDeploymentValidator.ScanPerNodeRejectionId);
-    }
+    public void A_scan_per_node_spec_passes_the_validator()
+        => BlockingErrors(Validator.Validate(Spec(kind: WorkloadKind.ScanPerNode))).Should().BeEmpty();
 
     private static IReadOnlyList<PreflightCheck> BlockingErrors(IReadOnlyList<PreflightCheck> checks) =>
         checks.Where(c => !c.Passed && c.Severity == PreflightSeverity.Error).ToList();

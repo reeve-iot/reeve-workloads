@@ -300,6 +300,35 @@ public sealed class ApplyTimeAttachmentPinTests
             "the extra passes converged, and the read itself created, mutated and started nothing");
     }
 
+    [Fact]
+    public async Task A_successful_apply_records_what_the_provider_applied_in_place_of_the_spec_and_a_later_clean_apply_clears_it()
+    {
+        var harness = new Harness
+        {
+            ApplyDegradations =
+            [
+                new WorkloadFeatureDegradation
+                {
+                    Feature = WorkloadFeature.UnboundedResources,
+                    Reason = WorkloadDegradationReason.ResourceQuota,
+                    Message = "The quota requires values; the provider set requests.cpu 10m.",
+                },
+            ],
+        };
+        var instance = harness.NewInstance();
+        var engine = harness.Build();
+
+        await engine.ReconcileInstanceAsync(instance);
+
+        instance.GetDegradations().Should().ContainSingle(d => d.Feature == WorkloadFeature.UnboundedResources);
+
+        instance.SetAppliedSpecHash(null, DateTimeOffset.UnixEpoch);
+        harness.Provider.ApplyDegradations = [];
+        await engine.ReconcileInstanceAsync(instance);
+
+        instance.GetDegradations().Should().BeEmpty();
+    }
+
     private static IReadOnlyList<string> EngineCollaboratorTypeNames() =>
         typeof(WorkloadReconcileEngine).GetConstructors()
             .SelectMany(c => c.GetParameters())
@@ -319,6 +348,8 @@ public sealed class ApplyTimeAttachmentPinTests
 
         public WorkloadProviderDescriptor EffectiveProvider { get; init; } = KubernetesProvider.Descriptor;
 
+        public IReadOnlyList<WorkloadFeatureDegradation> ApplyDegradations { get; init; } = [];
+
         public InMemoryWorkloadProvider Provider { get; private set; } = null!;
 
         public WorkloadInstance NewInstance()
@@ -331,7 +362,7 @@ public sealed class ApplyTimeAttachmentPinTests
 
         public WorkloadReconcileEngine Build()
         {
-            Provider = new InMemoryWorkloadProvider(EffectiveProvider);
+            Provider = new InMemoryWorkloadProvider(EffectiveProvider) { ApplyDegradations = ApplyDegradations };
 
             return new WorkloadReconcileEngine(
                 new FakeInputsProvider(BuildInputs),

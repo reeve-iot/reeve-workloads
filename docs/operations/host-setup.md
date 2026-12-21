@@ -101,11 +101,13 @@ then passes a `WorkloadParameterReferenceContext` (workload, parameter, group, g
 reference, so the resolver can refuse a reference that does not belong to that workload or installation instead of
 resolving any secret it can reach.
 
-The Docker provider's `fsGroup` helper runs busybox 1.37.0 pinned by digest
-(`docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`) and pulls it
-from Docker Hub when the daemon does not have it. On a
-host without access to Docker Hub, load that image into the daemon before installing a workload with a volume group
-(`security.fsGroup`, or the `privileges.fsGroup` its manifest suggests).
+The Docker provider's helper image serves the `fsGroup` helper and the disk scratch helper. It is busybox 1.37.0 pinned
+by digest (`docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`), and the
+provider pulls it from Docker Hub when the daemon does not have it. On a host without access to Docker Hub, load that
+image into the daemon before installing a workload with a volume group (`security.fsGroup`, or the
+`privileges.fsGroup` its manifest suggests) and before installing a workload that declares disk scratch; every disk
+scratch container needs the helper, whichever user it runs as. When the daemon does not have the image and cannot pull
+it, the apply is refused with a message that names the image and says to load it or allow pulling.
 
 An unpinned reference whose resolved value changes holds its workload in `PendingConfiguration` until an operator
 approves it. Offer that approval through `IWorkloadReferenceRolloutService.ApproveCurrentAsync`

@@ -84,18 +84,20 @@ public sealed class DockerReadOnlyRootAndScratchTests
     };
 
     [Fact]
-    public void A_disk_scratch_directory_is_refused_at_the_mount_with_the_path_and_size_named()
+    public void A_disk_scratch_directory_becomes_an_anonymous_volume_without_a_size_bound()
     {
-        var act = () => Build(DiskScratchSpec());
+        var mount = Build(DiskScratchSpec()).HostConfig!.Mounts!.Should().ContainSingle().Subject;
 
-        act.Should().Throw<InvalidOperationException>().Which.Message.Should().Contain("/var/cache/app").And.Contain("1Gi").And.Contain("Kubernetes").And.Contain("publisher");
+        mount.Type.Should().Be("volume");
+        mount.Source.Should().BeNullOrEmpty();
+        mount.Target.Should().Be("/var/cache/app");
+        mount.VolumeOptions!.NoCopy.Should().BeTrue("the directory starts empty whatever the image has at that path");
+        mount.TmpfsOptions.Should().BeNull();
     }
 
     [Fact]
-    public void A_disk_scratch_directory_is_refused_by_the_deployment_validator()
-        => new DockerDeploymentValidator().Validate(DiskScratchSpec())
-            .Should().ContainSingle(c => c.Id == DockerDeploymentValidator.DiskScratchRejectionId)
-            .Which.Should().Match<Reeve.Workloads.Abstractions.Providers.PreflightCheck>(c => !c.Passed);
+    public void A_disk_scratch_directory_passes_the_deployment_validator()
+        => new DockerDeploymentValidator().Validate(DiskScratchSpec()).Should().BeEmpty();
 
     [Fact]
     public void A_memory_scratch_directory_passes_the_deployment_validator()

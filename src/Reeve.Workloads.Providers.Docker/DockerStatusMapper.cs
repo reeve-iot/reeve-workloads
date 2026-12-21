@@ -13,6 +13,13 @@ namespace Reeve.Workloads.Providers.Docker;
 
 internal sealed class DockerStatusMapper : IDockerStatusMapper
 {
+    private readonly TimeProvider _time;
+
+    public DockerStatusMapper(TimeProvider? time = null)
+    {
+        _time = time ?? TimeProvider.System;
+    }
+
     public async Task<WorkloadStatus> GetStatusAsync(
         IDockerClient client,
         WorkloadRef reference,
@@ -86,7 +93,7 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
         return statuses;
     }
 
-    private static async Task<WorkloadStatus> ResolveAsync(
+    private async Task<WorkloadStatus> ResolveAsync(
         IDockerClient client,
         IList<ContainerListResponse>? listed,
         Guid instanceId,
@@ -119,7 +126,25 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
                 return WorkloadStatus.NotFound("The docker container was removed between the list and the status read.");
             }
 
-            return Map(inspected, observedImage);
+            if (inspected.Config?.Labels?.ContainsKey(DockerProviderConstants.ScanRunLabelKey) != true)
+            {
+                return Map(inspected, observedImage);
+            }
+
+            if (IsOverdue(inspected))
+            {
+                await KillIfStillThereAsync(client, chosen.ID, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    inspected = await client.Containers.InspectContainerAsync(chosen.ID, cancellationToken).ConfigureAwait(false);
+                }
+                catch (DockerApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+                {
+                    return WorkloadStatus.NotFound("The docker container was removed while its overdue run was being stopped.");
+                }
+            }
+
+            return MapScanRun(inspected, observedImage);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -130,6 +155,43 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
             return Unknown();
         }
     }
+
+    public async Task<bool> KillOverdueScanAsync(IDockerClient client, string containerId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentException.ThrowIfNullOrWhiteSpace(containerId);
+
+        ContainerInspectResponse inspected;
+        try
+        {
+            inspected = await client.Containers.InspectContainerAsync(containerId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DockerApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+
+        return IsOverdue(inspected) && await KillIfStillThereAsync(client, containerId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<bool> KillIfStillThereAsync(IDockerClient client, string containerId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await client.Containers.KillContainerAsync(containerId, new ContainerKillParameters(), cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (DockerApiException ex) when (ex.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+    }
+
+    private bool IsOverdue(ContainerInspectResponse inspected)
+        => inspected.State is { Running: true } state
+            && DateTimeOffset.TryParse(
+                state.StartedAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var startedAt)
+            && _time.GetUtcNow() - startedAt > DockerProviderConstants.ScanRunDeadline;
 
     internal static WorkloadStatus Map(ContainerInspectResponse inspected, string? observedImage)
     {
@@ -197,6 +259,39 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
             ProviderReady = false,
             RestartCount = restartCount,
             Message = BuildFailedMessage(state, restartCount),
+            ObservedImage = observedImage,
+        };
+    }
+
+    internal static WorkloadStatus MapScanRun(ContainerInspectResponse inspected, string? observedImage)
+    {
+        ArgumentNullException.ThrowIfNull(inspected);
+
+        var state = inspected.State;
+        if (state is { Running: true } or { Status: "created" })
+        {
+            return new WorkloadStatus
+            {
+                Phase = WorkloadProviderPhase.Running,
+                ProviderReady = false,
+                Message = "Scanning — 1 node(s) in progress.",
+                ObservedImage = observedImage,
+            };
+        }
+
+        var failed = (state?.ExitCode ?? 0) != 0 || state is { Dead: true } or { Status: "dead" };
+        var nodeName = inspected.Config?.Labels is { } labels && labels.TryGetValue(DockerProviderConstants.ScanNodeLabelKey, out var node)
+            ? node
+            : inspected.Name?.TrimStart('/') ?? string.Empty;
+        return new WorkloadStatus
+        {
+            Phase = WorkloadProviderPhase.Ready,
+            ProviderReady = true,
+            ScanRunTerminal = true,
+            ScanFailedNodeNames = failed ? [nodeName] : [],
+            Message = failed
+                ? "Scan armed — last run: 0 node(s) completed, 1 failed."
+                : "Scan armed — last run: 1 node(s) completed, 0 failed.",
             ObservedImage = observedImage,
         };
     }

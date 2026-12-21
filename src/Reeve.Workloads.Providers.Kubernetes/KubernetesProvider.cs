@@ -30,6 +30,8 @@ public static class KubernetesProvider
             [WorkloadFeature.UserNamespace] = WorkloadFeatureSupport.DependsOnInstallation,
             [WorkloadFeature.AppArmor] = WorkloadFeatureSupport.DependsOnInstallation,
             [WorkloadFeature.SizedVolumes] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.DiskScratch] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.UnboundedResources] = WorkloadFeatureSupport.DependsOnInstallation,
             [WorkloadFeature.StorageClass] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.ConfigMapMounts] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.HttpHealth] = WorkloadFeatureSupport.Supported,

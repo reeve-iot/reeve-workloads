@@ -50,6 +50,12 @@ internal static class DockerProviderConstants
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(buffer.ToString()))).ToLowerInvariant();
     }
 
+    public const string ScanRunLabelKey = "dev.reeve-iot.scan-run";
+
+    public const string ScanNodeLabelKey = "dev.reeve-iot.scan-node";
+
+    public static readonly TimeSpan ScanRunDeadline = TimeSpan.FromSeconds(300);
+
     public const string CredentialDigestLabelKey = "dev.reeve-iot.credential-digest";
 
     public const string GroupIdLabelKey = "dev.reeve-iot.plugin-type-id";

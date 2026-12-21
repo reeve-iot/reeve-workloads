@@ -179,7 +179,7 @@ without AppArmor ignores the option.
 | `namespace` | the host's own namespace in-cluster; none on a remote kubeconfig | The namespace workloads are created in. Required with `remoteKubeconfig` (the context's namespace is not used). Without it no workload deploys and every instance reads `Unknown`. Left empty, moving the host to another namespace makes the reconciler recreate every workload in the new one while the old objects keep running. Name the namespace before moving the host, or remove the old objects. |
 | `defaultStorageClassName` | the cluster default | The StorageClass for claims that name none. Applied at render, and outside the spec hash, so a change reaches a volume on the workload's next apply. |
 | `imagePullSecretName` | none | An image pull secret attached to workload pods. |
-| `allowUnsupportedOverrides` | false | Permits a manifest's `unsupportedPodPatch`. The patched pod is re-validated against the security baseline, and a DaemonSet must keep the `RollingUpdate` update strategy so a change rolls out and can be reported ready. |
+| `allowUnsupportedOverrides` | false | Permits a manifest's `unsupportedPodPatch`. The patched pod is re-validated against the security baseline, and a DaemonSet must keep the `RollingUpdate` update strategy so a change rolls out and can be reported ready. While it is off, a workload that declares a patch runs without it and the instance records an `escape.podPatch` degradation; a patch that would grant more than the workload declared is skipped the same way. Changing the setting takes effect at the workload's next apply. |
 
 The Kubernetes client is resolved per request from these settings and cached by a fingerprint of the connection,
 so a settings edit takes effect without restarting the host. When the API server is unreachable, the watch falls
@@ -215,13 +215,15 @@ or use `connectionMode: remoteKubeconfig`.
 
 - Permissions. The library ships no RBAC objects. In the workload namespace the service account needs get, list,
   create, patch and delete on secrets, persistentvolumeclaims, deployments, daemonsets, jobs and services, plus watch
-  on deployments, daemonsets and pods, list on pods, events and resourcequotas, get on pods/log and on the namespace
+  on deployments, daemonsets and pods, list on pods, events, resourcequotas and limitranges, get on pods/log and on the namespace
   itself, and list on network-attachment-definitions (k8s.cni.cncf.io) when operator networks are used. Cluster-wide
   read access (list nodes and storageclasses, get persistentvolumes) is optional but recommended. Without it the node,
   StorageClass and PSA preflight checks report that they could not be evaluated, and a node relocation lists the
   volumes it could not verify. A scan-per-node workload does need it: without node access its preflight fails, and
   no scan Jobs are created until the read is granted. The ClusterRole name in the preflight's suggested command is an
-  example.
+  example. Without list on resourcequotas the provider cannot see a quota that requires CPU or memory values, and
+  applies the workload as declared; without list on limitranges it assumes the namespace has none, and fills a value
+  a LimitRange would have supplied.
 - Devices. A workload that binds a device runs privileged, so its namespace needs the Pod Security Admission level
   `privileged`. Under `baseline` or `restricted` the pod is refused, and the `psa-enforcement` preflight check says
   so.
@@ -246,7 +248,7 @@ or use `connectionMode: remoteKubeconfig`.
   Each `scratch` directory of a manifest is an `emptyDir` with `medium: Memory` and its size as `sizeLimit`, or, when
   the manifest sets its `medium` to `disk`, an `emptyDir` without a medium on the node's disk. A memory directory's
   bytes count against the container's memory limit, a disk directory's against the pod's ephemeral storage, and the
-  kubelet evicts the pod when it fills past the limit. The Docker provider refuses a disk directory.
+  kubelet evicts the pod when it fills past the limit. The Docker provider mounts a disk directory as an anonymous volume with no size bound, makes it writable by any user with a short-lived helper container (the pinned `busybox` image, pulled on first use), and records a `storage.diskScratch` degradation.
   An `unsupportedPodPatch` may not make the root writable again when the operator made it read-only, nor change the
   medium of a scratch directory or raise or remove its `sizeLimit`. Nor may it replace or remove the user and group
   the operator set, or drop `runAsNonRoot` from a non-zero user, in any container.

@@ -347,6 +347,10 @@ public sealed class SpecDegradationDocument
     public string Reason { get; init; } = string.Empty;
 
     public string Message { get; init; } = string.Empty;
+
+    /// <summary>Nullable so older rows omit it; written as true or null, never false. True for an entry the provider
+    /// recorded when it applied the spec; a row without the key reads as an entry of the spec.</summary>
+    public bool? AtApply { get; init; }
 }
 
 public sealed class SpecHostRequirementDocument

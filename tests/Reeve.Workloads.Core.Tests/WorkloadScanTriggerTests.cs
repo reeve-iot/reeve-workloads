@@ -283,15 +283,14 @@ public sealed class WorkloadScanTriggerTests
     }
 
     [Fact]
-    public async Task A_docker_scan_is_refused_because_the_scan_is_skipped_there()
+    public async Task A_docker_scan_is_accepted_and_starts_a_run()
     {
         var instance = Seed(declared: DockerProvider.Descriptor);
 
         var result = await ScanAsync();
 
-        result.Outcome.Should().Be(WorkloadOperationOutcome.ProviderCannotScan);
-        await provider.DidNotReceiveWithAnyArgs().PreflightAsync(default!, default);
-        await AssertMarkerUnsetAsync(instance);
+        result.Outcome.Should().Be(WorkloadOperationOutcome.Success);
+        instance.HasPendingScanRun.Should().BeTrue();
     }
 
     [Fact]

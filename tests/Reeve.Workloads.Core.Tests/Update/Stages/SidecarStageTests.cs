@@ -4,6 +4,7 @@ using NSubstitute;
 using Reeve.Pipeline;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
+using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Abstractions.Update;
@@ -156,6 +157,58 @@ public sealed class SidecarStageTests
         outcome.Kind.Should().Be(StageOutcomeKind.Working);
         outcome.Detail.Should().Contain("Password parameter 'dbPassword'");
         provider.AppliedInOrder.Should().BeEmpty("the rollback guard must run before restoring the previous spec");
+    }
+
+    private static readonly WorkloadFeatureDegradation AppliedInPlaceOfSpec = new()
+    {
+        Feature = WorkloadFeature.UnboundedResources,
+        Reason = WorkloadDegradationReason.ResourceQuota,
+        Message = "The quota requires values; the provider set requests.cpu 10m.",
+    };
+
+    private static (SidecarStage Stage, RecordingProvider Provider, WorkloadInstance Instance, WorkloadUpdatePlan Plan) DegradingRig()
+    {
+        var log = new CallLog();
+        var provider = new RecordingProvider(KubernetesProvider.Id, log);
+        provider.ApplyBehaviour["alpha"] = spec => WorkloadApplyResult.Applied(spec.SpecHash) with { Degradations = [AppliedInPlaceOfSpec] };
+        var instance = WorkloadInstance.Create(WorkloadUpdatePlanBuilder.InstanceGuid, Guid.NewGuid(), "zwave", "alpha", Now);
+        var repository = Substitute.For<IWorkloadInstanceRepository>();
+        repository.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(instance);
+        repository.UpdateAsync(instance, Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        var workload = DeploymentManifestBuilder.Workload() with { Id = "alpha" };
+        var manifest = new DeploymentManifest { SchemaVersion = 1, Workloads = [workload] };
+        var plan = WorkloadUpdatePlanBuilder.Plan(
+            instance.Id, [WorkloadUpdatePlanBuilder.Item("alpha", instance.Id, "target", "previous")], previous: manifest, candidate: manifest);
+        var stage = new SidecarStage(
+            new FakeProviderRegistry(provider), new ScriptedHealthGate(log), new MutableClock(Now), Options, repository,
+            new UnpinnedReferenceRolloutGuard(new EphemeralDataProtectionProvider()), new NoCredentialPort());
+        return (stage, provider, instance, plan);
+    }
+
+    [Fact]
+    public async Task Up_records_what_the_provider_applied_in_place_of_the_spec()
+    {
+        var (stage, provider, instance, plan) = DegradingRig();
+        var context = await StageContextFactory.BuildAsync(plan);
+
+        var outcome = await stage.UpAsync(context, CancellationToken.None);
+
+        outcome.Kind.Should().Be(StageOutcomeKind.Done);
+        provider.AppliedInOrder.Should().Equal("alpha");
+        instance.GetDegradations().Should().Equal(AppliedInPlaceOfSpec);
+    }
+
+    [Fact]
+    public async Task Down_records_what_the_provider_applied_when_it_restored_the_previous_spec()
+    {
+        var (stage, provider, instance, plan) = DegradingRig();
+        var context = await StageContextFactory.BuildCompensatingAsync(plan);
+
+        var outcome = await stage.DownAsync(context, CancellationToken.None);
+
+        outcome.Kind.Should().Be(StageOutcomeKind.Done);
+        provider.AppliedInOrder.Should().Equal("alpha");
+        instance.GetDegradations().Should().Equal(AppliedInPlaceOfSpec);
     }
 
     private static WorkloadInstance HeldByHost()

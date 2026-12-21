@@ -202,8 +202,9 @@ never applies or tears down on missing evidence.
 Health is the provider's readiness, optionally combined with evidence from the host (a health contributor) and, during
 an update, a rollout certifier. Under `container` health the provider's readiness is that the container runs. Under
 `http` health it is what the workload's own HTTP endpoints answer: the manifest names a port and a `livenessPath`, a
-`readinessPath` or both, and the provider has the runtime probe them. Kubernetes renders them as kubelet probes and
-Docker refuses the mode. The HTTP probe a host health mode carries is the host's to observe, and no provider renders
+`readinessPath` or both, and the provider has the runtime probe them. Kubernetes renders them as kubelet probes. A
+provider that cannot probe, such as Docker, gets the mode replaced by `container` health, and the factory records a
+`health.http` degradation. The HTTP probe a host health mode carries is the host's to observe, and no provider renders
 it. The Repairs scanner turns stuck, crash-looping and parked workloads into issues for the
 host to show.
 
@@ -278,9 +279,15 @@ one provider, and the settings choose where new installs land.
 
 - **Docker** runs workloads as containers on one daemon, so it belongs to a single host replica. It attaches
   workloads to one network, mounts persistent storage as named volumes, hands volumes to the volume group with a
-  short-lived helper container, and attaches operator networks in declared order. Per-node workloads, scans per node,
-  operator ConfigMap mounts, `unsupportedPodPatch`, HTTP health checks, external Services and device-plugin
-  resources fall back as [provider features](#provider-features) describe. Registry credentials are never sent to a
+  short-lived helper container, and attaches operator networks in declared order. A scan-per-node workload runs once,
+  because the one host is every node: an operator-triggered scan starts one run-once container (restart policy `no`),
+  labelled with the run id, and replaces the container of the previous run. The container's exit code decides the run:
+  a non-zero exit, a container that died, or a run that is still going after five minutes (the deadline of a Kubernetes
+  scan Job, enforced when the status is read or the run is applied again) records the host, named as the daemon names
+  itself, as a node that contributed no results. A scan workload without a pending run removes the containers of the
+  kind it replaced and keeps the last run's container for its status. The container is removed with the instance. Per-node workloads, operator ConfigMap mounts, `unsupportedPodPatch`, HTTP
+  health checks, external Services and device-plugin resources fall back as [provider features](#provider-features)
+  describe. Registry credentials are never sent to a
   loopback registry.
 - **Kubernetes** applies Secrets, a Deployment, DaemonSet or scan Jobs and a Service with server-side apply, creates
   PersistentVolumeClaims once and only grows them, and watches them by label. Every container gets a hardened security
@@ -325,24 +332,33 @@ provider's map by wire name.
 
 A feature the provider does not support never stops a deployment. The spec factory applies the fallback below to the
 desired spec and records why in `WorkloadDesiredSpec.Degradations`. The operator's value stays stored, so the workload
-gets the feature back on a provider that has it.
+gets the feature back on a provider that has it. A provider refuses a workload only when it cannot run without the
+thing.
 
-| Feature | Fallback | Not supported by |
-| --- | --- | --- |
-| `workload.perNode` | One instance on the single host | Docker |
-| `workload.scanPerNode` | The scan is skipped; the instance is `Healthy` and says so, and a scan run is refused | Docker |
-| `workload.replicas` | One replica | Docker |
-| `resources.cpuRequest` | Only the CPU limit applies | Docker |
-| `placement.nodeSelector` | The selector is ignored | Docker |
-| `network.hostPort` | The port is not published on the host | Kubernetes, Manual |
-| `network.externalService` | No Service publishes the external ports | Docker, Manual |
-| `security.userNamespace` | The workload runs without a user namespace | Docker, Manual |
-| `security.appArmor` | The runtime's default profile | Manual |
-| `storage.sizedVolumes` | The volume has no size limit | Docker |
-| `config.configMapMounts` | The mount is skipped | Docker |
-| `health.http` | Health follows the container's state | Docker |
-| `escape.podPatch` | The patch is skipped | Docker |
-| `privileges.deviceResources` | No device-plugin resource is requested | Docker, Manual |
+Each feature has a fixed weight that says what the fallback costs. `none` and `performance` are calm: everything the
+workload declared runs, only with less capacity or a looser bound, and the preflight passes. `functional` means part of
+the workload does not run, and `security` that it runs less isolated than asked; the preflight warns on both.
+
+| Feature | Fallback | Weight | Not supported by |
+| --- | --- | --- | --- |
+| `workload.perNode` | One instance on the single host | none | Docker |
+| `workload.scanPerNode` | The scan is skipped; the instance is `Healthy` and says so, and a scan run is refused | functional | a provider of your own that lacks it |
+| `workload.replicas` | One replica | performance | Docker |
+| `resources.cpuRequest` | Only the CPU limit applies | performance | Docker |
+| `placement.nodeSelector` | The selector is ignored | none | Docker |
+| `network.hostPort` | The port is not published on the host | functional | Kubernetes, Manual |
+| `network.operatorNetworks` | The instance is parked | functional | a provider of your own that lacks it |
+| `network.externalService` | No Service publishes the external ports | functional | Docker, Manual |
+| `security.userNamespace` | The workload runs without a user namespace | security | Docker, Manual |
+| `security.appArmor` | The runtime's default profile | security | Manual |
+| `storage.sizedVolumes` | The volume has no size limit | none | Docker |
+| `storage.storageClass` | The provider's default storage | none | Docker |
+| `storage.diskScratch` | The scratch directory has no size bound | none | Docker |
+| `config.configMapMounts` | The mount is skipped | functional | Docker |
+| `health.http` | Health follows the container's state | none | Docker |
+| `escape.podPatch` | The patch is skipped | functional | Docker |
+| `privileges.deviceResources` | No device-plugin resource is requested | functional | Docker, Manual |
+| `resources.unbounded` | The provider fills small defaults where the namespace requires them | performance | recorded by Kubernetes only |
 
 A `service` workload with more than one replica on Kubernetes carries one soft spread over hosts: `maxSkew: 1`,
 `topologyKey: kubernetes.io/hostname`, `whenUnsatisfiable: ScheduleAnyway`, selecting its own pods by the
@@ -375,6 +391,39 @@ preflight carries one `feature-degraded:<feature>` check per degradation, a warn
 or isolation and a passing note otherwise, and never a blocking error; `WorkloadInstance.GetDegradations()` returns
 those of the instance's last desired spec, which the host projects as `WorkloadInstanceSummary.Degradations`; and an
 update intent freezes them with its specs.
+
+Three degradations are decided by the provider when it applies, because they depend on the installation's settings and
+on the cluster rather than on the spec. `WorkloadApplyResult.Degradations` carries them, and the engine records them on
+the instance next to the spec's own (`WorkloadInstance.RecordApplyDegradations`, kept apart from the spec's entries by a
+flag in the stored document, `AtApply`). A later successful apply replaces them and a failed apply leaves them as they
+were. They reach the instance after the apply, the preflight shows the first and the third in advance, and the update
+orchestrator records those of a sidecar's apply too.
+
+- The Kubernetes provider's `allowUnsupportedOverrides` is off and the workload declares an `unsupportedPodPatch`: the
+  pod is rendered without the patch, and `escape.podPatch` is recorded with the reason `installationSetting`. A change
+  of the setting takes effect when the workload is next applied, not at once.
+- The patch is allowed but would grant more than the spec resolved (it fails the re-validation against the security
+  baseline): the unpatched pod is applied and `escape.podPatch` is recorded with the reason `escalation`, naming the
+  violations. A patch that is not valid RFC 6902, or cannot be applied to the pod, still rejects the workload.
+- The namespace has a `ResourceQuota` that tracks CPU or memory (`requests.cpu`, `requests.memory`, `limits.cpu`,
+  `limits.memory`, or the short `cpu` and `memory`, which count as requests) and the workload declares no value for a
+  tracked resource. A tracked resource is covered when the workload declares it (a declared limit covers the request the
+  cluster derives from it) or a `LimitRange` of type `Container` in the namespace has a `default` (limits) or a
+  `defaultRequest` (requests) for it. The provider fills only the uncovered ones, in every container and init
+  container of the pod: requests `10m` CPU and `32Mi` memory, limits `1` CPU and `1Gi` memory. A limit is capped at the
+  room the tightest quota has left, and is never below the pod's request. The room is the quota's hard value minus what
+  is used, plus what the instance's own pods already use (they are counted in `used`, so a re-apply must not see them
+  as taken), divided by the pods that share it: the replicas plus the surge pod for a service, the ready nodes for a scan
+  (the preflight counts the same ready nodes the apply will), and one for any other workload. The room of a `per-node` workload is not shared
+  between its nodes: a quota that is tight for the number of nodes can still reject the pods of the later nodes. A
+  quota that tracks only limits also gets the default request for the resource the workload declares no request for,
+  and a `LimitRange` `default` without a `defaultRequest` covers the request too. The apply records `resources.unbounded` with the reason `resourceQuota`, naming the
+  quotas and the values. When the room left is below what the pod needs (the request, or any amount for a limit), the
+  pod would not be admitted: the apply is rejected, and the preflight fails with an error that names the quota, the
+  resource and the room left, so the operator can raise the quota or set the workload's resources. Quotas with scopes
+  are treated as applying. The values are fixed when the workload is applied; the provider reads the quota again only at
+  the next apply and does not change them in between. When the quotas cannot be read, the workload is applied as declared. The preflight reports the fill
+  as a passing `feature-degraded:resources.unbounded` check.
 
 ### Publishing ports outside
 
@@ -432,18 +481,22 @@ no other extended resource. Docker and Manual request nothing and report it.
   resolution. Docker containers and Compose services always run with `no-new-privileges`. The `fsGroup` helper runs a
   pinned busybox image, never the workload's image.
 - The reserved `security.readOnlyRootFilesystem` parameter, off by default, makes a container's root filesystem
-  read-only on every provider. A manifest may suggest it with a `true` default; the operator's value decides. A
-  workload that needs somewhere to write besides its volumes declares `scratch` directories: each has a mount path, a
-  size and an optional `medium`, `memory` (the default) or `disk`. A memory directory is backed by memory: Docker and
-  Compose mount a `tmpfs` bounded by the size, which starts empty with every new container, and Kubernetes mounts an
-  `emptyDir` with `medium: Memory` and that size as its `sizeLimit`; it starts empty with every new pod and keeps its
-  contents when the container restarts inside the same pod. It counts against the container's memory. A `disk`
-  directory is an `emptyDir` without a medium on the node's disk, with the size as its `sizeLimit`, and counts against
-  the pod's ephemeral storage. Docker has no bounded directory on disk, so the Docker provider refuses a spec with a
-  `disk` directory (`docker-rejects-disk-scratch`) and the Compose artifact mounts it as an anonymous volume without the
-  bound and says so in its notes: Compose keeps an anonymous volume across `up` recreation unless `-V` is passed, and
-  `down -v` removes it. Changing the medium changes the spec hash, so it redeploys; a directory that does
-  not name a medium hashes as before.
+  read-only on every provider. A manifest may suggest it with a `true` default; the operator's value decides. A workload
+  that needs somewhere to write besides its volumes declares `scratch` directories: each has a mount path, a size and an
+  optional `medium`, `memory` (the default) or `disk`. A memory directory is backed by memory: Docker and Compose mount
+  a `tmpfs` bounded by the size, which starts empty with every new container, and Kubernetes mounts an `emptyDir` with
+  `medium: Memory` and that size as its `sizeLimit`; it starts empty with every new pod and keeps its contents when the
+  container restarts inside the same pod. It counts against the container's memory. A `disk` directory is an `emptyDir`
+  without a medium on the node's disk, with the size as its `sizeLimit`, and counts against the pod's ephemeral storage.
+  Docker has no bounded directory on disk, so the Docker provider mounts a `disk` directory as an anonymous volume per
+  container without the bound, removed together with the container (every removal of a workload container passes
+  `v=true`; named volumes stay), empty whatever the image has at that path, and made writable by any user, as an
+  `emptyDir` is, by a short-lived helper container that mounts only those volumes and sets mode 1777 before the workload
+  starts, for every container, root or not; a daemon that does not have the helper image and cannot pull it refuses the
+  apply, naming the image. The factory records a `storage.diskScratch` degradation of weight none that names the
+  directories. The Compose artifact mounts it the same way and says so in its notes: Compose keeps an anonymous volume
+  across `up` recreation unless `-V` is passed, and `down -v` removes it. Changing the medium changes the spec hash, so
+  it redeploys; a directory that does not name a medium hashes as before.
 - Added capabilities come from a closed list: `NET_ADMIN`, `NET_RAW`, `SYS_ADMIN`, `NET_BIND_SERVICE`, `SETUID` and
   `SETGID`. Docker containers, Compose services and Kubernetes containers drop all capabilities and add back only the
   consented ones. `SETUID` and `SETGID` are for a workload that starts as root and runs its other processes as an

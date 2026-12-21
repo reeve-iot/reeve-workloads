@@ -203,12 +203,54 @@ public sealed class ScanIneligibleNodeReportTests
         };
         degradations = [skipped];
         provider.Preflight = WorkloadPreflightResult.Ok(
-            [PreflightCheck.Fail("nodes-readable", PreflightSeverity.Error, "the node list is forbidden")]);
+            [PreflightCheck.Fail("scan-nodes-readable", PreflightSeverity.Error, "the node list is forbidden")]);
 
-        await CreateEngine().ReconcileInstanceAsync(instance, CancellationToken.None);
+        var outcome = await CreateEngine().ReconcileInstanceAsync(instance, CancellationToken.None);
 
         instance.HasPendingScanRun.Should().BeTrue("an unreadable node list retains the marker");
         instance.GetDegradations().Should().Equal(skipped);
+        outcome.Message.Should().Contain("the node list is forbidden", "the blocking check names the cause");
+    }
+
+    [Fact]
+    public async Task A_scan_pass_refused_by_another_blocking_check_names_that_check_and_not_the_node_list()
+    {
+        var instance = SeedScanInstance();
+        instance.BeginScanRun("run-1", Now);
+        provider.Preflight = WorkloadPreflightResult.Ok(
+            [PreflightCheck.Fail("image-pullable", PreflightSeverity.Error, "the image cannot be pulled")]);
+
+        var outcome = await CreateEngine().ReconcileInstanceAsync(instance, CancellationToken.None);
+
+        instance.HasPendingScanRun.Should().BeTrue("a refused preflight retains the marker");
+        outcome.Message.Should().Contain("the image cannot be pulled");
+        outcome.Message.Should().NotContain("node");
+    }
+
+    [Fact]
+    public async Task A_scan_run_records_what_the_provider_applied_in_place_of_the_spec_next_to_the_degradations_of_the_spec()
+    {
+        var instance = SeedScanInstance();
+        instance.BeginScanRun("run-1", Now);
+        var fromSpec = new WorkloadFeatureDegradation
+        {
+            Feature = WorkloadFeature.HostPort,
+            Reason = WorkloadDegradationReason.ProviderUnsupported,
+            Message = "port.http.hostPort is not published.",
+        };
+        var fromApply = new WorkloadFeatureDegradation
+        {
+            Feature = WorkloadFeature.UnboundedResources,
+            Reason = WorkloadDegradationReason.ResourceQuota,
+            Message = "The quota requires values; the provider set requests.cpu 10m.",
+        };
+        degradations = [fromSpec];
+        provider.ApplyDegradations = [fromApply];
+        provider.Preflight = new WorkloadPreflightResult { Checks = [], ReadyNodeNames = [EligibleNode] };
+
+        await CreateEngine().ReconcileInstanceAsync(instance, CancellationToken.None);
+
+        instance.GetDegradations().Should().Equal(fromSpec, fromApply);
     }
 
     private WorkloadOperationsService CreateService()
@@ -312,13 +354,15 @@ public sealed class ScanIneligibleNodeReportTests
 
         public int ApplyCount { get; private set; }
 
+        public IReadOnlyList<WorkloadFeatureDegradation> ApplyDegradations { get; set; } = [];
+
         public Task<WorkloadApplyResult> ApplyAsync(
             WorkloadDesiredSpec spec, IProgress<WorkloadApplyProgress>? progress,
             CancellationToken cancellationToken = default, bool forceConflicts = false)
         {
             LastAppliedSpec = spec;
             ApplyCount++;
-            return Task.FromResult(WorkloadApplyResult.Applied(spec.SpecHash));
+            return Task.FromResult(WorkloadApplyResult.Applied(spec.SpecHash) with { Degradations = ApplyDegradations });
         }
 
         public Task TeardownAsync(WorkloadRef reference, bool retainVolumes, CancellationToken cancellationToken = default)

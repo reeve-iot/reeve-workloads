@@ -194,6 +194,13 @@ internal sealed class DockerJournaledRecreate : IDockerJournaledRecreate
                 return MapApplyFailure(reconciled.FailureKind, WithRollback(reconciled.Message, rollback));
             }
 
+            var writable = await _containers.EnsureScratchWritableAsync(client, newContainer.Id, cancellationToken).ConfigureAwait(false);
+            if (!writable.Succeeded)
+            {
+                var rollback = await BestEffortRollbackAsync(rollbackCoordinator, client, spec, newContainer, previous, cancellationToken).ConfigureAwait(false);
+                return MapApplyFailure(writable.FailureKind, WithRollback(writable.Message, rollback));
+            }
+
             var started = await _containers.StartContainerAsync(client, newContainer.Id, cancellationToken).ConfigureAwait(false);
             if (!started.Succeeded)
             {

@@ -127,6 +127,7 @@ internal sealed class SidecarStage(
         var appliedStep = WorkloadUpdateSteps.Ensure(intent, item.WorkloadId, now);
         if (instance is not null && candidate is not null)
         {
+            instance.RecordApplyDegradations(applyResult.Degradations, now);
             _rolloutGuard.RecordApplied(
                 instance,
                 ReferencesOf(plan.CandidateUnpinnedReferences, item.WorkloadId),
@@ -262,6 +263,7 @@ internal sealed class SidecarStage(
 
         if (instance is not null && previousWorkload is not null)
         {
+            instance.RecordApplyDegradations(restore.Degradations, _clock.UtcNow);
             _rolloutGuard.RecordApplied(
                 instance,
                 ReferencesOf(plan.PreviousUnpinnedReferences, item.WorkloadId),

@@ -83,6 +83,77 @@ public sealed class WorkloadInstanceDegradationTests
         instance.GetDegradations().Should().Equal(HttpHealth);
     }
 
+    private static readonly WorkloadFeatureDegradation Unbounded = new()
+    {
+        Feature = WorkloadFeature.UnboundedResources,
+        Reason = WorkloadDegradationReason.ResourceQuota,
+        Message = "The namespace's resource quota requires values; the provider set requests.cpu 10m.",
+    };
+
+    [Fact]
+    public void Apply_entries_survive_the_spec_being_recorded_again()
+    {
+        var instance = Instance();
+        instance.RecordApplyDegradations([Unbounded], At);
+
+        instance.RecordDegradations(Spec("in-sync") with { Degradations = [HttpHealth] }, Later);
+
+        instance.GetDegradations().Should().Equal(HttpHealth, Unbounded);
+
+        instance.RecordDegradations(Spec("in-sync"), Later);
+
+        instance.GetDegradations().Should().Equal(Unbounded);
+    }
+
+    [Fact]
+    public void An_apply_without_degradations_clears_the_apply_entries_and_keeps_the_spec_entries()
+    {
+        var instance = Instance();
+        instance.RecordDegradations(Spec("degraded") with { Degradations = [HttpHealth] }, At);
+        instance.RecordApplyDegradations([Unbounded], At);
+
+        instance.RecordApplyDegradations([], Later);
+
+        instance.GetDegradations().Should().Equal(HttpHealth);
+        instance.UpdatedAtUtc.Should().Be(Later);
+    }
+
+    [Fact]
+    public void Recording_the_same_apply_entries_again_leaves_the_row_untouched()
+    {
+        var instance = Instance();
+        instance.RecordApplyDegradations([Unbounded], At);
+
+        instance.RecordApplyDegradations([Unbounded with { }], Later);
+
+        instance.UpdatedAtUtc.Should().Be(At);
+    }
+
+    [Fact]
+    public void Recording_either_kind_again_when_both_are_stored_leaves_the_row_untouched()
+    {
+        var instance = Instance();
+        instance.RecordDegradations(Spec("degraded") with { Degradations = [HttpHealth] }, At);
+        instance.RecordApplyDegradations([Unbounded], At);
+
+        instance.RecordApplyDegradations([Unbounded with { }], Later);
+        instance.RecordDegradations(Spec("degraded") with { Degradations = [HttpHealth with { }] }, Later.AddMinutes(1));
+
+        instance.UpdatedAtUtc.Should().Be(At);
+        instance.GetDegradations().Should().Equal(HttpHealth, Unbounded);
+    }
+
+    [Fact]
+    public void Clearing_both_kinds_leaves_no_document()
+    {
+        var instance = Instance();
+        instance.RecordApplyDegradations([Unbounded], At);
+
+        instance.RecordApplyDegradations([], Later);
+
+        instance.DegradationsDocument.Should().BeNull();
+    }
+
     private static WorkloadInstance Instance() => WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), "zwave", "gateway", At);
 
     private static WorkloadDesiredSpec Spec(string hash) => new()

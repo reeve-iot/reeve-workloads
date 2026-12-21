@@ -1,3 +1,5 @@
+using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
+
 namespace Reeve.Workloads.Abstractions.Providers;
 
 /// <summary>Outcome of <see cref="IWorkloadProvider.ApplyAsync"/>. Success carries <see cref="AppliedSpecHash"/>;
@@ -17,6 +19,10 @@ public sealed record WorkloadApplyResult
 
     /// <summary>For a k8s SSA 409 (<see cref="WorkloadApplyReason.FieldManagerConflict"/>): the conflicting manager name.</summary>
     public string? ConflictingFieldManager { get; init; }
+
+    /// <summary>What the provider applied in place of what the spec asked, on this installation and for this apply.
+    /// Recorded on the instance next to the spec's own degradations; empty when the apply did exactly what the spec says.</summary>
+    public IReadOnlyList<WorkloadFeatureDegradation> Degradations { get; init; } = [];
 
     /// <summary>A successful apply that recorded the supplied spec hash.</summary>
     public static WorkloadApplyResult Applied(string appliedSpecHash, string? message = null) => new()
@@ -213,6 +219,21 @@ public sealed record PreflightCheck
 
     /// <summary>Copy-paste remediation (e.g. a <c>kubectl label node …</c> line), when the check offers one.</summary>
     public string? FixSnippet { get; init; }
+
+    /// <summary>The prefix of the id of a check that reports a <see cref="WorkloadFeatureDegradation"/>; the feature's wire
+    /// name follows it.</summary>
+    public const string DegradationIdPrefix = "feature-degraded:";
+
+    /// <summary>The check that reports a degradation: a warning when the workload loses function or security, a passing
+    /// note otherwise. A provider that applies something other than the spec can surface it in its own preflight with this.</summary>
+    public static PreflightCheck ForDegradation(WorkloadFeatureDegradation degradation)
+    {
+        ArgumentNullException.ThrowIfNull(degradation);
+        var id = DegradationIdPrefix + WorkloadFeatures.Wire(degradation.Feature);
+        return degradation.Weight is WorkloadFeatureWeight.Functional or WorkloadFeatureWeight.Security
+            ? Fail(id, PreflightSeverity.Warning, degradation.Message)
+            : Pass(id, degradation.Message);
+    }
 
     /// <summary>A passing check.</summary>
     public static PreflightCheck Pass(string id, string message, PreflightSeverity severity = PreflightSeverity.Info) => new()

@@ -13,6 +13,7 @@ using Docker.DotNet.Models;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Providers;
+using Reeve.Workloads.Domain;
 using Reeve.Workloads.Domain.DesiredSpec;
 
 namespace Reeve.Workloads.Providers.Docker;
@@ -87,6 +88,13 @@ internal static class DockerAttachmentSequence
 
 internal sealed class DockerContainerManager : IDockerContainerManager, IDockerAttachmentConnector
 {
+    private readonly IDockerVolumeGroupOwnership _ownership;
+
+    public DockerContainerManager(IDockerVolumeGroupOwnership? ownership = null)
+    {
+        _ownership = ownership ?? new DockerVolumeGroupOwnership();
+    }
+
     public CreateContainerParameters BuildContainerParameters(DockerContainerRenderContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -108,6 +116,15 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
         {
             labels[DockerProviderConstants.RestartNonceLabelKey] =
                 spec.RestartNonce.ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (spec.Kind == WorkloadKind.ScanPerNode && !string.IsNullOrEmpty(spec.PendingScanRunId))
+        {
+            labels[DockerProviderConstants.ScanRunLabelKey] = WorkloadResourceNaming.ScanRunLabelValue(spec.PendingScanRunId);
+            if (spec.ScanReadyNodeNames is [var node, ..])
+            {
+                labels[DockerProviderConstants.ScanNodeLabelKey] = node;
+            }
         }
 
         if (WorkloadSpecCredentials.Digest(context.Credentials) is { } credentialDigest)
@@ -142,7 +159,10 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
             Mounts = BuildMounts(spec),
             ReadonlyRootfs = spec.ReadOnlyRootFilesystem,
 
-            RestartPolicy = new RestartPolicy { Name = RestartPolicyKind.UnlessStopped },
+            RestartPolicy = new RestartPolicy
+            {
+                Name = spec.Kind == WorkloadKind.ScanPerNode ? RestartPolicyKind.No : RestartPolicyKind.UnlessStopped,
+            },
         };
 
         var parameters = new CreateContainerParameters
@@ -299,6 +319,19 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
             RestartNonce = LabelValue(parameters.Labels, DockerProviderConstants.RestartNonceLabelKey),
             IsRunning = false,
         };
+
+        var scratch = DiskScratchTargets(parameters);
+        if (scratch.Count > 0)
+        {
+            var writable = await _ownership
+                .MakeScratchWritableAsync(client, InstanceIdOf(parameters.Labels), created.ID, scratch, cancellationToken)
+                .ConfigureAwait(false);
+            if (!writable.Succeeded)
+            {
+                var discarded = await RemoveContainerAsync(client, created.ID, cancellationToken).ConfigureAwait(false);
+                return DockerContainerMutationResult.Fail(writable.FailureKind, writable.Message, discarded.Succeeded ? null : createdRef);
+            }
+        }
 
         for (var i = 0; i < attachments.Count; i++)
         {
@@ -491,7 +524,7 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
         try
         {
             await client.Containers
-                .RemoveContainerAsync(containerId, new ContainerRemoveParameters { Force = true }, cancellationToken)
+                .RemoveContainerAsync(containerId, new ContainerRemoveParameters { Force = true, RemoveVolumes = true }, cancellationToken)
                 .ConfigureAwait(false);
             return DockerOperationResult.Ok();
         }
@@ -606,6 +639,48 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
         return mounts.Count == 0 ? null : mounts;
     }
 
+    private static List<string> DiskScratchTargets(CreateContainerParameters parameters)
+        => DiskScratchTargets(parameters.HostConfig?.Mounts);
+
+    private static List<string> DiskScratchTargets(IEnumerable<Mount>? mounts)
+        => (mounts ?? [])
+            .Where(mount => string.Equals(mount.Type, "volume", StringComparison.Ordinal) && string.IsNullOrEmpty(mount.Source))
+            .Select(mount => mount.Target)
+            .ToList();
+
+    private static Guid InstanceIdOf(IDictionary<string, string>? labels)
+        => labels is not null
+            && labels.TryGetValue(DockerProviderConstants.InstanceLabelKey, out var label)
+            && Guid.TryParse(label, out var parsed)
+                ? parsed
+                : Guid.Empty;
+
+    public async Task<DockerOperationResult> EnsureScratchWritableAsync(
+        IDockerClient client, string containerId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentException.ThrowIfNullOrWhiteSpace(containerId);
+
+        try
+        {
+            var inspected = await client.Containers.InspectContainerAsync(containerId, cancellationToken).ConfigureAwait(false);
+            var scratch = DiskScratchTargets(inspected?.HostConfig?.Mounts);
+            return scratch.Count == 0
+                ? DockerOperationResult.Ok()
+                : await _ownership
+                    .MakeScratchWritableAsync(client, InstanceIdOf(inspected?.Config?.Labels), containerId, scratch, cancellationToken)
+                    .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return DockerOperationResult.Fail(Classify(ex), ex.Message);
+        }
+    }
+
     private static Mount ScratchMount(ResolvedScratchMount scratch) => scratch.Medium switch
     {
         ScratchMedium.Memory => new Mount
@@ -614,7 +689,12 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
             Target = scratch.MountPath,
             TmpfsOptions = new TmpfsOptions { SizeBytes = scratch.SizeBytes },
         },
-        ScratchMedium.Disk => throw new InvalidOperationException(DockerDeploymentValidator.DiskScratchMessage(scratch)),
+        ScratchMedium.Disk => new Mount
+        {
+            Type = "volume",
+            Target = scratch.MountPath,
+            VolumeOptions = new VolumeOptions { NoCopy = true },
+        },
         _ => throw new ArgumentOutOfRangeException(nameof(scratch), scratch.Medium, null),
     };
 
@@ -627,6 +707,7 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
         Name = NormalizeContainerName(container.Names),
         SpecHash = LabelValue(container.Labels, DockerProviderConstants.SpecHashLabelKey),
         RestartNonce = LabelValue(container.Labels, DockerProviderConstants.RestartNonceLabelKey),
+        ScanRun = LabelValue(container.Labels, DockerProviderConstants.ScanRunLabelKey),
         IsRunning = IsRunningState(container.State),
     };
 

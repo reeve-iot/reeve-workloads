@@ -78,7 +78,7 @@ internal sealed class DockerWorkloadOrphanService(
             {
                 await client.Containers.RemoveContainerAsync(
                     containerId,
-                    new ContainerRemoveParameters { Force = true },
+                    new ContainerRemoveParameters { Force = true, RemoveVolumes = true },
                     cancellationToken).ConfigureAwait(false);
                 removed++;
             }

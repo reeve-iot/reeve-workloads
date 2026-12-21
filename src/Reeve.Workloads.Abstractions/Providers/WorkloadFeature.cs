@@ -76,6 +76,15 @@ public enum WorkloadFeature
     /// device is granted.</summary>
     [JsonStringEnumMemberName("privileges.deviceResources")]
     DeviceResource = 16,
+
+    /// <summary>A scratch directory on the node's disk bounded by its size. Fallback: the directory has no size bound.</summary>
+    [JsonStringEnumMemberName("storage.diskScratch")]
+    DiskScratch = 17,
+
+    /// <summary>Running without CPU or memory requests or limits. Fallback: the provider fills small defaults where the
+    /// namespace requires them.</summary>
+    [JsonStringEnumMemberName("resources.unbounded")]
+    UnboundedResources = 18,
 }
 
 /// <summary>How a provider supports one <see cref="WorkloadFeature"/>.</summary>
@@ -134,10 +143,21 @@ public static class WorkloadFeatures
         WorkloadFeature.NodeSelector => WorkloadFeatureWeight.None,
         WorkloadFeature.StorageClass => WorkloadFeatureWeight.None,
         WorkloadFeature.SizedVolumes => WorkloadFeatureWeight.None,
+        WorkloadFeature.HttpHealth => WorkloadFeatureWeight.None,
+        WorkloadFeature.DiskScratch => WorkloadFeatureWeight.None,
         WorkloadFeature.CpuRequest => WorkloadFeatureWeight.Performance,
+        WorkloadFeature.Replicas => WorkloadFeatureWeight.Performance,
+        WorkloadFeature.UnboundedResources => WorkloadFeatureWeight.Performance,
         WorkloadFeature.UserNamespace => WorkloadFeatureWeight.Security,
         WorkloadFeature.AppArmor => WorkloadFeatureWeight.Security,
-        _ => WorkloadFeatureWeight.Functional,
+        WorkloadFeature.ScanPerNode => WorkloadFeatureWeight.Functional,
+        WorkloadFeature.HostPort => WorkloadFeatureWeight.Functional,
+        WorkloadFeature.OperatorNetworks => WorkloadFeatureWeight.Functional,
+        WorkloadFeature.ConfigMapMounts => WorkloadFeatureWeight.Functional,
+        WorkloadFeature.PodPatch => WorkloadFeatureWeight.Functional,
+        WorkloadFeature.ExternalService => WorkloadFeatureWeight.Functional,
+        WorkloadFeature.DeviceResource => WorkloadFeatureWeight.Functional,
+        _ => throw new ArgumentOutOfRangeException(nameof(feature), feature, "Not a member of the feature catalog."),
     };
 
     /// <summary>The wire name of <paramref name="feature"/>, such as <c>security.userNamespace</c>.</summary>
@@ -159,6 +179,8 @@ public static class WorkloadFeatures
         WorkloadFeature.Replicas => "workload.replicas",
         WorkloadFeature.ExternalService => "network.externalService",
         WorkloadFeature.DeviceResource => "privileges.deviceResources",
+        WorkloadFeature.DiskScratch => "storage.diskScratch",
+        WorkloadFeature.UnboundedResources => "resources.unbounded",
         _ => throw new ArgumentOutOfRangeException(nameof(feature), feature, "Not a member of the feature catalog."),
     };
 }

@@ -56,7 +56,8 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
         bool psaAvailable = true,
         bool storageClassesAvailable = true,
         bool resourceQuotaAvailable = true,
-        System.Version? serverVersion = null)
+        System.Version? serverVersion = null,
+        NamespaceResourceConstraints? constraints = null)
         => new()
         {
             ApiReachable = true,
@@ -68,7 +69,26 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
             StorageClassesAvailable = storageClassesAvailable,
             NamespaceHasResourceQuotaRequiringRequests = quotaRequiresRequests,
             ResourceQuotaAvailable = resourceQuotaAvailable,
+            ResourceConstraints = constraints ?? (quotaRequiresRequests ? RoomyQuota() : NamespaceResourceConstraints.None),
             ServerVersion = serverVersion,
+        };
+
+    private static NamespaceResourceConstraints RoomyQuota() => Quota(
+        "compute",
+        new Dictionary<FillResource, QuotaTracking>
+        {
+            [FillResource.RequestsCpu] = new(100_000, 0),
+            [FillResource.RequestsMemory] = new(100L * 1024 * 1024 * 1024, 0),
+            [FillResource.LimitsCpu] = new(100_000, 0),
+            [FillResource.LimitsMemory] = new(100L * 1024 * 1024 * 1024, 0),
+        });
+
+    private static NamespaceResourceConstraints Quota(
+        string name, IReadOnlyDictionary<FillResource, QuotaTracking> tracked, params FillResource[] limitRangeDefaults)
+        => new()
+        {
+            Quotas = [new ClusterResourceQuota { Name = name, Tracked = tracked }],
+            LimitRangeDefaults = new HashSet<FillResource>(limitRangeDefaults),
         };
 
     private static ClusterNodeInfo Node(string name, string arch, IReadOnlyDictionary<string, string>? labels = null, bool schedulable = true, bool? userNamespaces = null)
@@ -319,23 +339,72 @@ public sealed class KubernetesWorkloadPreflightCheckerTests
     }
 
     [Fact]
-    public void Quota_requiring_requests_with_no_requests_is_a_blocking_error()
+    public void Quota_requiring_requests_with_no_requests_is_filled_and_reported_as_a_passing_degradation()
     {
         var cluster = Cluster(nodes: new[] { Node("n1", "amd64") }, quotaRequiresRequests: true);
+
+        var r = Checker.Check(Spec(resources: null), Settings(), cluster);
+
+        var check = Find(r, "feature-degraded:resources.unbounded");
+        check.Passed.Should().BeTrue();
+        check.Message.Should().Contain("compute").And.Contain("requests.cpu 10m");
+        r.HasBlockingError.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Quota_with_no_room_left_for_the_request_is_a_blocking_error()
+    {
+        var constraints = Quota(
+            "compute", new Dictionary<FillResource, QuotaTracking> { [FillResource.RequestsCpu] = new(1000, 995) });
+        var cluster = Cluster(nodes: new[] { Node("n1", "amd64") }, constraints: constraints);
 
         var r = Checker.Check(Spec(resources: null), Settings(), cluster);
 
         var check = Find(r, "resourcequota-requests");
         check.Passed.Should().BeFalse();
         check.Severity.Should().Be(PreflightSeverity.Error);
+        check.Message.Should().Contain("compute").And.Contain("requests.cpu").And.Contain("2m of requests.cpu for each of the 2 pods that share it");
         check.FixSnippet.Should().NotBeNullOrWhiteSpace();
         r.HasBlockingError.Should().BeTrue();
     }
 
     [Fact]
+    public void Quota_whose_resources_a_limit_range_defaults_cover_is_a_plain_pass()
+    {
+        var constraints = Quota(
+            "compute",
+            new Dictionary<FillResource, QuotaTracking> { [FillResource.RequestsCpu] = new(1000, 0) },
+            FillResource.RequestsCpu);
+        var cluster = Cluster(nodes: new[] { Node("n1", "amd64") }, quotaRequiresRequests: true, constraints: constraints);
+
+        var r = Checker.Check(Spec(resources: null), Settings(), cluster);
+
+        Find(r, "resourcequota-requests").Passed.Should().BeTrue();
+        r.Checks.Should().NotContain(check => check.Id.StartsWith("feature-degraded:"));
+    }
+
+    [Fact]
+    public void A_pod_patch_while_overrides_are_off_is_reported_as_a_degradation()
+    {
+        var spec = Spec() with { UnsupportedPodPatch = new UnsupportedPodPatchSpec { PatchJson = "[]" } };
+
+        var r = Checker.Check(spec, Settings(), Cluster(nodes: new[] { Node("n1", "amd64") }));
+
+        Find(r, "feature-degraded:escape.podPatch").Message.Should().Contain("allowUnsupportedOverrides");
+        r.HasBlockingError.Should().BeFalse();
+    }
+
+    [Fact]
     public void Quota_requiring_requests_with_requests_declared_passes()
     {
-        var cluster = Cluster(nodes: new[] { Node("n1", "amd64") }, quotaRequiresRequests: true);
+        var constraints = Quota(
+            "compute",
+            new Dictionary<FillResource, QuotaTracking>
+            {
+                [FillResource.RequestsCpu] = new(100_000, 0),
+                [FillResource.RequestsMemory] = new(100L * 1024 * 1024 * 1024, 0),
+            });
+        var cluster = Cluster(nodes: new[] { Node("n1", "amd64") }, quotaRequiresRequests: true, constraints: constraints);
         var resources = new ResolvedResources { RequestsCpu = "100m", RequestsMemory = "128Mi" };
 
         var r = Checker.Check(Spec(resources: resources), Settings(), cluster);

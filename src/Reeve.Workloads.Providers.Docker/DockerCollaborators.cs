@@ -50,6 +50,8 @@ internal sealed record DockerContainerRef
 
     public string? CredentialDigest { get; init; }
 
+    public string? ScanRun { get; init; }
+
     public bool IsRunning { get; init; }
 }
 
@@ -232,6 +234,11 @@ internal interface IDockerContainerManager
         CreateContainerParameters parameters,
         CancellationToken cancellationToken);
 
+    Task<DockerOperationResult> EnsureScratchWritableAsync(
+        IDockerClient client,
+        string containerId,
+        CancellationToken cancellationToken);
+
     Task<DockerOperationResult> StartContainerAsync(
         IDockerClient client,
         string containerId,
@@ -316,6 +323,8 @@ internal interface IDockerStatusMapper
         IDockerClient client,
         WorkloadRef reference,
         CancellationToken cancellationToken);
+
+    Task<bool> KillOverdueScanAsync(IDockerClient client, string containerId, CancellationToken cancellationToken);
 
     async Task<IReadOnlyDictionary<WorkloadRef, WorkloadStatus>> GetStatusesAsync(
         IDockerClient client,

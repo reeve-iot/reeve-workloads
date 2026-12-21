@@ -958,6 +958,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
 
         instance.MarkSpecAccepted(now);
         instance.SetAppliedSpecHash(desired.SpecHash, now);
+        instance.RecordApplyDegradations(applyResult.Degradations, now);
         referenceRolloutGuard?.RecordApplied(
             instance, attempt.UnpinnedReferences, attempt.RenderParameters, attempt.PasswordNames, now);
         if (!(attempt.ReappliesHeldSpec && HoldsDeployState(instance)))
@@ -1191,10 +1192,14 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
 
         if (preflight.HasBlockingError)
         {
+            var blocking = string.Join(
+                "; ",
+                preflight.Checks.Where(c => !c.Passed && c.Severity == PreflightSeverity.Error).Select(c => c.Message));
             logger.LogWarning(
-                "Scan run {RunId} for workload {InstanceId}: the cluster node list was UNREADABLE (preflight blocking error / RBAC 403) — retaining the marker, creating NO Jobs (loud fail; NOT NoTargets).",
-                runId, instance.Id);
-            return await DriveScanOutcomeAsync(instance, inputs, desired.SpecHash, cancellationToken, ScanFailureMessage)
+                "Scan run {RunId} for workload {InstanceId}: the preflight refused the scan — retaining the marker, creating NO Jobs: {Blocking}",
+                runId, instance.Id, blocking);
+            return await DriveScanOutcomeAsync(
+                    instance, inputs, desired.SpecHash, cancellationToken, $"Scan could not start — the preflight refused it: {blocking} The run remains pending and will retry on a later pass.")
                 .ConfigureAwait(false);
         }
 
@@ -1290,6 +1295,7 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
         }
 
         instance.SetAppliedSpecHash(scanSpec.SpecHash, now);
+        instance.RecordApplyDegradations(applyResult.Degradations, now);
         referenceRolloutGuard?.RecordApplied(instance, unpinnedReferences, renderParameters, passwordNames, now);
 
         return await ReadStatusAndDriveAsync(

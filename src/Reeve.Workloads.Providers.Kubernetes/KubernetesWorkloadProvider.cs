@@ -110,6 +110,11 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
             return patchFailure;
         }
 
+        if (await FillResourceDefaultsAsync(run, cancellationToken).ConfigureAwait(false) is { } quotaFailure)
+        {
+            return quotaFailure;
+        }
+
         if (await ResolveCredentialsAsync(run, cancellationToken).ConfigureAwait(false) is { } credentialFailure)
         {
             return credentialFailure;
@@ -148,7 +153,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
                 $"persistent volume claim(s) {string.Join(", ", run.TerminatingClaims.Select(n => $"'{n}'"))}: still being deleted (Terminating); the apply retries next pass and ensures the claim once the deletion completes");
         }
 
-        return WorkloadApplyResult.Applied(run.Spec.SpecHash);
+        return WorkloadApplyResult.Applied(run.Spec.SpecHash) with { Degradations = run.Degradations };
     }
 
     private async Task<WorkloadApplyResult?> ConnectAsync(ApplyRun run, CancellationToken cancellationToken)
@@ -216,14 +221,14 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
 
         if (!run.Settings.AllowUnsupportedOverrides)
         {
-            return WorkloadApplyResult.Failed(
-                WorkloadApplyReason.Rejected,
-                "workload uses unsupportedPodPatch but allowUnsupportedOverrides is off");
+            run.Degradations.Add(KubernetesDegradations.PodPatchNotAllowed());
+            return null;
         }
 
+        RenderedKubernetesObjects patched;
         try
         {
-            run.Rendered = _patchApplier.Apply(run.Rendered, patch.PatchJson);
+            patched = _patchApplier.Apply(run.Rendered, patch.PatchJson);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
@@ -232,12 +237,64 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
                 $"unsupportedPodPatch could not be applied: {ex.Message}");
         }
 
-        var violations = _patchRevalidator.Validate(run.Spec, run.Rendered);
-        return violations.Count > 0
-            ? WorkloadApplyResult.Failed(
-                WorkloadApplyReason.Rejected,
-                "unsupportedPodPatch escalates beyond the desired spec's resolved privileges: " + string.Join("; ", violations))
-            : null;
+        var violations = _patchRevalidator.Validate(run.Spec, patched);
+        if (violations.Count > 0)
+        {
+            run.Degradations.Add(KubernetesDegradations.PodPatchEscalates(violations));
+            return null;
+        }
+
+        run.Rendered = patched;
+        return null;
+    }
+
+    private async Task<WorkloadApplyResult?> FillResourceDefaultsAsync(ApplyRun run, CancellationToken cancellationToken)
+    {
+        NamespaceResourceConstraints? constraints;
+        try
+        {
+            constraints = await _clusterInspector
+                .ReadResourceConstraintsAsync(run.Client, run.Namespace, cancellationToken)
+                .ConfigureAwait(false);
+            if (constraints is { Quotas.Count: > 0 })
+            {
+                constraints = constraints with
+                {
+                    OwnUsage = await _clusterInspector
+                        .ReadOwnResourceUsageAsync(
+                            run.Client, run.Namespace, KubernetesWorkloadRenderer.InstanceSelector(run.Spec).AsReadOnly(), cancellationToken)
+                        .ConfigureAwait(false),
+                };
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Reading the namespace resource quotas failed for instance {InstanceId}; applying without defaults.", run.Spec.InstanceId);
+            return null;
+        }
+
+        if (constraints is null)
+        {
+            return null;
+        }
+
+        var decision = KubernetesResourceFill.Decide(run.Spec.Resources, KubernetesResourceFill.PodSharesOf(run.Spec), constraints);
+        if (decision.Refusal is { } refusal)
+        {
+            return WorkloadApplyResult.Failed(WorkloadApplyReason.Rejected, refusal);
+        }
+
+        KubernetesResourceFill.Apply(run.Rendered, decision);
+        if (decision.Degradation is { } degradation)
+        {
+            run.Degradations.Add(degradation);
+        }
+
+        return null;
     }
 
     private async Task<WorkloadApplyResult?> ResolveCredentialsAsync(ApplyRun run, CancellationToken cancellationToken)
@@ -539,6 +596,8 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         public IReadOnlyDictionary<string, string> Resolved { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
 
         public List<string> TerminatingClaims { get; } = [];
+
+        public List<WorkloadFeatureDegradation> Degradations { get; } = [];
     }
 
     public async Task TeardownAsync(WorkloadRef reference, bool retainVolumes, CancellationToken cancellationToken = default)
@@ -767,6 +826,17 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
             inspection = KubernetesClusterInspection.Unreachable(ex.Message);
         }
 
+        if (client is not null && inspection.ResourceConstraints.Quotas.Count > 0)
+        {
+            inspection = inspection with
+            {
+                ResourceConstraints = inspection.ResourceConstraints with
+                {
+                    OwnUsage = await ReadOwnUsageOrNoneAsync(client, ns, spec, cancellationToken).ConfigureAwait(false),
+                },
+            };
+        }
+
         var result = _preflightChecker.Check(spec, settings, inspection);
 
         if (spec.Kind != WorkloadKind.ScanPerNode || client is null || result.HasBlockingError)
@@ -779,7 +849,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
             var partition = await _objectClient
                 .ListReadyNodesAsync(client, spec.NodeSelector, cancellationToken)
                 .ConfigureAwait(false);
-            return result with
+            return _preflightChecker.Check(spec with { ScanReadyNodeNames = partition.Matching }, settings, inspection) with
             {
                 ReadyNodeNames = partition.Matching,
                 IneligibleNodeNames = partition.Excluded,
@@ -799,6 +869,26 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
                 "Cluster nodes could not be enumerated for the scan-per-node run — the Ready-node read failed (likely a 403 on cluster-scoped nodes). Grant the read-only ClusterRole so nodes can be listed.",
                 fixSnippet: "Grant the backend ServiceAccount cluster-scoped read on nodes (bind the optional read-only ClusterRole)."));
             return result with { Checks = checks };
+        }
+    }
+
+    private async Task<IReadOnlyDictionary<FillResource, long>> ReadOwnUsageOrNoneAsync(
+        IKubernetes client, string ns, WorkloadDesiredSpec spec, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _clusterInspector
+                .ReadOwnResourceUsageAsync(client, ns, KubernetesWorkloadRenderer.InstanceSelector(spec).AsReadOnly(), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Preflight could not read the pods the instance already runs; judging the quota without them.");
+            return new Dictionary<FillResource, long>();
         }
     }
 

@@ -34,6 +34,7 @@ internal static class StandInProviders
             [WorkloadFeature.Replicas] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.ExternalService] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.DeviceResource] = WorkloadFeatureSupport.DependsOnInstallation,
+            [WorkloadFeature.DiskScratch] = WorkloadFeatureSupport.Supported,
         },
         DevicePassthroughRequiresPrivileged = true,
     };
@@ -48,6 +49,7 @@ internal static class StandInProviders
         ReadsStatusInBatches = true,
         Features = new Dictionary<WorkloadFeature, WorkloadFeatureSupport>
         {
+            [WorkloadFeature.ScanPerNode] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.HostPort] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.OperatorNetworks] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.AppArmor] = WorkloadFeatureSupport.DependsOnInstallation,
@@ -77,6 +79,7 @@ internal static class StandInProviders
             [WorkloadFeature.HttpHealth] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.PodPatch] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.Replicas] = WorkloadFeatureSupport.Supported,
+            [WorkloadFeature.DiskScratch] = WorkloadFeatureSupport.Supported,
         },
     };
 
