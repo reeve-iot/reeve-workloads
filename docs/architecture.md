@@ -202,8 +202,9 @@ never applies or tears down on missing evidence.
 Health is the provider's readiness, optionally combined with evidence from the host (a health contributor) and, during
 an update, a rollout certifier. Under `container` health the provider's readiness is that the container runs. Under
 `http` health it is what the workload's own HTTP endpoints answer: the manifest names a port and a `livenessPath`, a
-`readinessPath` or both, and the provider has the runtime probe them. Kubernetes renders them as kubelet probes and
-Docker refuses the mode. The HTTP probe a host health mode carries is the host's to observe, and no provider renders
+`readinessPath` or both, and the provider has the runtime probe them. Kubernetes renders them as kubelet probes. A
+provider that cannot probe, such as Docker, gets the mode replaced by `container` health, and the factory records a
+`health.http` degradation. The HTTP probe a host health mode carries is the host's to observe, and no provider renders
 it. The Repairs scanner turns stuck, crash-looping and parked workloads into issues for the
 host to show.
 
@@ -278,9 +279,13 @@ one provider, and the settings choose where new installs land.
 
 - **Docker** runs workloads as containers on one daemon, so it belongs to a single host replica. It attaches
   workloads to one network, mounts persistent storage as named volumes, hands volumes to the volume group with a
-  short-lived helper container, and attaches operator networks in declared order. Per-node workloads, scans per node,
-  operator ConfigMap mounts, `unsupportedPodPatch`, HTTP health checks, external Services and device-plugin
-  resources fall back as [provider features](#provider-features) describe. Registry credentials are never sent to a
+  short-lived helper container, and attaches operator networks in declared order. A scan-per-node workload runs once,
+  because the one host is every node: an operator-triggered scan starts one run-once container (restart policy `no`),
+  labelled with the run id, and replaces the container of the previous run. The container's exit code decides the run:
+  a non-zero exit records the host, named as the daemon names itself, as a node that contributed no results. The
+  container is removed with the instance. Per-node workloads, operator ConfigMap mounts, `unsupportedPodPatch`, HTTP
+  health checks, external Services and device-plugin resources fall back as [provider features](#provider-features)
+  describe. Registry credentials are never sent to a
   loopback registry.
 - **Kubernetes** applies Secrets, a Deployment, DaemonSet or scan Jobs and a Service with server-side apply, creates
   PersistentVolumeClaims once and only grows them, and watches them by label. Every container gets a hardened security
@@ -325,24 +330,32 @@ provider's map by wire name.
 
 A feature the provider does not support never stops a deployment. The spec factory applies the fallback below to the
 desired spec and records why in `WorkloadDesiredSpec.Degradations`. The operator's value stays stored, so the workload
-gets the feature back on a provider that has it.
+gets the feature back on a provider that has it. A provider refuses a workload only when it cannot run without the
+thing.
 
-| Feature | Fallback | Not supported by |
-| --- | --- | --- |
-| `workload.perNode` | One instance on the single host | Docker |
-| `workload.scanPerNode` | The scan is skipped; the instance is `Healthy` and says so, and a scan run is refused | Docker |
-| `workload.replicas` | One replica | Docker |
-| `resources.cpuRequest` | Only the CPU limit applies | Docker |
-| `placement.nodeSelector` | The selector is ignored | Docker |
-| `network.hostPort` | The port is not published on the host | Kubernetes, Manual |
-| `network.externalService` | No Service publishes the external ports | Docker, Manual |
-| `security.userNamespace` | The workload runs without a user namespace | Docker, Manual |
-| `security.appArmor` | The runtime's default profile | Manual |
-| `storage.sizedVolumes` | The volume has no size limit | Docker |
-| `config.configMapMounts` | The mount is skipped | Docker |
-| `health.http` | Health follows the container's state | Docker |
-| `escape.podPatch` | The patch is skipped | Docker |
-| `privileges.deviceResources` | No device-plugin resource is requested | Docker, Manual |
+Each feature has a fixed weight that says what the fallback costs. `none` and `performance` are calm: everything the
+workload declared runs, only with less capacity or a looser bound, and the preflight passes. `functional` means part of
+the workload does not run, and `security` that it runs less isolated than asked; the preflight warns on both.
+
+| Feature | Fallback | Weight | Not supported by |
+| --- | --- | --- | --- |
+| `workload.perNode` | One instance on the single host | none | Docker |
+| `workload.scanPerNode` | The scan is skipped; the instance is `Healthy` and says so, and a scan run is refused | functional | a provider of your own that lacks it |
+| `workload.replicas` | One replica | performance | Docker |
+| `resources.cpuRequest` | Only the CPU limit applies | performance | Docker |
+| `placement.nodeSelector` | The selector is ignored | none | Docker |
+| `network.hostPort` | The port is not published on the host | functional | Kubernetes, Manual |
+| `network.operatorNetworks` | The instance is parked | functional | a provider of your own that lacks it |
+| `network.externalService` | No Service publishes the external ports | functional | Docker, Manual |
+| `security.userNamespace` | The workload runs without a user namespace | security | Docker, Manual |
+| `security.appArmor` | The runtime's default profile | security | Manual |
+| `storage.sizedVolumes` | The volume has no size limit | none | Docker |
+| `storage.storageClass` | The provider's default storage | none | Docker |
+| `storage.diskScratch` | The scratch directory has no size bound | none | Docker |
+| `config.configMapMounts` | The mount is skipped | functional | Docker |
+| `health.http` | Health follows the container's state | none | Docker |
+| `escape.podPatch` | The patch is skipped | functional | Docker |
+| `privileges.deviceResources` | No device-plugin resource is requested | functional | Docker, Manual |
 
 A `service` workload with more than one replica on Kubernetes carries one soft spread over hosts: `maxSkew: 1`,
 `topologyKey: kubernetes.io/hostname`, `whenUnsatisfiable: ScheduleAnyway`, selecting its own pods by the
@@ -439,10 +452,11 @@ no other extended resource. Docker and Manual request nothing and report it.
   `emptyDir` with `medium: Memory` and that size as its `sizeLimit`; it starts empty with every new pod and keeps its
   contents when the container restarts inside the same pod. It counts against the container's memory. A `disk`
   directory is an `emptyDir` without a medium on the node's disk, with the size as its `sizeLimit`, and counts against
-  the pod's ephemeral storage. Docker has no bounded directory on disk, so the Docker provider refuses a spec with a
-  `disk` directory (`docker-rejects-disk-scratch`) and the Compose artifact mounts it as an anonymous volume without the
-  bound and says so in its notes: Compose keeps an anonymous volume across `up` recreation unless `-V` is passed, and
-  `down -v` removes it. Changing the medium changes the spec hash, so it redeploys; a directory that does
+  the pod's ephemeral storage. Docker has no bounded directory on disk, so the Docker provider mounts a `disk`
+  directory as an anonymous volume per container without the bound, removed together with the container, and the
+  factory records a `storage.diskScratch` degradation of weight none that names the directories. The Compose artifact
+  mounts it the same way and says so in its notes: Compose keeps an anonymous volume across `up` recreation unless `-V`
+  is passed, and `down -v` removes it. Changing the medium changes the spec hash, so it redeploys; a directory that does
   not name a medium hashes as before.
 - Added capabilities come from a closed list: `NET_ADMIN`, `NET_RAW`, `SYS_ADMIN`, `NET_BIND_SERVICE`, `SETUID` and
   `SETGID`. Docker containers, Compose services and Kubernetes containers drop all capabilities and add back only the

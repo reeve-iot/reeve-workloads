@@ -6,6 +6,28 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+### Added
+
+- `WorkloadFeature.DiskScratch` (wire name `storage.diskScratch`) is new: a scratch directory on the node's disk bounded
+  by its size. Kubernetes and Manual declare it. A provider that does not gets a degradation of weight `None` and
+  renders the directory without the bound. A provider of your own may declare it.
+- The Docker provider runs a `scan-per-node` workload: an operator-triggered scan starts one run-once container, the
+  Docker host being every node, and replaces the container of the previous run. A non-zero exit records the host as a
+  node that contributed no results. Docker now declares `workload.scanPerNode`.
+
+### Changed
+
+- The Docker provider no longer refuses a disk scratch directory (`docker-rejects-disk-scratch`). It mounts an
+  anonymous volume per container without a size bound, and the spec factory records a `storage.diskScratch`
+  degradation naming the directories. Every Docker container removal now passes `v=true`, so a container's anonymous
+  volumes go with it; named volumes are kept.
+- The Docker deployment validator no longer refuses a `scan-per-node` spec (`docker-rejects-scan-per-node`). A
+  provider that lacks `workload.scanPerNode` still gets the scan recorded as skipped.
+- The weights of the feature catalog are decided one by one: `health.http` is now `None` and `workload.replicas`
+  `Performance`, where both were `Functional`. A calm degradation is one with weight `None` or `Performance`.
+  `WorkloadFeatures.WeightOf` throws `ArgumentOutOfRangeException` for a value that is not a member of the catalog,
+  where it used to answer `Functional`.
+
 ## 1.12.0 - 2026-12-21
 
 ### Added
