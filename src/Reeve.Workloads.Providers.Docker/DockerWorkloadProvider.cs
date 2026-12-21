@@ -90,7 +90,7 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
 
         if (spec.Kind == WorkloadKind.ScanPerNode && string.IsNullOrEmpty(spec.PendingScanRunId))
         {
-            return WorkloadApplyResult.Applied(spec.SpecHash, "The scan runs when an operator triggers it; nothing was created.");
+            return await ClearLeftoversOfIdleScanAsync(settings, spec, cancellationToken).ConfigureAwait(false);
         }
 
         var credentials = WorkloadSpecCredentials.Of(spec);
@@ -131,6 +131,38 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Apply of instance {InstanceId} failed against the docker daemon.", spec.InstanceId);
+            return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable, "the docker daemon call failed");
+        }
+    }
+
+    private async Task<WorkloadApplyResult> ClearLeftoversOfIdleScanAsync(
+        DockerProviderSettings settings, WorkloadDesiredSpec spec, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var client = _clientFactory.CreateClient(settings.SocketUri);
+            var owned = await _containerManager.FindContainersAsync(client, WorkloadRef.FromDesiredSpec(spec), cancellationToken).ConfigureAwait(false);
+            foreach (var leftover in owned.Where(container => string.IsNullOrEmpty(container.ScanRun)))
+            {
+                await _containerManager.StopContainerAsync(client, leftover.Id, cancellationToken).ConfigureAwait(false);
+                var removed = await _containerManager.RemoveContainerAsync(client, leftover.Id, cancellationToken).ConfigureAwait(false);
+                if (!removed.Succeeded)
+                {
+                    return MapApplyFailure(
+                        removed.FailureKind,
+                        $"Container '{leftover.Name}' of an earlier kind of this workload could not be removed: {removed.Message}");
+                }
+            }
+
+            return WorkloadApplyResult.Applied(spec.SpecHash, "The scan runs when an operator triggers it; nothing was created.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Apply of instance {InstanceId} could not clear the containers of an earlier kind.", spec.InstanceId);
             return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable, "the docker daemon call failed");
         }
     }
@@ -249,8 +281,9 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
     {
         var runLabel = WorkloadResourceNaming.ScanRunLabelValue(spec.PendingScanRunId!);
         var owned = await _containerManager.FindContainersAsync(client, WorkloadRef.FromDesiredSpec(spec), cancellationToken).ConfigureAwait(false);
-        if (owned.Any(container => container.ScanRun == runLabel))
+        if (owned.FirstOrDefault(container => container.ScanRun == runLabel) is { } running)
         {
+            await _statusMapper.KillOverdueScanAsync(client, running.Id, cancellationToken).ConfigureAwait(false);
             return WorkloadApplyResult.Applied(spec.SpecHash);
         }
 
@@ -492,13 +525,21 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
                 "Verify the docker socket path / DOCKER_HOST and that the daemon is running."));
         }
 
-        return new WorkloadPreflightResult
+        IReadOnlyList<string>? hostNodeNames = null;
+        if (spec.Kind == WorkloadKind.ScanPerNode)
         {
-            Checks = checks,
-            ReadyNodeNames = spec.Kind == WorkloadKind.ScanPerNode
-                ? await ReadHostNodeNamesAsync(client, cancellationToken).ConfigureAwait(false)
-                : null,
-        };
+            hostNodeNames = await ReadHostNodeNamesAsync(client, cancellationToken).ConfigureAwait(false);
+            if (hostNodeNames is null)
+            {
+                checks.Add(PreflightCheck.Fail(
+                    "scan-nodes-readable",
+                    PreflightSeverity.Error,
+                    "The docker host's name could not be read, so the scan has no node to run on.",
+                    "Verify the docker daemon reports a host name (docker info) and that the socket allows reading it."));
+            }
+        }
+
+        return new WorkloadPreflightResult { Checks = checks, ReadyNodeNames = hostNodeNames };
     }
 
     private async Task<IReadOnlyList<string>?> ReadHostNodeNamesAsync(IDockerClient client, CancellationToken cancellationToken)

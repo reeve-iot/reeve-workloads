@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
@@ -8,6 +9,7 @@ using Docker.DotNet.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -31,6 +33,7 @@ public sealed class DockerScanRunTests
     private readonly IDockerContainerManager _containers = Substitute.For<IDockerContainerManager>();
     private readonly CreateContainerParameters _desired = new() { Image = "desired" };
     private readonly IDockerClient _client = Substitute.For<IDockerClient>();
+    private readonly IDockerStatusMapper _statusMapper = Substitute.For<IDockerStatusMapper>();
 
     public DockerScanRunTests()
     {
@@ -66,6 +69,52 @@ public sealed class DockerScanRunTests
         result.Succeeded.Should().BeTrue();
         await _puller.DidNotReceiveWithAnyArgs().PullAsync(default!, default!, default!, default, default);
         await _containers.DidNotReceiveWithAnyArgs().CreateAndStartAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task A_scan_workload_without_a_pending_run_removes_the_containers_of_the_kind_it_replaced_and_keeps_the_last_run()
+    {
+        _containers.FindContainersAsync(Arg.Any<IDockerClient>(), Arg.Any<WorkloadRef>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<DockerContainerRef>>(
+            [
+                new DockerContainerRef { Id = "service", Name = "wl-matter" },
+                new DockerContainerRef { Id = "last-run", Name = "scan", ScanRun = WorkloadResourceNaming.ScanRunLabelValue("run-1") },
+            ]));
+
+        var result = await BuildProvider().ApplyAsync(ScanSpec(runId: null), progress: null);
+
+        result.Succeeded.Should().BeTrue();
+        await _containers.Received(1).StopContainerAsync(Arg.Any<IDockerClient>(), "service", Arg.Any<CancellationToken>());
+        await _containers.Received(1).RemoveContainerAsync(Arg.Any<IDockerClient>(), "service", Arg.Any<CancellationToken>());
+        await _containers.DidNotReceive().RemoveContainerAsync(Arg.Any<IDockerClient>(), "last-run", Arg.Any<CancellationToken>());
+        await _volumes.DidNotReceiveWithAnyArgs().RemoveVolumesAsync(default!, default!, default);
+        await _puller.DidNotReceiveWithAnyArgs().PullAsync(default!, default!, default!, default, default);
+    }
+
+    [Fact]
+    public async Task A_scan_workload_without_a_pending_run_whose_old_container_cannot_be_removed_is_not_reported_applied()
+    {
+        _containers.FindContainersAsync(Arg.Any<IDockerClient>(), Arg.Any<WorkloadRef>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<DockerContainerRef>>([new DockerContainerRef { Id = "service", Name = "wl-matter" }]));
+        _containers.RemoveContainerAsync(Arg.Any<IDockerClient>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(DockerOperationResult.Fail(DockerFailureKind.Error, "removal in progress")));
+
+        var result = await BuildProvider().ApplyAsync(ScanSpec(runId: null), progress: null);
+
+        result.Succeeded.Should().BeFalse();
+        result.Message.Should().Contain("wl-matter").And.Contain("removal in progress");
+    }
+
+    [Fact]
+    public async Task A_scan_workload_without_a_pending_run_on_an_unreachable_daemon_is_not_reported_applied()
+    {
+        _containers.FindContainersAsync(Arg.Any<IDockerClient>(), Arg.Any<WorkloadRef>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new HttpRequestException("connection refused"));
+
+        var result = await BuildProvider().ApplyAsync(ScanSpec(runId: null), progress: null);
+
+        result.Succeeded.Should().BeFalse();
+        result.Reason.Should().Be(WorkloadApplyReason.ProviderUnreachable);
     }
 
     [Fact]
@@ -105,6 +154,7 @@ public sealed class DockerScanRunTests
         result.Succeeded.Should().BeTrue();
         await _containers.DidNotReceiveWithAnyArgs().CreateAndStartAsync(default!, default!, default);
         await _containers.DidNotReceiveWithAnyArgs().RemoveContainerAsync(default!, default!, default);
+        await _statusMapper.Received(1).KillOverdueScanAsync(_client, "same", Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -173,6 +223,91 @@ public sealed class DockerScanRunTests
     }
 
     [Fact]
+    public async Task A_scan_container_that_died_is_a_failed_run()
+    {
+        var inspected = Inspected(running: false, exitCode: 0);
+        inspected.State.Status = "dead";
+        inspected.State.Dead = true;
+
+        var status = await StatusOf(inspected);
+
+        status.ScanRunTerminal.Should().BeTrue();
+        status.ScanFailedNodeNames.Should().Equal(HostName);
+    }
+
+    [Fact]
+    public async Task A_scan_container_running_past_the_deadline_is_killed_and_the_run_fails()
+    {
+        var time = new ManualTime(new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero));
+        var running = Inspected(running: true, exitCode: 0);
+        running.State.StartedAt = "2026-12-21T09:55:00Z";
+        var killed = Inspected(running: false, exitCode: 137);
+        var operations = ScanOperations(running, killed);
+        time.Advance(DockerProviderConstants.ScanRunDeadline - TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(1));
+
+        var status = await StatusOf(operations, time);
+
+        await operations.Received(1).KillContainerAsync("scan", Arg.Any<ContainerKillParameters>(), Arg.Any<CancellationToken>());
+        status.ScanRunTerminal.Should().BeTrue();
+        status.ScanFailedNodeNames.Should().Equal(HostName);
+    }
+
+    [Fact]
+    public async Task A_scan_container_running_within_the_deadline_is_left_alone()
+    {
+        var time = new ManualTime(new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero));
+        var running = Inspected(running: true, exitCode: 0);
+        running.State.StartedAt = "2026-12-21T09:55:00Z";
+        var operations = ScanOperations(running, running);
+        time.Advance(DockerProviderConstants.ScanRunDeadline - TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
+
+        var status = await StatusOf(operations, time);
+
+        await operations.DidNotReceiveWithAnyArgs().KillContainerAsync(default!, default!, default);
+        status.ScanRunTerminal.Should().BeFalse();
+        status.Phase.Should().Be(WorkloadProviderPhase.Running);
+    }
+
+    [Fact]
+    public async Task Applying_the_run_again_kills_a_container_that_outlived_the_deadline_and_not_one_within_it()
+    {
+        var time = new ManualTime(new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero));
+        var running = Inspected(running: true, exitCode: 0);
+        running.State.StartedAt = "2026-12-21T09:55:00Z";
+        var operations = ScanOperations(running, running);
+        _client.Containers.Returns(operations);
+        var mapper = new DockerStatusMapper(time);
+
+        (await mapper.KillOverdueScanAsync(_client, "scan", CancellationToken.None)).Should().BeFalse();
+        await operations.DidNotReceiveWithAnyArgs().KillContainerAsync(default!, default!, default);
+
+        time.Advance(DockerProviderConstants.ScanRunDeadline);
+        (await mapper.KillOverdueScanAsync(_client, "scan", CancellationToken.None)).Should().BeTrue();
+        await operations.Received(1).KillContainerAsync("scan", Arg.Any<ContainerKillParameters>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_scan_preflight_whose_host_name_is_unreadable_is_blocked()
+    {
+        var system = Substitute.For<ISystemOperations>();
+        system.GetSystemInfoAsync(Arg.Any<CancellationToken>()).Returns(Task.FromResult(new SystemInfoResponse { Name = "" }));
+        _client.System.Returns(system);
+
+        var empty = await BuildProvider().PreflightAsync(ScanSpec("run-1"));
+
+        empty.HasBlockingError.Should().BeTrue();
+        empty.ReadyNodeNames.Should().BeNull();
+        empty.Checks.Should().Contain(check => check.Id == "scan-nodes-readable" && !check.Passed);
+
+        system.GetSystemInfoAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new HttpRequestException("daemon gone"));
+
+        var failed = await BuildProvider().PreflightAsync(ScanSpec("run-1"));
+
+        failed.HasBlockingError.Should().BeTrue();
+        failed.ReadyNodeNames.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_scan_preflight_offers_the_docker_host_as_the_one_node()
     {
         var system = Substitute.For<ISystemOperations>();
@@ -207,6 +342,40 @@ public sealed class DockerScanRunTests
         removed.Succeeded.Should().BeTrue();
         await operations.Received(1).RemoveContainerAsync(
             "c1", Arg.Is<ContainerRemoveParameters>(p => p.Force == true && p.RemoveVolumes == true), Arg.Any<CancellationToken>());
+    }
+
+    private sealed class ManualTime(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
+    }
+
+    private static IContainerOperations ScanOperations(ContainerInspectResponse first, ContainerInspectResponse then)
+    {
+        var operations = Substitute.For<IContainerOperations>();
+        operations.ListContainersAsync(Arg.Any<ContainersListParameters>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IList<ContainerListResponse>>(
+            [
+                new ContainerListResponse
+                {
+                    ID = "scan",
+                    State = "running",
+                    Created = DateTime.UtcNow,
+                    Labels = new Dictionary<string, string> { [DockerResourceNamer.InstanceLabelKey] = InstanceId.ToString("D") },
+                },
+            ]));
+        operations.InspectContainerAsync("scan", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(first), Task.FromResult(then));
+        return operations;
+    }
+
+    private async Task<WorkloadStatus> StatusOf(IContainerOperations operations, TimeProvider time)
+    {
+        _client.Containers.Returns(operations);
+        return await new DockerStatusMapper(time).GetStatusAsync(_client, Reference(), CancellationToken.None);
     }
 
     private async Task<WorkloadStatus> StatusOf(ContainerInspectResponse inspected)
@@ -304,7 +473,7 @@ public sealed class DockerScanRunTests
             Substitute.For<IDockerJournaledRecreate>(),
             Substitute.For<IDockerLogReader>(),
             Substitute.For<IDockerRollbackCoordinator>(),
-            Substitute.For<IDockerStatusMapper>(),
+            _statusMapper,
             scopeFactory,
             NullLogger<DockerWorkloadProvider>.Instance);
     }

@@ -319,6 +319,8 @@ internal interface IDockerStatusMapper
         WorkloadRef reference,
         CancellationToken cancellationToken);
 
+    Task<bool> KillOverdueScanAsync(IDockerClient client, string containerId, CancellationToken cancellationToken);
+
     async Task<IReadOnlyDictionary<WorkloadRef, WorkloadStatus>> GetStatusesAsync(
         IDockerClient client,
         IReadOnlyList<WorkloadRef> references,

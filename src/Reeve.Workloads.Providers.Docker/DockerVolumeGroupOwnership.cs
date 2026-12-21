@@ -14,6 +14,9 @@ namespace Reeve.Workloads.Providers.Docker;
 internal interface IDockerVolumeGroupOwnership
 {
     Task<DockerOperationResult> EnsureAsync(IDockerClient client, WorkloadDesiredSpec spec, CancellationToken cancellationToken);
+
+    Task<DockerOperationResult> MakeScratchWritableAsync(
+        IDockerClient client, Guid instanceId, string containerId, IReadOnlyList<string> paths, CancellationToken cancellationToken);
 }
 
 internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
@@ -115,6 +118,112 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
                 await SafeRemoveAsync(client, helper.ContainerId).ConfigureAwait(false);
             }
         }
+    }
+
+    public async Task<DockerOperationResult> MakeScratchWritableAsync(
+        IDockerClient client, Guid instanceId, string containerId, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentException.ThrowIfNullOrWhiteSpace(containerId);
+        ArgumentNullException.ThrowIfNull(paths);
+
+        if (paths.Count == 0)
+        {
+            return DockerOperationResult.Ok();
+        }
+
+        var helper = new HelperContainer();
+        try
+        {
+            await RemoveLeftoverHelpersAsync(client, instanceId, cancellationToken).ConfigureAwait(false);
+            await EnsureHelperImageAsync(client, _helperImage, cancellationToken).ConfigureAwait(false);
+
+            var created = await client.Containers
+                .CreateContainerAsync(BuildScratchHelper(_helperImage, instanceId, containerId, paths), cancellationToken)
+                .ConfigureAwait(false);
+            helper.ContainerId = created?.ID;
+            if (string.IsNullOrEmpty(helper.ContainerId))
+            {
+                return DockerOperationResult.Fail(DockerFailureKind.Error, "the scratch-directory helper container could not be created.");
+            }
+
+            await client.Containers
+                .StartContainerAsync(helper.ContainerId, new ContainerStartParameters(), cancellationToken)
+                .ConfigureAwait(false);
+
+            var exit = await WaitForExitAsync(client, helper.ContainerId, cancellationToken).ConfigureAwait(false);
+            if (exit is { StatusCode: 0 } && string.IsNullOrEmpty(exit.Error?.Message))
+            {
+                return DockerOperationResult.Ok();
+            }
+
+            var detail = exit is null ? string.Empty : await ReadLogAsync(client, helper.ContainerId, cancellationToken).ConfigureAwait(false);
+            return DockerOperationResult.Fail(
+                DockerFailureKind.Error,
+                exit is null
+                    ? $"making the disk scratch directories writable did not finish within {_runTimeout.TotalSeconds:0} seconds."
+                    : $"making the disk scratch directories writable failed (exit {exit.StatusCode.ToString(CultureInfo.InvariantCulture)}). "
+                        + $"The helper image '{_helperImage}' must provide sh and chmod." + (string.IsNullOrWhiteSpace(detail) ? string.Empty : " " + detail));
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return DockerOperationResult.Fail(
+                ex is DockerApiException { StatusCode: < HttpStatusCode.InternalServerError } ? DockerFailureKind.Rejected : DockerFailureKind.Unreachable,
+                $"the scratch-directory helper could not run: {Summarize(ex.Message)}");
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(helper.ContainerId))
+            {
+                await SafeRemoveAsync(client, helper.ContainerId).ConfigureAwait(false);
+            }
+        }
+    }
+
+    internal const string ScratchScript = """
+        command -v chmod >/dev/null 2>&1 || exit 127
+        chmod 1777 "$@"
+        """;
+
+    internal static CreateContainerParameters BuildScratchHelper(
+        string image, Guid instanceId, string containerId, IReadOnlyList<string> paths)
+    {
+        var entrypoint = new List<string> { "/bin/sh", "-c", ScratchScript, "reeve-scratch-writable" };
+        entrypoint.AddRange(paths);
+
+        return new CreateContainerParameters
+        {
+            Image = image,
+            Name = $"reeve-volown-{Guid.NewGuid():N}",
+            Labels = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [HelperMarkerLabelKey] = "scratch",
+                [HelperInstanceLabelKey] = instanceId.ToString("D"),
+                [DockerProviderConstants.ManagedByLabelKey] = DockerProviderConstants.ManagedByLabelValue,
+            },
+            Entrypoint = entrypoint,
+            Cmd = new List<string>(),
+            User = "0",
+            WorkingDir = "/",
+            HostConfig = new HostConfig
+            {
+                VolumesFrom = new List<string> { containerId },
+                NetworkMode = "none",
+                ReadonlyRootfs = true,
+                CapDrop = new List<string> { "ALL" },
+                CapAdd = new List<string> { "FOWNER" },
+                SecurityOpt = new List<string> { "no-new-privileges" },
+                Memory = HelperMemoryBytes,
+                MemorySwap = HelperMemoryBytes,
+                PidsLimit = HelperPidsLimit,
+                NanoCPUs = HelperNanoCpus,
+                AutoRemove = false,
+            },
+        };
     }
 
     private async Task<DockerOperationResult> RunHelperAsync(

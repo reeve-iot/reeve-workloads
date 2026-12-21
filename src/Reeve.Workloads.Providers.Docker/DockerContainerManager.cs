@@ -88,6 +88,13 @@ internal static class DockerAttachmentSequence
 
 internal sealed class DockerContainerManager : IDockerContainerManager, IDockerAttachmentConnector
 {
+    private readonly IDockerVolumeGroupOwnership _ownership;
+
+    public DockerContainerManager(IDockerVolumeGroupOwnership? ownership = null)
+    {
+        _ownership = ownership ?? new DockerVolumeGroupOwnership();
+    }
+
     public CreateContainerParameters BuildContainerParameters(DockerContainerRenderContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -312,6 +319,24 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
             RestartNonce = LabelValue(parameters.Labels, DockerProviderConstants.RestartNonceLabelKey),
             IsRunning = false,
         };
+
+        var scratch = DiskScratchTargets(parameters);
+        if (scratch.Count > 0)
+        {
+            var instanceId = parameters.Labels is not null
+                && parameters.Labels.TryGetValue(DockerProviderConstants.InstanceLabelKey, out var instanceLabel)
+                && Guid.TryParse(instanceLabel, out var parsed)
+                    ? parsed
+                    : Guid.Empty;
+            var writable = await _ownership
+                .MakeScratchWritableAsync(client, instanceId, created.ID, scratch, cancellationToken)
+                .ConfigureAwait(false);
+            if (!writable.Succeeded)
+            {
+                var discarded = await RemoveContainerAsync(client, created.ID, cancellationToken).ConfigureAwait(false);
+                return DockerContainerMutationResult.Fail(writable.FailureKind, writable.Message, discarded.Succeeded ? null : createdRef);
+            }
+        }
 
         for (var i = 0; i < attachments.Count; i++)
         {
@@ -618,6 +643,12 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
 
         return mounts.Count == 0 ? null : mounts;
     }
+
+    private static List<string> DiskScratchTargets(CreateContainerParameters parameters)
+        => (parameters.HostConfig?.Mounts ?? [])
+            .Where(mount => string.Equals(mount.Type, "volume", StringComparison.Ordinal) && string.IsNullOrEmpty(mount.Source))
+            .Select(mount => mount.Target)
+            .ToList();
 
     private static Mount ScratchMount(ResolvedScratchMount scratch) => scratch.Medium switch
     {

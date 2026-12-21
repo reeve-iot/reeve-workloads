@@ -54,6 +54,8 @@ internal static class DockerProviderConstants
 
     public const string ScanNodeLabelKey = "dev.reeve-iot.scan-node";
 
+    public static readonly TimeSpan ScanRunDeadline = TimeSpan.FromSeconds(300);
+
     public const string CredentialDigestLabelKey = "dev.reeve-iot.credential-digest";
 
     public const string GroupIdLabelKey = "dev.reeve-iot.plugin-type-id";

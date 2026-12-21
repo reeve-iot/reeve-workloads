@@ -13,6 +13,13 @@ namespace Reeve.Workloads.Providers.Docker;
 
 internal sealed class DockerStatusMapper : IDockerStatusMapper
 {
+    private readonly TimeProvider _time;
+
+    public DockerStatusMapper(TimeProvider? time = null)
+    {
+        _time = time ?? TimeProvider.System;
+    }
+
     public async Task<WorkloadStatus> GetStatusAsync(
         IDockerClient client,
         WorkloadRef reference,
@@ -86,7 +93,7 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
         return statuses;
     }
 
-    private static async Task<WorkloadStatus> ResolveAsync(
+    private async Task<WorkloadStatus> ResolveAsync(
         IDockerClient client,
         IList<ContainerListResponse>? listed,
         Guid instanceId,
@@ -119,9 +126,18 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
                 return WorkloadStatus.NotFound("The docker container was removed between the list and the status read.");
             }
 
-            return inspected.Config?.Labels?.ContainsKey(DockerProviderConstants.ScanRunLabelKey) == true
-                ? MapScanRun(inspected, observedImage)
-                : Map(inspected, observedImage);
+            if (inspected.Config?.Labels?.ContainsKey(DockerProviderConstants.ScanRunLabelKey) != true)
+            {
+                return Map(inspected, observedImage);
+            }
+
+            if (IsOverdue(inspected))
+            {
+                await client.Containers.KillContainerAsync(chosen.ID, new ContainerKillParameters(), cancellationToken).ConfigureAwait(false);
+                inspected = await client.Containers.InspectContainerAsync(chosen.ID, cancellationToken).ConfigureAwait(false);
+            }
+
+            return MapScanRun(inspected, observedImage);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -132,6 +148,27 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
             return Unknown();
         }
     }
+
+    public async Task<bool> KillOverdueScanAsync(IDockerClient client, string containerId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentException.ThrowIfNullOrWhiteSpace(containerId);
+
+        var inspected = await client.Containers.InspectContainerAsync(containerId, cancellationToken).ConfigureAwait(false);
+        if (!IsOverdue(inspected))
+        {
+            return false;
+        }
+
+        await client.Containers.KillContainerAsync(containerId, new ContainerKillParameters(), cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    private bool IsOverdue(ContainerInspectResponse inspected)
+        => inspected.State is { Running: true } state
+            && DateTimeOffset.TryParse(
+                state.StartedAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var startedAt)
+            && _time.GetUtcNow() - startedAt > DockerProviderConstants.ScanRunDeadline;
 
     internal static WorkloadStatus Map(ContainerInspectResponse inspected, string? observedImage)
     {
@@ -219,7 +256,7 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
             };
         }
 
-        var failed = (state?.ExitCode ?? 0) != 0;
+        var failed = (state?.ExitCode ?? 0) != 0 || state is { Dead: true } or { Status: "dead" };
         var nodeName = inspected.Config?.Labels is { } labels && labels.TryGetValue(DockerProviderConstants.ScanNodeLabelKey, out var node)
             ? node
             : inspected.Name?.TrimStart('/') ?? string.Empty;
