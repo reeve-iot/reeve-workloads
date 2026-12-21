@@ -13,6 +13,7 @@ using Docker.DotNet.Models;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Providers;
+using Reeve.Workloads.Domain;
 using Reeve.Workloads.Domain.DesiredSpec;
 
 namespace Reeve.Workloads.Providers.Docker;
@@ -110,6 +111,15 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
                 spec.RestartNonce.ToString(CultureInfo.InvariantCulture);
         }
 
+        if (spec.Kind == WorkloadKind.ScanPerNode && !string.IsNullOrEmpty(spec.PendingScanRunId))
+        {
+            labels[DockerProviderConstants.ScanRunLabelKey] = WorkloadResourceNaming.ScanRunLabelValue(spec.PendingScanRunId);
+            if (spec.ScanReadyNodeNames is [var node, ..])
+            {
+                labels[DockerProviderConstants.ScanNodeLabelKey] = node;
+            }
+        }
+
         if (WorkloadSpecCredentials.Digest(context.Credentials) is { } credentialDigest)
         {
             labels[DockerProviderConstants.CredentialDigestLabelKey] = credentialDigest;
@@ -142,7 +152,10 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
             Mounts = BuildMounts(spec),
             ReadonlyRootfs = spec.ReadOnlyRootFilesystem,
 
-            RestartPolicy = new RestartPolicy { Name = RestartPolicyKind.UnlessStopped },
+            RestartPolicy = new RestartPolicy
+            {
+                Name = spec.Kind == WorkloadKind.ScanPerNode ? RestartPolicyKind.No : RestartPolicyKind.UnlessStopped,
+            },
         };
 
         var parameters = new CreateContainerParameters
@@ -491,7 +504,7 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
         try
         {
             await client.Containers
-                .RemoveContainerAsync(containerId, new ContainerRemoveParameters { Force = true }, cancellationToken)
+                .RemoveContainerAsync(containerId, new ContainerRemoveParameters { Force = true, RemoveVolumes = true }, cancellationToken)
                 .ConfigureAwait(false);
             return DockerOperationResult.Ok();
         }
@@ -614,7 +627,11 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
             Target = scratch.MountPath,
             TmpfsOptions = new TmpfsOptions { SizeBytes = scratch.SizeBytes },
         },
-        ScratchMedium.Disk => throw new InvalidOperationException(DockerDeploymentValidator.DiskScratchMessage(scratch)),
+        ScratchMedium.Disk => new Mount
+        {
+            Type = "volume",
+            Target = scratch.MountPath,
+        },
         _ => throw new ArgumentOutOfRangeException(nameof(scratch), scratch.Medium, null),
     };
 
@@ -627,6 +644,7 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
         Name = NormalizeContainerName(container.Names),
         SpecHash = LabelValue(container.Labels, DockerProviderConstants.SpecHashLabelKey),
         RestartNonce = LabelValue(container.Labels, DockerProviderConstants.RestartNonceLabelKey),
+        ScanRun = LabelValue(container.Labels, DockerProviderConstants.ScanRunLabelKey),
         IsRunning = IsRunningState(container.State),
     };
 

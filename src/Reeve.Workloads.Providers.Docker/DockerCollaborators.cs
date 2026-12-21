@@ -50,6 +50,8 @@ internal sealed record DockerContainerRef
 
     public string? CredentialDigest { get; init; }
 
+    public string? ScanRun { get; init; }
+
     public bool IsRunning { get; init; }
 }
 

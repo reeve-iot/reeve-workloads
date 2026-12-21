@@ -9,10 +9,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
+using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Domain.Network;
 using Reeve.Workloads.Abstractions.Providers;
+using Reeve.Workloads.Domain;
 using Reeve.Workloads.Domain.DesiredSpec;
 
 namespace Reeve.Workloads.Providers.Docker;
@@ -86,9 +88,9 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
             return WorkloadApplyResult.Failed(WorkloadApplyReason.Rejected, staticReject);
         }
 
-        if (DockerDeploymentValidator.SkipsScan(spec))
+        if (spec.Kind == WorkloadKind.ScanPerNode && string.IsNullOrEmpty(spec.PendingScanRunId))
         {
-            return await SkipScanAsync(settings, spec, cancellationToken).ConfigureAwait(false);
+            return WorkloadApplyResult.Applied(spec.SpecHash, "The scan runs when an operator triggers it; nothing was created.");
         }
 
         var credentials = WorkloadSpecCredentials.Of(spec);
@@ -133,43 +135,6 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
         }
     }
 
-    private async Task<WorkloadApplyResult> SkipScanAsync(
-        DockerProviderSettings settings, WorkloadDesiredSpec spec, CancellationToken cancellationToken)
-    {
-        var reference = WorkloadRef.FromDesiredSpec(spec);
-        try
-        {
-            var client = _clientFactory.CreateClient(settings.SocketUri);
-            var owned = await _containerManager.FindContainersAsync(client, reference, cancellationToken).ConfigureAwait(false);
-            foreach (var container in owned)
-            {
-                await _containerManager.StopContainerAsync(client, container.Id, cancellationToken).ConfigureAwait(false);
-                var removed = await _containerManager.RemoveContainerAsync(client, container.Id, cancellationToken).ConfigureAwait(false);
-                if (!removed.Succeeded)
-                {
-                    return MapApplyFailure(
-                        removed.FailureKind,
-                        $"The scan is skipped on docker, but container '{container.Name}' of an earlier spec could not be removed: {removed.Message}");
-                }
-            }
-
-            return WorkloadApplyResult.Applied(
-                spec.SpecHash,
-                owned.Count == 0
-                    ? "The scan is skipped on docker; nothing was created."
-                    : "The scan is skipped on docker; the containers of the earlier spec were removed and nothing was created.");
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Skipping the scan of instance {InstanceId} failed against the docker daemon.", spec.InstanceId);
-            return WorkloadApplyResult.Failed(WorkloadApplyReason.ProviderUnreachable, "the docker daemon call failed");
-        }
-    }
-
     private async Task<WorkloadApplyResult> ApplyToDaemonAsync(
         IDockerClient client,
         DockerProviderSettings settings,
@@ -201,7 +166,9 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
             return MapApplyFailure(volumes.FailureKind, volumes.Message);
         }
 
-        return await DeployAsync(client, spec, credentials, network.NetworkName, cancellationToken).ConfigureAwait(false);
+        return spec.Kind == WorkloadKind.ScanPerNode
+            ? await RunScanAsync(client, spec, credentials, network.NetworkName, cancellationToken).ConfigureAwait(false)
+            : await DeployAsync(client, spec, credentials, network.NetworkName, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<DockerOperationResult> PullImageAsync(
@@ -228,12 +195,31 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
         CancellationToken cancellationToken)
     {
         var reference = WorkloadRef.FromDesiredSpec(spec);
+        var current = await _containerManager.FindContainerAsync(client, reference, cancellationToken).ConfigureAwait(false);
+        var (desired, attachments) = await RenderContainerAsync(client, spec, credentials, networkName, current, cancellationToken).ConfigureAwait(false);
 
+        if (current is null)
+        {
+            return await CreateAsync(client, spec, desired, attachments, cancellationToken).ConfigureAwait(false);
+        }
+
+        return await _journaledRecreate
+            .RecreateAsync(client, spec, current, desired, _rollbackCoordinator, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<(CreateContainerParameters Desired, IReadOnlyList<string> Attachments)> RenderContainerAsync(
+        IDockerClient client,
+        WorkloadDesiredSpec spec,
+        WorkloadSpecCredentials credentials,
+        string networkName,
+        DockerContainerRef? current,
+        CancellationToken cancellationToken)
+    {
         var privilege = _privilegeRenderer.RenderPrivileges(spec);
         var resource = _resourceRenderer.RenderResources(spec);
         var networking = _networkManager.RenderNetworking(spec, networkName);
 
-        var current = await _containerManager.FindContainerAsync(client, reference, cancellationToken).ConfigureAwait(false);
         var held = current is null
             ? new Dictionary<string, string>(StringComparer.Ordinal)
             : await _containerManager.ReadHeldEnvAsync(client, current, credentials.Names, cancellationToken).ConfigureAwait(false);
@@ -251,14 +237,39 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
             NetworkHostConfig = networking.HostConfig,
         });
 
-        if (current is null)
+        return (desired, networking.Attachments);
+    }
+
+    private async Task<WorkloadApplyResult> RunScanAsync(
+        IDockerClient client,
+        WorkloadDesiredSpec spec,
+        WorkloadSpecCredentials credentials,
+        string networkName,
+        CancellationToken cancellationToken)
+    {
+        var runLabel = WorkloadResourceNaming.ScanRunLabelValue(spec.PendingScanRunId!);
+        var owned = await _containerManager.FindContainersAsync(client, WorkloadRef.FromDesiredSpec(spec), cancellationToken).ConfigureAwait(false);
+        if (owned.Any(container => container.ScanRun == runLabel))
         {
-            return await CreateAsync(client, spec, desired, networking.Attachments, cancellationToken).ConfigureAwait(false);
+            return WorkloadApplyResult.Applied(spec.SpecHash);
         }
 
-        return await _journaledRecreate
-            .RecreateAsync(client, spec, current, desired, _rollbackCoordinator, cancellationToken)
-            .ConfigureAwait(false);
+        var (desired, attachments) = await RenderContainerAsync(
+            client, spec, credentials, networkName, owned.FirstOrDefault(), cancellationToken).ConfigureAwait(false);
+
+        foreach (var earlier in owned)
+        {
+            await _containerManager.StopContainerAsync(client, earlier.Id, cancellationToken).ConfigureAwait(false);
+            var removed = await _containerManager.RemoveContainerAsync(client, earlier.Id, cancellationToken).ConfigureAwait(false);
+            if (!removed.Succeeded)
+            {
+                return MapApplyFailure(
+                    removed.FailureKind,
+                    $"Container '{earlier.Name}' of an earlier scan run could not be removed: {removed.Message}");
+            }
+        }
+
+        return await CreateAsync(client, spec, desired, attachments, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyDictionary<string, string>> ResolveCredentialsAsync(
@@ -481,7 +492,31 @@ internal sealed class DockerWorkloadProvider : IWorkloadProvider
                 "Verify the docker socket path / DOCKER_HOST and that the daemon is running."));
         }
 
-        return new WorkloadPreflightResult { Checks = checks };
+        return new WorkloadPreflightResult
+        {
+            Checks = checks,
+            ReadyNodeNames = spec.Kind == WorkloadKind.ScanPerNode
+                ? await ReadHostNodeNamesAsync(client, cancellationToken).ConfigureAwait(false)
+                : null,
+        };
+    }
+
+    private async Task<IReadOnlyList<string>?> ReadHostNodeNamesAsync(IDockerClient client, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var info = await client.System.GetSystemInfoAsync(cancellationToken).ConfigureAwait(false);
+            return string.IsNullOrWhiteSpace(info?.Name) ? null : [info.Name];
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Preflight could not read the docker host's name; reporting no scan target.");
+            return null;
+        }
     }
 
     public async Task<WorkloadLogs> GetRecentLogsAsync(

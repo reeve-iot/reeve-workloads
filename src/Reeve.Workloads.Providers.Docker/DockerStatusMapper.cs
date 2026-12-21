@@ -119,7 +119,9 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
                 return WorkloadStatus.NotFound("The docker container was removed between the list and the status read.");
             }
 
-            return Map(inspected, observedImage);
+            return inspected.Config?.Labels?.ContainsKey(DockerProviderConstants.ScanRunLabelKey) == true
+                ? MapScanRun(inspected, observedImage)
+                : Map(inspected, observedImage);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -197,6 +199,39 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
             ProviderReady = false,
             RestartCount = restartCount,
             Message = BuildFailedMessage(state, restartCount),
+            ObservedImage = observedImage,
+        };
+    }
+
+    internal static WorkloadStatus MapScanRun(ContainerInspectResponse inspected, string? observedImage)
+    {
+        ArgumentNullException.ThrowIfNull(inspected);
+
+        var state = inspected.State;
+        if (state is { Running: true } or { Status: "created" })
+        {
+            return new WorkloadStatus
+            {
+                Phase = WorkloadProviderPhase.Running,
+                ProviderReady = false,
+                Message = "Scanning — 1 node(s) in progress.",
+                ObservedImage = observedImage,
+            };
+        }
+
+        var failed = (state?.ExitCode ?? 0) != 0;
+        var nodeName = inspected.Config?.Labels is { } labels && labels.TryGetValue(DockerProviderConstants.ScanNodeLabelKey, out var node)
+            ? node
+            : inspected.Name?.TrimStart('/') ?? string.Empty;
+        return new WorkloadStatus
+        {
+            Phase = WorkloadProviderPhase.Ready,
+            ProviderReady = true,
+            ScanRunTerminal = true,
+            ScanFailedNodeNames = failed ? [nodeName] : [],
+            Message = failed
+                ? "Scan armed — last run: 0 node(s) completed, 1 failed."
+                : "Scan armed — last run: 1 node(s) completed, 0 failed.",
             ObservedImage = observedImage,
         };
     }

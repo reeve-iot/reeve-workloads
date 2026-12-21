@@ -22,6 +22,7 @@ public static class DockerProvider
         ReadsStatusInBatches = true,
         Features = new Dictionary<WorkloadFeature, WorkloadFeatureSupport>
         {
+            [WorkloadFeature.ScanPerNode] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.HostPort] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.OperatorNetworks] = WorkloadFeatureSupport.Supported,
             [WorkloadFeature.AppArmor] = WorkloadFeatureSupport.DependsOnInstallation,
