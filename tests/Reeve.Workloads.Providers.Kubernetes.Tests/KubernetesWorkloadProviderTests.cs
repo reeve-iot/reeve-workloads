@@ -126,7 +126,9 @@ public sealed class KubernetesWorkloadProviderTests
         IWorkloadImageRegistryCredentialResolver? imagePullResolver = null,
         ILogger<KubernetesWorkloadProvider>? logger = null,
         string? podNamespace = null,
-        NamespaceResourceConstraints? constraints = null)
+        NamespaceResourceConstraints? constraints = null,
+        IReadOnlyDictionary<FillResource, long>? ownUsage = null,
+        bool constraintReadThrows = false)
         => new(
             clientFactory ?? new FakeClientFactory(),
             objectClient,
@@ -134,7 +136,7 @@ public sealed class KubernetesWorkloadProviderTests
             new UnsupportedPodPatchApplier(),
             new KubernetesPatchRevalidator(),
             logReader ?? new FakeLogReader(),
-            new FakeClusterInspector(constraints),
+            new FakeClusterInspector(constraints, ownUsage, constraintReadThrows),
             new KubernetesWorkloadPreflightChecker(),
             ScopeFactoryFor(settings ?? new FakeSettingsService(), credentials, imagePullResolver),
             new KubernetesNamespaceResolver(new InClusterEnvironment(_ => true, InClusterEnvironment.ServiceAccountTokenPath, () => podNamespace), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()),
@@ -965,11 +967,82 @@ public sealed class KubernetesWorkloadProviderTests
             .GetProperty("containers")[0].GetProperty("resources");
         resources.GetProperty("requests").GetProperty("cpu").GetString().Should().Be("10m");
         resources.GetProperty("limits").GetProperty("memory").GetString().Should().Be("1Gi");
-        resources.GetProperty("requests").TryGetProperty("memory", out _).Should().BeFalse();
+        resources.GetProperty("requests").GetProperty("memory").GetString().Should().Be("32Mi");
         var degradation = result.Degradations.Should().ContainSingle().Subject;
         degradation.Feature.Should().Be(WorkloadFeature.UnboundedResources);
         degradation.Reason.Should().Be(WorkloadDegradationReason.ResourceQuota);
         degradation.Message.Should().Contain("compute");
+    }
+
+    [Fact]
+    public async Task Apply_whose_quota_read_fails_applies_the_spec_as_it_is_and_records_nothing()
+    {
+        var objectClient = new FakeObjectClient();
+        var provider = Build(objectClient, new RecordingCredentialPort(), constraintReadThrows: true);
+
+        var result = await provider.ApplyAsync(Spec(), progress: null);
+
+        result.Succeeded.Should().BeTrue();
+        result.Degradations.Should().BeEmpty();
+        objectClient.LastDeploymentManifest.Should().NotContain("32Mi").And.NotContain("\"limits\"");
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1024, 1024)]
+    public async Task Applying_again_under_a_quota_the_instances_own_pods_already_use_fills_what_the_first_apply_did(long used, long own)
+    {
+        const long Gi = 1024L * 1024 * 1024;
+        var objectClient = new FakeObjectClient();
+        var constraints = new NamespaceResourceConstraints
+        {
+            Quotas =
+            [
+                new ClusterResourceQuota
+                {
+                    Name = "compute",
+                    Tracked = new Dictionary<FillResource, QuotaTracking> { [FillResource.LimitsMemory] = new(Gi, used * 1024L * 1024) },
+                },
+            ],
+        };
+        var provider = Build(
+            objectClient,
+            new RecordingCredentialPort(),
+            constraints: constraints,
+            ownUsage: new Dictionary<FillResource, long> { [FillResource.LimitsMemory] = own * 1024L * 1024 });
+
+        var result = await provider.ApplyAsync(Spec(), progress: null);
+
+        result.Succeeded.Should().BeTrue(result.Message);
+        using var manifest = System.Text.Json.JsonDocument.Parse(objectClient.LastDeploymentManifest!);
+        manifest.RootElement.GetProperty("spec").GetProperty("template").GetProperty("spec").GetProperty("containers")[0]
+            .GetProperty("resources").GetProperty("limits").GetProperty("memory").GetString().Should().Be("1Gi");
+    }
+
+    [Fact]
+    public async Task Apply_of_a_rolling_service_leaves_room_for_the_surge_pod()
+    {
+        const long Gi = 1024L * 1024 * 1024;
+        var objectClient = new FakeObjectClient();
+        var constraints = new NamespaceResourceConstraints
+        {
+            Quotas =
+            [
+                new ClusterResourceQuota
+                {
+                    Name = "compute",
+                    Tracked = new Dictionary<FillResource, QuotaTracking> { [FillResource.LimitsMemory] = new(4 * Gi, 0) },
+                },
+            ],
+        };
+        var provider = Build(objectClient, new RecordingCredentialPort(), constraints: constraints);
+
+        var result = await provider.ApplyAsync(Spec(kind: WorkloadKind.Service) with { Replicas = 3 }, progress: null);
+
+        result.Succeeded.Should().BeTrue(result.Message);
+        using var manifest = System.Text.Json.JsonDocument.Parse(objectClient.LastDeploymentManifest!);
+        manifest.RootElement.GetProperty("spec").GetProperty("template").GetProperty("spec").GetProperty("containers")[0]
+            .GetProperty("resources").GetProperty("limits").GetProperty("memory").GetString().Should().Be("1Gi");
     }
 
     [Fact]
@@ -1971,13 +2044,22 @@ public sealed class KubernetesWorkloadProviderTests
             => throw new NotSupportedException();
     }
 
-    private sealed class FakeClusterInspector(NamespaceResourceConstraints? constraints = null) : IKubernetesClusterInspector
+    private sealed class FakeClusterInspector(
+        NamespaceResourceConstraints? constraints = null,
+        IReadOnlyDictionary<FillResource, long>? ownUsage = null,
+        bool constraintReadThrows = false) : IKubernetesClusterInspector
     {
         public Task<KubernetesClusterInspection> InspectAsync(IKubernetes client, string @namespace, CancellationToken ct)
             => Task.FromResult(new KubernetesClusterInspection { ApiReachable = true });
 
         public Task<NamespaceResourceConstraints?> ReadResourceConstraintsAsync(IKubernetes client, string @namespace, CancellationToken ct)
-            => Task.FromResult<NamespaceResourceConstraints?>(constraints ?? NamespaceResourceConstraints.None);
+            => constraintReadThrows
+                ? throw new HttpRequestException("the quota read failed")
+                : Task.FromResult<NamespaceResourceConstraints?>(constraints ?? NamespaceResourceConstraints.None);
+
+        public Task<IReadOnlyDictionary<FillResource, long>> ReadOwnResourceUsageAsync(
+            IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> instanceSelector, CancellationToken ct)
+            => Task.FromResult(ownUsage ?? new Dictionary<FillResource, long>());
     }
 
     private sealed class FakeLogReader : IKubernetesLogReader

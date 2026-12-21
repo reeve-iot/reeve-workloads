@@ -32,10 +32,10 @@ internal static class KubernetesResourceFill
         [FillResource.RequestsCpu, FillResource.RequestsMemory, FillResource.LimitsCpu, FillResource.LimitsMemory];
 
     public static ResourceFillDecision Decide(
-        ResolvedResources? declared, int replicas, NamespaceResourceConstraints constraints)
+        ResolvedResources? declared, int podShares, NamespaceResourceConstraints constraints)
     {
         ArgumentNullException.ThrowIfNull(constraints);
-        var perReplicaDivisor = Math.Max(1, replicas);
+        var perReplicaDivisor = Math.Max(1, podShares);
         var fills = new Dictionary<FillResource, long>();
         var quotaNames = new SortedSet<string>(StringComparer.Ordinal);
 
@@ -47,9 +47,16 @@ internal static class KubernetesResourceFill
                 continue;
             }
 
-            var tightest = tracking.MinBy(quota => quota.Tracked[resource].Room)!;
-            var room = tightest.Tracked[resource].Room / perReplicaDivisor;
-            var value = ValueFor(resource, room, DeclaredOrFilled(declared, fills, RequestOf(resource)));
+            var own = constraints.OwnUsageOf(resource);
+            var tightest = tracking.MinBy(quota => quota.Tracked[resource].RoomWith(own))!;
+            var room = tightest.Tracked[resource].RoomWith(own) / perReplicaDivisor;
+            var request = RequestOf(resource);
+            if (!IsRequest(resource) && PinsRequestToLimit(declared, constraints, fills, request))
+            {
+                fills[request] = ValueFor(request, room, 0);
+            }
+
+            var value = ValueFor(resource, room, DeclaredOrFilled(declared, fills, request));
             if (value <= 0 || value > room)
             {
                 return Refused(tightest.Name, resource, room, perReplicaDivisor, value);
@@ -92,8 +99,13 @@ internal static class KubernetesResourceFill
         }
     }
 
-    public static int ReplicasOf(WorkloadDesiredSpec spec)
-        => spec.Kind == WorkloadKind.Service ? Math.Max(1, spec.Replicas) : 1;
+    public static int PodSharesOf(WorkloadDesiredSpec spec) => spec.Kind switch
+    {
+        WorkloadKind.Service => Math.Max(1, spec.Replicas)
+            + (KubernetesWorkloadRenderer.DeploymentStrategyType(spec) == "RollingUpdate" ? KubernetesWorkloadRenderer.RollingMaxSurge : 0),
+        WorkloadKind.ScanPerNode => Math.Max(1, spec.ScanReadyNodeNames?.Count ?? 0),
+        _ => 1,
+    };
 
     public static string Key(FillResource resource) => resource switch
     {
@@ -153,6 +165,12 @@ internal static class KubernetesResourceFill
                 + $"the provider set {values}.",
         };
     }
+
+    private static bool PinsRequestToLimit(
+        ResolvedResources? declared, NamespaceResourceConstraints constraints, IReadOnlyDictionary<FillResource, long> fills, FillResource request)
+        => !fills.ContainsKey(request)
+            && !constraints.LimitRangeDefaults.Contains(request)
+            && !Has(request == FillResource.RequestsCpu ? declared?.RequestsCpu : declared?.RequestsMemory);
 
     private static FillResource RequestOf(FillResource resource) => resource switch
     {

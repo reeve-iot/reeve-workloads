@@ -13,7 +13,7 @@ using Reeve.Workloads.EntityFrameworkCore.Persistence;
 namespace Reeve.Workloads.EntityFrameworkCore.PostgreSql.Migrations;
 
 [DbContext(typeof(WorkloadsDbContext))]
-[Migration("20261221093911_WorkloadApplyDegradations")]
+[Migration("20261221100415_WorkloadApplyDegradations")]
 partial class WorkloadApplyDegradations
 {
     /// <inheritdoc />
@@ -357,7 +357,7 @@ partial class WorkloadApplyDegradations
                             {
                                 b2.IsRequired();
 
-                                b2.Property<bool>("AtApply");
+                                b2.Property<bool?>("AtApply");
 
                                 b2.Property<string>("Feature")
                                     .IsRequired();
@@ -764,7 +764,7 @@ partial class WorkloadApplyDegradations
 
                                 b2.ComplexCollection(typeof(List<Dictionary<string, object>>), "Degradations", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.PreviousSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Degradations#SpecDegradationDocument", b3 =>
                                     {
-                                        b3.Property<bool>("AtApply");
+                                        b3.Property<bool?>("AtApply");
 
                                         b3.Property<string>("Feature")
                                             .IsRequired();
@@ -1150,7 +1150,7 @@ partial class WorkloadApplyDegradations
 
                                 b2.ComplexCollection(typeof(List<Dictionary<string, object>>), "Degradations", "Reeve.Workloads.Abstractions.Domain.Entities.WorkloadUpdateIntent.TargetSpecsDocument#WorkloadSpecMapDocument.Workloads#WorkloadSpecDocument.Degradations#SpecDegradationDocument", b3 =>
                                     {
-                                        b3.Property<bool>("AtApply");
+                                        b3.Property<bool?>("AtApply");
 
                                         b3.Property<string>("Feature")
                                             .IsRequired();

@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using k8s;
 using k8s.Autorest;
 using k8s.Models;
+using Reeve.Workloads.Providers.Kubernetes.Objects;
 
 namespace Reeve.Workloads.Providers.Kubernetes;
 
@@ -106,6 +107,20 @@ internal class KubernetesClusterInspector : IKubernetesClusterInspector
         };
     }
 
+    public async Task<IReadOnlyDictionary<FillResource, long>> ReadOwnResourceUsageAsync(
+        IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> instanceSelector, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentException.ThrowIfNullOrWhiteSpace(@namespace);
+        ArgumentNullException.ThrowIfNull(instanceSelector);
+
+        var pods = await ReadAsync(
+            async () => SumPodUsage(await ReadPodsRawAsync(client, @namespace, KubernetesApiCalls.LabelSelector(instanceSelector), ct)
+                .ConfigureAwait(false)),
+            ct).ConfigureAwait(false);
+        return pods.Available ? pods.Value ?? new Dictionary<FillResource, long>() : new Dictionary<FillResource, long>();
+    }
+
     private async Task<IReadOnlySet<FillResource>> ReadLimitRangeDefaultsAsync(
         IKubernetes client, string @namespace, CancellationToken ct)
     {
@@ -193,6 +208,9 @@ internal class KubernetesClusterInspector : IKubernetesClusterInspector
 
     internal virtual Task<V1LimitRangeList> ReadLimitRangesRawAsync(IKubernetes client, string @namespace, CancellationToken ct)
         => client.CoreV1.ListNamespacedLimitRangeAsync(@namespace, cancellationToken: ct);
+
+    internal virtual Task<V1PodList> ReadPodsRawAsync(IKubernetes client, string @namespace, string labelSelector, CancellationToken ct)
+        => client.CoreV1.ListNamespacedPodAsync(@namespace, labelSelector: labelSelector, cancellationToken: ct);
 
     internal virtual Task<VersionInfo> ReadServerVersionRawAsync(IKubernetes client, CancellationToken ct)
         => client.Version.GetCodeAsync(ct);
@@ -378,6 +396,36 @@ internal class KubernetesClusterInspector : IKubernetesClusterInspector
         return quotas;
     }
 
+    internal static IReadOnlyDictionary<FillResource, long> SumPodUsage(V1PodList podList)
+    {
+        var total = new Dictionary<FillResource, long>();
+        foreach (var pod in podList?.Items ?? [])
+        {
+            if (pod.Status?.Phase is "Succeeded" or "Failed" || pod.Spec is null)
+            {
+                continue;
+            }
+
+            foreach (var resource in Enum.GetValues<FillResource>())
+            {
+                var init = (pod.Spec.InitContainers ?? []).Select(container => PodQuantity(container, resource)).DefaultIfEmpty(0).Max();
+                var running = (pod.Spec.Containers ?? []).Sum(container => PodQuantity(container, resource));
+                total[resource] = total.GetValueOrDefault(resource) + Math.Max(init, running);
+            }
+        }
+
+        return total;
+    }
+
+    private static long PodQuantity(V1Container container, FillResource resource)
+    {
+        var map = resource is FillResource.RequestsCpu or FillResource.RequestsMemory
+            ? container.Resources?.Requests
+            : container.Resources?.Limits;
+        var name = resource is FillResource.RequestsCpu or FillResource.LimitsCpu ? "cpu" : "memory";
+        return map is not null && map.TryGetValue(name, out var quantity) ? Units(resource, quantity) : 0;
+    }
+
     internal static IReadOnlySet<FillResource> MapLimitRangeDefaults(V1LimitRangeList limitRanges)
     {
         var covered = new HashSet<FillResource>();
@@ -390,6 +438,12 @@ internal class KubernetesClusterInspector : IKubernetesClusterInspector
 
             Cover(covered, item.DefaultProperty, FillResource.LimitsCpu, FillResource.LimitsMemory);
             Cover(covered, item.DefaultRequest, FillResource.RequestsCpu, FillResource.RequestsMemory);
+            Cover(
+                covered,
+                item.DefaultProperty?.Where(pair => item.DefaultRequest is null || !item.DefaultRequest.ContainsKey(pair.Key))
+                    .ToDictionary(pair => pair.Key, pair => pair.Value),
+                FillResource.RequestsCpu,
+                FillResource.RequestsMemory);
         }
 
         return covered;

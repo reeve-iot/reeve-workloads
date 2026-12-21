@@ -140,22 +140,6 @@ public sealed class WorkloadInstanceDegradationTests
         instance.DegradationsDocument.Should().BeNull();
     }
 
-    [Fact]
-    public void A_stored_document_without_the_apply_flag_reads_as_spec_entries()
-    {
-        var instance = Instance();
-        typeof(WorkloadInstance)
-            .GetProperty(nameof(WorkloadInstance.DegradationsDocument), BindingFlags.Instance | BindingFlags.Public)!
-            .SetValue(instance, System.Text.Json.JsonSerializer.Deserialize<WorkloadDegradationsDocument>(
-                """{"entries":[{"feature":"HttpHealth","reason":"ProviderUnsupported","message":"m"}]}""",
-                new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
-
-        instance.RecordApplyDegradations([Unbounded], Later);
-        instance.RecordDegradations(Spec("clean"), Later);
-
-        instance.GetDegradations().Should().Equal(Unbounded);
-    }
-
     private static WorkloadInstance Instance() => WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), "zwave", "gateway", At);
 
     private static WorkloadDesiredSpec Spec(string hash) => new()

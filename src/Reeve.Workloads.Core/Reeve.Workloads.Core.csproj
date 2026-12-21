@@ -25,7 +25,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Reeve.Workloads.Providers.Docker.IntegrationTests" />
-    <InternalsVisibleTo Include="Reeve.Workloads.Providers.Kubernetes" />
     <InternalsVisibleTo Include="Reeve.Workloads.Providers.Kubernetes.Tests" />
     <InternalsVisibleTo Include="Reeve.Workloads.Providers.Docker.Tests" />
     <InternalsVisibleTo Include="Reeve.Workloads.Core.Tests" />

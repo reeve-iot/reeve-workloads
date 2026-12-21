@@ -88,7 +88,7 @@ internal sealed class KubernetesWorkloadPreflightChecker
         checks.Add(CheckResourceQuotaRequests(spec, cluster));
         if (spec.UnsupportedPodPatch is not null && !settings.AllowUnsupportedOverrides)
         {
-            checks.Add(WorkloadDegradationPreflight.Check(KubernetesDegradations.PodPatchNotAllowed()));
+            checks.Add(PreflightCheck.ForDegradation(KubernetesDegradations.PodPatchNotAllowed()));
         }
 
         checks.Add(CheckArchAffinity(spec, cluster));
@@ -348,7 +348,7 @@ internal sealed class KubernetesWorkloadPreflightChecker
         }
 
         var decision = KubernetesResourceFill.Decide(
-            spec.Resources, KubernetesResourceFill.ReplicasOf(spec), cluster.ResourceConstraints);
+            spec.Resources, KubernetesResourceFill.PodSharesOf(spec), cluster.ResourceConstraints);
         if (decision.Refusal is { } refusal)
         {
             return PreflightCheck.Fail(
@@ -362,7 +362,7 @@ internal sealed class KubernetesWorkloadPreflightChecker
 
         if (decision.Degradation is { } degradation)
         {
-            return WorkloadDegradationPreflight.Check(degradation);
+            return PreflightCheck.ForDegradation(degradation);
         }
 
         return PreflightCheck.Pass(

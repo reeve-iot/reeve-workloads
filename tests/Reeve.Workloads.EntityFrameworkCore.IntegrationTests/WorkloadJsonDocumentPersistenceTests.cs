@@ -81,7 +81,52 @@ public sealed class WorkloadJsonDocumentPersistenceTests
         var loaded = await reader.WorkloadInstances.SingleAsync(row => row.Id == instance.Id);
 
         loaded.GetDegradations().Should().Equal(fromSpec, fromApply);
-        loaded.DegradationsDocument!.Entries.Select(entry => entry.AtApply).Should().Equal(false, true);
+        loaded.DegradationsDocument!.Entries.Select(entry => entry.AtApply).Should().Equal(null, true);
+    }
+
+    [Fact]
+    public async Task A_degradation_stored_without_the_apply_key_reads_back_as_an_entry_of_the_spec()
+    {
+        var store = await postgres.CreateStoreAsync();
+        var instance = WorkloadInstance.Create(Guid.NewGuid(), Guid.NewGuid(), "matter", "matter-server", Now);
+        var fromSpec = new Abstractions.Domain.DesiredSpec.WorkloadFeatureDegradation
+        {
+            Feature = Abstractions.Providers.WorkloadFeature.HttpHealth,
+            Reason = Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.ProviderUnsupported,
+            Message = "health follows the container's state",
+        };
+        var fromApply = new Abstractions.Domain.DesiredSpec.WorkloadFeatureDegradation
+        {
+            Feature = Abstractions.Providers.WorkloadFeature.UnboundedResources,
+            Reason = Abstractions.Domain.DesiredSpec.WorkloadDegradationReason.ResourceQuota,
+            Message = "the provider set requests.cpu 10m",
+        };
+        instance.RecordDegradations(DesiredSpecWith(fromSpec), Now);
+        await using (var writer = store.NewContext())
+        {
+            writer.WorkloadInstances.Add(instance);
+            await writer.SaveChangesAsync();
+        }
+
+        await using (var seeder = store.NewContext())
+        {
+            await seeder.Database.ExecuteSqlAsync($"""
+                UPDATE workloads.workload_instances
+                SET degradations_document = jsonb_set(degradations_document, ARRAY['Entries'], (
+                    SELECT jsonb_agg(entry.value - 'AtApply' ORDER BY entry.ordinality)
+                    FROM jsonb_array_elements(degradations_document -> 'Entries') WITH ORDINALITY AS entry(value, ordinality)))
+                WHERE id = {instance.Id}
+                """);
+        }
+
+        await using (var reader = store.NewContext())
+        {
+            var loaded = await reader.WorkloadInstances.SingleAsync(row => row.Id == instance.Id);
+            loaded.DegradationsDocument!.Entries.Should().ContainSingle().Which.AtApply.Should().BeNull();
+            loaded.RecordApplyDegradations([fromApply], Now);
+            loaded.RecordDegradations(DesiredSpecWith(fromSpec), Now);
+            loaded.GetDegradations().Should().Equal(fromSpec, fromApply);
+        }
     }
 
     private static Abstractions.Domain.DesiredSpec.WorkloadDesiredSpec DesiredSpecWith(

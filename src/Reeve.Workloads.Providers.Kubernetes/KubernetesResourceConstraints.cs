@@ -16,7 +16,7 @@ internal enum FillResource
 
 internal sealed record QuotaTracking(long Hard, long Used)
 {
-    public long Room => Math.Max(0, Hard - Used);
+    public long RoomWith(long ownUsage) => Math.Clamp(Hard - Used + ownUsage, 0, Hard);
 }
 
 internal sealed record ClusterResourceQuota
@@ -33,4 +33,8 @@ internal sealed record NamespaceResourceConstraints
     public IReadOnlyList<ClusterResourceQuota> Quotas { get; init; } = [];
 
     public IReadOnlySet<FillResource> LimitRangeDefaults { get; init; } = new HashSet<FillResource>();
+
+    public IReadOnlyDictionary<FillResource, long> OwnUsage { get; init; } = new Dictionary<FillResource, long>();
+
+    public long OwnUsageOf(FillResource resource) => OwnUsage.TryGetValue(resource, out var value) ? value : 0;
 }

@@ -413,5 +413,9 @@ public sealed class KubernetesWorkloadProviderProbeTests
 
         public Task<NamespaceResourceConstraints?> ReadResourceConstraintsAsync(IKubernetes client, string @namespace, CancellationToken ct)
             => Task.FromResult<NamespaceResourceConstraints?>(NamespaceResourceConstraints.None);
+
+        public Task<IReadOnlyDictionary<FillResource, long>> ReadOwnResourceUsageAsync(
+            IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> instanceSelector, CancellationToken ct)
+            => Task.FromResult<IReadOnlyDictionary<FillResource, long>>(new Dictionary<FillResource, long>());
     }
 }

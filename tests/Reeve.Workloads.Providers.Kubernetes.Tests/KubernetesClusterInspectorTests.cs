@@ -42,8 +42,12 @@ public sealed class KubernetesClusterInspectorTests
         Func<V1Namespace>? ns = null,
         Func<V1StorageClassList>? storageClasses = null,
         Func<V1ResourceQuotaList>? quotas = null,
-        Func<VersionInfo>? version = null) : KubernetesClusterInspector
+        Func<VersionInfo>? version = null,
+        Func<V1PodList>? pods = null) : KubernetesClusterInspector
     {
+        internal override Task<V1PodList> ReadPodsRawAsync(IKubernetes client, string @namespace, string labelSelector, CancellationToken ct)
+            => pods is null ? throw new HttpRequestException("pods are not readable") : Task.FromResult(pods());
+
         internal override Task<V1NodeList> ReadNodesRawAsync(IKubernetes client, CancellationToken ct)
             => Task.FromResult((nodes ?? (() => new V1NodeList { Items = new List<V1Node>() }))());
 
@@ -461,5 +465,80 @@ public sealed class KubernetesClusterInspectorTests
         var r = await inspector.InspectAsync(AnyClient(), Namespace, CancellationToken.None);
 
         r.NamespaceHasResourceQuotaRequiringRequests.Should().BeFalse();
+    }
+
+    private static V1Container Container(string name, string? requestsCpu, string? limitsMemory) => new()
+    {
+        Name = name,
+        Resources = new V1ResourceRequirements
+        {
+            Requests = requestsCpu is null ? null : new Dictionary<string, ResourceQuantity> { ["cpu"] = new(requestsCpu) },
+            Limits = limitsMemory is null ? null : new Dictionary<string, ResourceQuantity> { ["memory"] = new(limitsMemory) },
+        },
+    };
+
+    private static V1Pod Pod(string phase, IList<V1Container> containers, IList<V1Container>? init = null) => new()
+    {
+        Status = new V1PodStatus { Phase = phase },
+        Spec = new V1PodSpec { Containers = containers, InitContainers = init },
+    };
+
+    [Fact]
+    public async Task The_usage_of_the_instance_counts_the_pods_that_are_not_finished_and_asks_for_its_selector()
+    {
+        string? asked = null;
+        var inspector = new SelectorRecordingInspector(
+            () => new V1PodList
+            {
+                Items =
+                [
+                    Pod("Running", [Container("a", "250m", "256Mi"), Container("b", "100m", "128Mi")]),
+                    Pod("Pending", [Container("a", "250m", "256Mi")]),
+                    Pod("Succeeded", [Container("a", "1", "1Gi")]),
+                    Pod("Failed", [Container("a", "1", "1Gi")]),
+                ],
+            },
+            selector => asked = selector);
+
+        var usage = await inspector.ReadOwnResourceUsageAsync(
+            AnyClient(), Namespace, new Dictionary<string, string> { ["app.kubernetes.io/instance"] = "abc" }, CancellationToken.None);
+
+        asked.Should().Be("app.kubernetes.io/instance=abc");
+        usage[FillResource.RequestsCpu].Should().Be(600);
+        usage[FillResource.LimitsMemory].Should().Be(640L * 1024 * 1024);
+    }
+
+    [Fact]
+    public async Task A_pod_counts_the_larger_of_its_containers_and_its_biggest_init_container()
+    {
+        var inspector = new FakeInspector(pods: () => new V1PodList
+        {
+            Items = [Pod("Running", [Container("a", "100m", null)], [Container("init", "500m", null), Container("init2", "200m", null)])],
+        });
+
+        var usage = await inspector.ReadOwnResourceUsageAsync(
+            AnyClient(), Namespace, new Dictionary<string, string> { ["k"] = "v" }, CancellationToken.None);
+
+        usage[FillResource.RequestsCpu].Should().Be(500);
+    }
+
+    [Fact]
+    public async Task Pods_that_cannot_be_read_count_as_no_usage()
+    {
+        var inspector = new FakeInspector();
+
+        var usage = await inspector.ReadOwnResourceUsageAsync(
+            AnyClient(), Namespace, new Dictionary<string, string> { ["k"] = "v" }, CancellationToken.None);
+
+        usage.Should().BeEmpty();
+    }
+
+    private sealed class SelectorRecordingInspector(Func<V1PodList> pods, Action<string> onSelector) : KubernetesClusterInspector
+    {
+        internal override Task<V1PodList> ReadPodsRawAsync(IKubernetes client, string @namespace, string labelSelector, CancellationToken ct)
+        {
+            onSelector(labelSelector);
+            return Task.FromResult(pods());
+        }
     }
 }

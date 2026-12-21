@@ -550,8 +550,8 @@ public sealed class WorkloadInstance
     {
         var replacement = degradations.Select(degradation => WorkloadDocumentMapper.Degradation(degradation, atApply)).ToList();
         var stored = DegradationsDocument is { Unreadable: false } document ? document.Entries : [];
-        var kept = stored.Where(entry => entry.AtApply != atApply).ToList();
-        var current = stored.Where(entry => entry.AtApply == atApply).ToList();
+        var kept = stored.Where(entry => (entry.AtApply == true) != atApply).ToList();
+        var current = stored.Where(entry => (entry.AtApply == true) == atApply).ToList();
         if (DegradationsDocument is not { Unreadable: true } && current.SequenceEqual(replacement, SpecDegradationDocumentComparer.Instance))
         {
             return;
@@ -571,9 +571,9 @@ public sealed class WorkloadInstance
                 && string.Equals(x.Feature, y.Feature, StringComparison.Ordinal)
                 && string.Equals(x.Reason, y.Reason, StringComparison.Ordinal)
                 && string.Equals(x.Message, y.Message, StringComparison.Ordinal)
-                && x.AtApply == y.AtApply;
+                && (x.AtApply == true) == (y.AtApply == true);
 
-        public int GetHashCode(SpecDegradationDocument obj) => HashCode.Combine(obj.Feature, obj.Reason, obj.Message, obj.AtApply);
+        public int GetHashCode(SpecDegradationDocument obj) => HashCode.Combine(obj.Feature, obj.Reason, obj.Message, obj.AtApply == true);
     }
 
     /// <summary>The features the desired spec last recorded for this instance falls back from, then what the provider

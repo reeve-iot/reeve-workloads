@@ -256,6 +256,16 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
             constraints = await _clusterInspector
                 .ReadResourceConstraintsAsync(run.Client, run.Namespace, cancellationToken)
                 .ConfigureAwait(false);
+            if (constraints is { Quotas.Count: > 0 })
+            {
+                constraints = constraints with
+                {
+                    OwnUsage = await _clusterInspector
+                        .ReadOwnResourceUsageAsync(
+                            run.Client, run.Namespace, KubernetesWorkloadRenderer.InstanceSelector(run.Spec).AsReadOnly(), cancellationToken)
+                        .ConfigureAwait(false),
+                };
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -272,7 +282,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
             return null;
         }
 
-        var decision = KubernetesResourceFill.Decide(run.Spec.Resources, KubernetesResourceFill.ReplicasOf(run.Spec), constraints);
+        var decision = KubernetesResourceFill.Decide(run.Spec.Resources, KubernetesResourceFill.PodSharesOf(run.Spec), constraints);
         if (decision.Refusal is { } refusal)
         {
             return WorkloadApplyResult.Failed(WorkloadApplyReason.Rejected, refusal);
@@ -816,6 +826,17 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
             inspection = KubernetesClusterInspection.Unreachable(ex.Message);
         }
 
+        if (client is not null && inspection.ResourceConstraints.Quotas.Count > 0)
+        {
+            inspection = inspection with
+            {
+                ResourceConstraints = inspection.ResourceConstraints with
+                {
+                    OwnUsage = await ReadOwnUsageOrNoneAsync(client, ns, spec, cancellationToken).ConfigureAwait(false),
+                },
+            };
+        }
+
         var result = _preflightChecker.Check(spec, settings, inspection);
 
         if (spec.Kind != WorkloadKind.ScanPerNode || client is null || result.HasBlockingError)
@@ -848,6 +869,26 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
                 "Cluster nodes could not be enumerated for the scan-per-node run — the Ready-node read failed (likely a 403 on cluster-scoped nodes). Grant the read-only ClusterRole so nodes can be listed.",
                 fixSnippet: "Grant the backend ServiceAccount cluster-scoped read on nodes (bind the optional read-only ClusterRole)."));
             return result with { Checks = checks };
+        }
+    }
+
+    private async Task<IReadOnlyDictionary<FillResource, long>> ReadOwnUsageOrNoneAsync(
+        IKubernetes client, string ns, WorkloadDesiredSpec spec, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _clusterInspector
+                .ReadOwnResourceUsageAsync(client, ns, KubernetesWorkloadRenderer.InstanceSelector(spec).AsReadOnly(), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Preflight could not read the pods the instance already runs; judging the quota without them.");
+            return new Dictionary<FillResource, long>();
         }
     }
 

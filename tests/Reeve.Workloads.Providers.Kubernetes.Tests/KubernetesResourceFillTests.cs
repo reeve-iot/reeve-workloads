@@ -1,8 +1,12 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using AwesomeAssertions;
 using k8s.Models;
+using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Providers;
+using Reeve.Workloads.Abstractions.Contracts;
 using Xunit;
 
 namespace Reeve.Workloads.Providers.Kubernetes.Tests;
@@ -26,6 +30,23 @@ public sealed class KubernetesResourceFillTests
     private static ResourceFillDecision Decide(
         ResolvedResources? declared, int replicas, params ClusterResourceQuota[] quotas)
         => KubernetesResourceFill.Decide(declared, replicas, Constraints(quotas));
+
+    private static WorkloadDesiredSpec ServiceSpec() => new()
+    {
+        GroupInstanceId = Guid.NewGuid(),
+        GroupId = "com.reeve.matter",
+        WorkloadId = "matter",
+        InstanceId = Guid.NewGuid(),
+        Inst8 = "11111111",
+        Provider = KubernetesProvider.Id,
+        ResourceName = "reeve-matter",
+        SecretName = "reeve-matter",
+        Labels = new Dictionary<string, string>(),
+        Image = "ghcr.io/reeve/matter@sha256:" + new string('a', 64),
+        Kind = WorkloadKind.Service,
+        Health = new WorkloadHealth { Mode = WorkloadHealthMode.Container },
+        SpecHash = "hash",
+    };
 
     [Fact]
     public void No_quota_fills_nothing_and_records_nothing()
@@ -292,6 +313,186 @@ public sealed class KubernetesResourceFillTests
             ],
         });
 
-        covered.Should().BeEquivalentTo([FillResource.LimitsMemory, FillResource.RequestsCpu]);
+        covered.Should().BeEquivalentTo([FillResource.LimitsMemory, FillResource.RequestsMemory, FillResource.RequestsCpu]);
+    }
+
+    [Fact]
+    public void A_limit_range_default_without_a_default_request_covers_the_request_and_one_with_it_covers_only_what_it_names()
+    {
+        var covered = KubernetesClusterInspector.MapLimitRangeDefaults(new V1LimitRangeList
+        {
+            Items =
+            [
+                new V1LimitRange
+                {
+                    Spec = new V1LimitRangeSpec
+                    {
+                        Limits =
+                        [
+                            new V1LimitRangeItem
+                            {
+                                Type = "Container",
+                                DefaultProperty = new Dictionary<string, ResourceQuantity>
+                                {
+                                    ["cpu"] = new("1"),
+                                    ["memory"] = new("1Gi"),
+                                },
+                                DefaultRequest = new Dictionary<string, ResourceQuantity> { ["cpu"] = new("100m") },
+                            },
+                        ],
+                    },
+                },
+            ],
+        });
+
+        covered.Should().BeEquivalentTo(
+            [FillResource.LimitsCpu, FillResource.LimitsMemory, FillResource.RequestsCpu, FillResource.RequestsMemory]);
+    }
+
+    [Fact]
+    public void A_limit_range_default_alone_covers_a_quota_on_requests()
+    {
+        var covered = KubernetesClusterInspector.MapLimitRangeDefaults(new V1LimitRangeList
+        {
+            Items =
+            [
+                new V1LimitRange
+                {
+                    Spec = new V1LimitRangeSpec
+                    {
+                        Limits =
+                        [
+                            new V1LimitRangeItem
+                            {
+                                Type = "Container",
+                                DefaultProperty = new Dictionary<string, ResourceQuantity> { ["memory"] = new("512Mi") },
+                            },
+                        ],
+                    },
+                },
+            ],
+        });
+
+        var decision = KubernetesResourceFill.Decide(
+            null, 1, new NamespaceResourceConstraints
+            {
+                Quotas = [Quota("q", (FillResource.RequestsMemory, Gi, 0), (FillResource.LimitsMemory, Gi, 0))],
+                LimitRangeDefaults = covered,
+            });
+
+        decision.Fills.Should().BeEmpty();
+        decision.Degradation.Should().BeNull();
+    }
+
+    [Fact]
+    public void A_quota_on_limits_only_fills_the_request_too_so_the_cluster_does_not_pin_it_to_the_limit()
+    {
+        var decision = Decide(null, 1, Quota("q", (FillResource.LimitsCpu, 4000, 0), (FillResource.LimitsMemory, 4 * Gi, 0)));
+
+        decision.Fills.Should().Contain(new KeyValuePair<FillResource, long>(FillResource.RequestsCpu, 10))
+            .And.Contain(new KeyValuePair<FillResource, long>(FillResource.RequestsMemory, 32 * Mi))
+            .And.Contain(new KeyValuePair<FillResource, long>(FillResource.LimitsCpu, 1000))
+            .And.Contain(new KeyValuePair<FillResource, long>(FillResource.LimitsMemory, Gi));
+        decision.Degradation!.Message.Should().Contain("requests.cpu 10m").And.Contain("requests.memory 32Mi");
+    }
+
+    [Fact]
+    public void A_quota_on_limits_only_leaves_a_request_the_workload_declares_or_a_limit_range_covers()
+    {
+        var declared = Decide(
+            new ResolvedResources { RequestsMemory = "64Mi" }, 1, Quota("q", (FillResource.LimitsMemory, 4 * Gi, 0)));
+        var covered = KubernetesResourceFill.Decide(
+            null,
+            1,
+            Constraints([Quota("q", (FillResource.LimitsMemory, 4 * Gi, 0))], FillResource.RequestsMemory));
+
+        declared.Fills.Keys.Should().BeEquivalentTo([FillResource.LimitsMemory]);
+        covered.Fills.Keys.Should().BeEquivalentTo([FillResource.LimitsMemory]);
+    }
+
+    [Fact]
+    public void A_quota_on_limits_that_cannot_hold_the_default_request_is_a_refusal()
+    {
+        var decision = Decide(null, 1, Quota("q", (FillResource.LimitsMemory, 16 * Mi, 0)));
+
+        decision.Refusal.Should().Contain("'q'").And.Contain("limits.memory");
+    }
+
+    [Fact]
+    public void The_pods_the_instance_already_runs_are_returned_to_the_room_so_a_second_apply_decides_what_the_first_did()
+    {
+        var first = KubernetesResourceFill.Decide(null, 1, Constraints([Quota("q", (FillResource.LimitsMemory, Gi, 0))]));
+        var second = KubernetesResourceFill.Decide(
+            null,
+            1,
+            Constraints([Quota("q", (FillResource.LimitsMemory, Gi, Gi))]) with
+            {
+                OwnUsage = new Dictionary<FillResource, long> { [FillResource.LimitsMemory] = Gi },
+            });
+
+        first.Refusal.Should().BeNull();
+        second.Refusal.Should().BeNull();
+        second.Fills.Should().BeEquivalentTo(first.Fills);
+    }
+
+    [Fact]
+    public void A_quota_of_one_and_a_half_Gi_gives_the_same_limit_on_every_apply()
+    {
+        var quota = Quota("q", (FillResource.LimitsMemory, 1536 * Mi, 0));
+        var first = KubernetesResourceFill.Decide(null, 1, Constraints([quota]));
+        var usedByFirst = first.Fills[FillResource.LimitsMemory];
+        var again = KubernetesResourceFill.Decide(
+            null,
+            1,
+            Constraints([Quota("q", (FillResource.LimitsMemory, 1536 * Mi, usedByFirst))]) with
+            {
+                OwnUsage = new Dictionary<FillResource, long> { [FillResource.LimitsMemory] = usedByFirst },
+            });
+
+        again.Fills.Should().BeEquivalentTo(first.Fills);
+    }
+
+    [Fact]
+    public void Pods_of_other_workloads_still_count_against_the_room()
+    {
+        var decision = KubernetesResourceFill.Decide(
+            null,
+            1,
+            Constraints([Quota("q", (FillResource.LimitsMemory, Gi, 768 * Mi))]) with
+            {
+                OwnUsage = new Dictionary<FillResource, long> { [FillResource.LimitsMemory] = 256 * Mi },
+            });
+
+        decision.Fills[FillResource.LimitsMemory].Should().Be(512 * Mi);
+    }
+
+    [Fact]
+    public void A_rolling_service_shares_the_room_between_its_replicas_and_the_surge_pod()
+    {
+        var spec = ServiceSpec() with { Replicas = 3 };
+
+        KubernetesResourceFill.PodSharesOf(spec).Should().Be(3 + KubernetesWorkloadRenderer.RollingMaxSurge);
+        KubernetesResourceFill.Decide(null, KubernetesResourceFill.PodSharesOf(spec), Constraints([Quota("q", (FillResource.LimitsMemory, 2 * Gi, 0))]))
+            .Fills[FillResource.LimitsMemory].Should().Be(512 * Mi);
+    }
+
+    [Fact]
+    public void A_single_replica_service_and_a_per_node_workload_keep_the_whole_room()
+    {
+        KubernetesResourceFill.PodSharesOf(ServiceSpec()).Should().Be(1);
+        KubernetesResourceFill.PodSharesOf(ServiceSpec() with { Kind = WorkloadKind.SingleNode }).Should().Be(1);
+        KubernetesResourceFill.PodSharesOf(ServiceSpec() with { Kind = WorkloadKind.PerNode }).Should().Be(1);
+    }
+
+    [Fact]
+    public void A_scan_shares_the_room_between_its_nodes()
+    {
+        var scan = ServiceSpec() with { Kind = WorkloadKind.ScanPerNode, ScanReadyNodeNames = ["a", "b", "c", "d"] };
+
+        KubernetesResourceFill.PodSharesOf(scan).Should().Be(4);
+        KubernetesResourceFill.PodSharesOf(scan with { ScanReadyNodeNames = null }).Should().Be(1);
+        KubernetesResourceFill.PodSharesOf(scan with { ScanReadyNodeNames = [] }).Should().Be(1);
+        KubernetesResourceFill.Decide(null, 4, Constraints([Quota("q", (FillResource.LimitsMemory, 2 * Gi, 0))]))
+            .Fills[FillResource.LimitsMemory].Should().Be(512 * Mi);
     }
 }

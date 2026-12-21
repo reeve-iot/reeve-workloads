@@ -80,7 +80,7 @@ internal static partial class WorkloadDocumentMapper
         Feature = degradation.Feature.ToString(),
         Reason = degradation.Reason.ToString(),
         Message = degradation.Message,
-        AtApply = atApply,
+        AtApply = atApply ? true : null,
     };
 
     public static WorkloadParameterMapDocument ParameterMap(
