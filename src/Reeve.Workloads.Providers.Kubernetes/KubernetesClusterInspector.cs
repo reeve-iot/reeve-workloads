@@ -48,12 +48,14 @@ internal class KubernetesClusterInspector : IKubernetesClusterInspector
         }
 
         var quota = await ReadAsync(
-            async () => (bool?)AnyQuotaRequiresRequests(await ReadResourceQuotasRawAsync(client, @namespace, ct).ConfigureAwait(false)),
+            async () => MapQuotas(await ReadResourceQuotasRawAsync(client, @namespace, ct).ConfigureAwait(false)),
             ct).ConfigureAwait(false);
         if (Terminal(quota) is { } t4)
         {
             return t4;
         }
+
+        var limitRanges = await ReadLimitRangeDefaultsAsync(client, @namespace, ct).ConfigureAwait(false);
 
         var version = await ReadAsync(
             () => ReadServerVersionAsync(client, ct),
@@ -72,10 +74,45 @@ internal class KubernetesClusterInspector : IKubernetesClusterInspector
             NamespacePsaAvailable = psa.Available,
             StorageClasses = storageClasses.Value ?? [],
             StorageClassesAvailable = storageClasses.Available,
-            NamespaceHasResourceQuotaRequiringRequests = quota.Available && (quota.Value ?? false),
+            NamespaceHasResourceQuotaRequiringRequests = quota.Available && (quota.Value?.Count ?? 0) > 0,
             ResourceQuotaAvailable = quota.Available,
+            ResourceConstraints = new NamespaceResourceConstraints
+            {
+                Quotas = quota.Available ? quota.Value ?? [] : [],
+                LimitRangeDefaults = limitRanges,
+            },
             ServerVersion = version.Available ? version.Value : null,
         };
+    }
+
+    public async Task<NamespaceResourceConstraints?> ReadResourceConstraintsAsync(
+        IKubernetes client, string @namespace, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentException.ThrowIfNullOrWhiteSpace(@namespace);
+
+        var quota = await ReadAsync(
+            async () => MapQuotas(await ReadResourceQuotasRawAsync(client, @namespace, ct).ConfigureAwait(false)),
+            ct).ConfigureAwait(false);
+        if (!quota.Available)
+        {
+            return null;
+        }
+
+        return new NamespaceResourceConstraints
+        {
+            Quotas = quota.Value ?? [],
+            LimitRangeDefaults = await ReadLimitRangeDefaultsAsync(client, @namespace, ct).ConfigureAwait(false),
+        };
+    }
+
+    private async Task<IReadOnlySet<FillResource>> ReadLimitRangeDefaultsAsync(
+        IKubernetes client, string @namespace, CancellationToken ct)
+    {
+        var limitRanges = await ReadAsync(
+            async () => MapLimitRangeDefaults(await ReadLimitRangesRawAsync(client, @namespace, ct).ConfigureAwait(false)),
+            ct).ConfigureAwait(false);
+        return limitRanges.Available ? limitRanges.Value ?? new HashSet<FillResource>() : new HashSet<FillResource>();
     }
 
     private static KubernetesClusterInspection? Terminal<T>(in ReadOutcome<T> outcome) => outcome.Failure switch
@@ -153,6 +190,9 @@ internal class KubernetesClusterInspector : IKubernetesClusterInspector
 
     internal virtual Task<V1ResourceQuotaList> ReadResourceQuotasRawAsync(IKubernetes client, string @namespace, CancellationToken ct)
         => client.CoreV1.ListNamespacedResourceQuotaAsync(@namespace, cancellationToken: ct);
+
+    internal virtual Task<V1LimitRangeList> ReadLimitRangesRawAsync(IKubernetes client, string @namespace, CancellationToken ct)
+        => client.CoreV1.ListNamespacedLimitRangeAsync(@namespace, cancellationToken: ct);
 
     internal virtual Task<VersionInfo> ReadServerVersionRawAsync(IKubernetes client, CancellationToken ct)
         => client.Version.GetCodeAsync(ct);
@@ -307,30 +347,83 @@ internal class KubernetesClusterInspector : IKubernetesClusterInspector
             .ToList();
     }
 
-    private static bool AnyQuotaRequiresRequests(V1ResourceQuotaList quotaList)
+    internal static IReadOnlyList<ClusterResourceQuota> MapQuotas(V1ResourceQuotaList quotaList)
     {
-        var items = quotaList?.Items;
-        if (items is null || items.Count == 0)
+        var quotas = new List<ClusterResourceQuota>();
+        foreach (var quota in quotaList?.Items ?? [])
         {
-            return false;
-        }
-
-        foreach (var quota in items)
-        {
-            var hard = quota.Spec?.Hard;
+            var hard = quota.Status?.Hard ?? quota.Spec?.Hard;
             if (hard is null)
             {
                 continue;
             }
 
-            if (hard.ContainsKey("requests.cpu") || hard.ContainsKey("requests.memory") ||
-                hard.ContainsKey("limits.cpu") || hard.ContainsKey("limits.memory") ||
-                hard.ContainsKey("cpu") || hard.ContainsKey("memory"))
+            var used = quota.Status?.Used;
+            var tracked = new Dictionary<FillResource, QuotaTracking>();
+            foreach (var (key, resource) in QuotaKeys)
             {
-                return true;
+                if (hard.TryGetValue(key, out var hardValue))
+                {
+                    var usedValue = used is not null && used.TryGetValue(key, out var current) ? current : null;
+                    tracked[resource] = new QuotaTracking(Units(resource, hardValue), usedValue is null ? 0 : Units(resource, usedValue));
+                }
+            }
+
+            if (tracked.Count > 0)
+            {
+                quotas.Add(new ClusterResourceQuota { Name = quota.Metadata?.Name ?? string.Empty, Tracked = tracked });
             }
         }
 
-        return false;
+        return quotas;
     }
+
+    internal static IReadOnlySet<FillResource> MapLimitRangeDefaults(V1LimitRangeList limitRanges)
+    {
+        var covered = new HashSet<FillResource>();
+        foreach (var item in (limitRanges?.Items ?? []).SelectMany(range => range.Spec?.Limits ?? []))
+        {
+            if (!string.Equals(item.Type, "Container", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            Cover(covered, item.DefaultProperty, FillResource.LimitsCpu, FillResource.LimitsMemory);
+            Cover(covered, item.DefaultRequest, FillResource.RequestsCpu, FillResource.RequestsMemory);
+        }
+
+        return covered;
+    }
+
+    private static void Cover(
+        HashSet<FillResource> covered, IDictionary<string, ResourceQuantity>? defaults, FillResource cpu, FillResource memory)
+    {
+        if (defaults is null)
+        {
+            return;
+        }
+
+        if (defaults.ContainsKey("cpu"))
+        {
+            covered.Add(cpu);
+        }
+
+        if (defaults.ContainsKey("memory"))
+        {
+            covered.Add(memory);
+        }
+    }
+
+    private static readonly (string Key, FillResource Resource)[] QuotaKeys =
+    [
+        ("cpu", FillResource.RequestsCpu),
+        ("memory", FillResource.RequestsMemory),
+        ("requests.cpu", FillResource.RequestsCpu),
+        ("requests.memory", FillResource.RequestsMemory),
+        ("limits.cpu", FillResource.LimitsCpu),
+        ("limits.memory", FillResource.LimitsMemory),
+    ];
+
+    private static long Units(FillResource resource, ResourceQuantity quantity)
+        => (long)Math.Ceiling(quantity.ToDecimal() * (resource is FillResource.RequestsCpu or FillResource.LimitsCpu ? 1000m : 1m));
 }

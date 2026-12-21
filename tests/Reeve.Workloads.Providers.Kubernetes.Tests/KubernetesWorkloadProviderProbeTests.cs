@@ -410,5 +410,8 @@ public sealed class KubernetesWorkloadProviderProbeTests
             LastNamespace = @namespace;
             return Task.FromResult(inspection);
         }
+
+        public Task<NamespaceResourceConstraints?> ReadResourceConstraintsAsync(IKubernetes client, string @namespace, CancellationToken ct)
+            => Task.FromResult<NamespaceResourceConstraints?>(NamespaceResourceConstraints.None);
     }
 }

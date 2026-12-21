@@ -125,7 +125,8 @@ public sealed class KubernetesWorkloadProviderTests
         IKubernetesClientFactory? clientFactory = null,
         IWorkloadImageRegistryCredentialResolver? imagePullResolver = null,
         ILogger<KubernetesWorkloadProvider>? logger = null,
-        string? podNamespace = null)
+        string? podNamespace = null,
+        NamespaceResourceConstraints? constraints = null)
         => new(
             clientFactory ?? new FakeClientFactory(),
             objectClient,
@@ -133,7 +134,7 @@ public sealed class KubernetesWorkloadProviderTests
             new UnsupportedPodPatchApplier(),
             new KubernetesPatchRevalidator(),
             logReader ?? new FakeLogReader(),
-            new FakeClusterInspector(),
+            new FakeClusterInspector(constraints),
             new KubernetesWorkloadPreflightChecker(),
             ScopeFactoryFor(settings ?? new FakeSettingsService(), credentials, imagePullResolver),
             new KubernetesNamespaceResolver(new InClusterEnvironment(_ => true, InClusterEnvironment.ServiceAccountTokenPath, () => podNamespace), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()),
@@ -881,23 +882,29 @@ public sealed class KubernetesWorkloadProviderTests
     }
 
     [Fact]
-    public async Task Apply_with_patch_and_toggle_off_is_rejected_with_no_ssa()
+    public async Task Apply_with_patch_and_toggle_off_skips_the_patch_and_records_the_installation_setting()
     {
         var objectClient = new FakeObjectClient();
         var settings = new FakeSettingsService { AllowUnsupportedOverrides = false };
         var provider = Build(objectClient, new RecordingCredentialPort(), settings);
 
-        var patch = new UnsupportedPodPatchSpec { PatchJson = """[{"op":"add","path":"/metadata/annotations/foo","value":"bar"}]""" };
+        var patch = new UnsupportedPodPatchSpec
+        {
+            PatchJson = """[{"op":"add","path":"/spec/template/spec/terminationGracePeriodSeconds","value":45}]""",
+        };
         var result = await provider.ApplyAsync(Spec(patch: patch, network: NetworkWithPorts()), progress: null);
 
-        result.Succeeded.Should().BeFalse();
-        result.Reason.Should().Be(WorkloadApplyReason.Rejected);
-        result.Message.Should().Contain("allowUnsupportedOverrides");
-        objectClient.AppliedKinds.Should().BeEmpty();
+        result.Succeeded.Should().BeTrue();
+        objectClient.AppliedKinds.Should().Contain(KubernetesObjectKind.Deployment);
+        objectClient.LastDeploymentManifest.Should().NotContain("terminationGracePeriodSeconds");
+        var degradation = result.Degradations.Should().ContainSingle().Subject;
+        degradation.Feature.Should().Be(WorkloadFeature.PodPatch);
+        degradation.Reason.Should().Be(WorkloadDegradationReason.InstallationSetting);
+        degradation.Message.Should().Contain("allowUnsupportedOverrides");
     }
 
     [Fact]
-    public async Task Apply_with_escalating_patch_and_toggle_on_is_rejected_and_not_applied()
+    public async Task Apply_with_escalating_patch_and_toggle_on_applies_the_unpatched_object_and_records_the_escalation()
     {
         var objectClient = new FakeObjectClient();
         var settings = new FakeSettingsService { AllowUnsupportedOverrides = true };
@@ -905,14 +912,88 @@ public sealed class KubernetesWorkloadProviderTests
 
         var patch = new UnsupportedPodPatchSpec
         {
-            PatchJson = """[{"op":"add","path":"/spec/template/spec/containers/0/securityContext","value":{"privileged":true}}]""",
+            PatchJson = """[{"op":"add","path":"/spec/template/spec/containers/0/securityContext","value":{"privileged":true}},{"op":"add","path":"/spec/template/spec/terminationGracePeriodSeconds","value":45}]""",
         };
 
         var result = await provider.ApplyAsync(Spec(patch: patch), progress: null);
 
+        result.Succeeded.Should().BeTrue();
+        objectClient.LastDeploymentManifest.Should().NotContain("terminationGracePeriodSeconds").And.NotContain("\"privileged\":true");
+        var degradation = result.Degradations.Should().ContainSingle().Subject;
+        degradation.Feature.Should().Be(WorkloadFeature.PodPatch);
+        degradation.Reason.Should().Be(WorkloadDegradationReason.Escalation);
+        degradation.Message.Should().Contain("would grant more than its declared privileges").And.Contain("privileged");
+    }
+
+    [Fact]
+    public async Task Apply_without_a_quota_returns_no_degradations()
+    {
+        var provider = Build(new FakeObjectClient(), new RecordingCredentialPort());
+
+        var result = await provider.ApplyAsync(Spec(), progress: null);
+
+        result.Succeeded.Should().BeTrue();
+        result.Degradations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Apply_under_a_quota_fills_the_missing_resources_and_records_the_degradation()
+    {
+        var objectClient = new FakeObjectClient();
+        var constraints = new NamespaceResourceConstraints
+        {
+            Quotas =
+            [
+                new ClusterResourceQuota
+                {
+                    Name = "compute",
+                    Tracked = new Dictionary<FillResource, QuotaTracking>
+                    {
+                        [FillResource.RequestsCpu] = new(4000, 0),
+                        [FillResource.LimitsMemory] = new(3L * 1024 * 1024 * 1024, 0),
+                    },
+                },
+            ],
+        };
+        var provider = Build(objectClient, new RecordingCredentialPort(), constraints: constraints);
+
+        var result = await provider.ApplyAsync(Spec(), progress: null);
+
+        result.Succeeded.Should().BeTrue();
+        using var manifest = System.Text.Json.JsonDocument.Parse(objectClient.LastDeploymentManifest!);
+        var resources = manifest.RootElement.GetProperty("spec").GetProperty("template").GetProperty("spec")
+            .GetProperty("containers")[0].GetProperty("resources");
+        resources.GetProperty("requests").GetProperty("cpu").GetString().Should().Be("10m");
+        resources.GetProperty("limits").GetProperty("memory").GetString().Should().Be("1Gi");
+        resources.GetProperty("requests").TryGetProperty("memory", out _).Should().BeFalse();
+        var degradation = result.Degradations.Should().ContainSingle().Subject;
+        degradation.Feature.Should().Be(WorkloadFeature.UnboundedResources);
+        degradation.Reason.Should().Be(WorkloadDegradationReason.ResourceQuota);
+        degradation.Message.Should().Contain("compute");
+    }
+
+    [Fact]
+    public async Task Apply_under_a_quota_with_no_room_is_rejected_and_not_applied()
+    {
+        var objectClient = new FakeObjectClient();
+        var constraints = new NamespaceResourceConstraints
+        {
+            Quotas =
+            [
+                new ClusterResourceQuota
+                {
+                    Name = "compute",
+                    Tracked = new Dictionary<FillResource, QuotaTracking> { [FillResource.RequestsMemory] = new(1024, 1000) },
+                },
+            ],
+        };
+        var provider = Build(objectClient, new RecordingCredentialPort(), constraints: constraints);
+
+        var result = await provider.ApplyAsync(Spec(), progress: null);
+
         result.Succeeded.Should().BeFalse();
         result.Reason.Should().Be(WorkloadApplyReason.Rejected);
-        result.Message.Should().Contain("escalates beyond the desired spec's resolved privileges");
+        result.Message.Should().Contain("compute").And.Contain("requests.memory");
         objectClient.AppliedKinds.Should().BeEmpty();
     }
 
@@ -1890,10 +1971,13 @@ public sealed class KubernetesWorkloadProviderTests
             => throw new NotSupportedException();
     }
 
-    private sealed class FakeClusterInspector : IKubernetesClusterInspector
+    private sealed class FakeClusterInspector(NamespaceResourceConstraints? constraints = null) : IKubernetesClusterInspector
     {
         public Task<KubernetesClusterInspection> InspectAsync(IKubernetes client, string @namespace, CancellationToken ct)
             => Task.FromResult(new KubernetesClusterInspection { ApiReachable = true });
+
+        public Task<NamespaceResourceConstraints?> ReadResourceConstraintsAsync(IKubernetes client, string @namespace, CancellationToken ct)
+            => Task.FromResult<NamespaceResourceConstraints?>(constraints ?? NamespaceResourceConstraints.None);
     }
 
     private sealed class FakeLogReader : IKubernetesLogReader

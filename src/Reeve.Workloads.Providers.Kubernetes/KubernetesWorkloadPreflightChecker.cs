@@ -5,6 +5,7 @@ using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Providers;
+using Reeve.Workloads.Core.Providers;
 
 namespace Reeve.Workloads.Providers.Kubernetes;
 
@@ -73,7 +74,7 @@ internal sealed class KubernetesWorkloadPreflightChecker
                         ApiReachableId,
                         PreflightSeverity.Error,
                         msg,
-                        fixSnippet: "Verify the backend ServiceAccount can reach the API server (in-cluster config / kubeconfig) and that RBAC allows list/get on nodes, namespaces, storageclasses and resourcequotas."),
+                        fixSnippet: "Verify the backend ServiceAccount can reach the API server (in-cluster config / kubeconfig) and that RBAC allows list/get on nodes, namespaces, storageclasses, resourcequotas and limitranges."),
                 ],
             };
         }
@@ -85,6 +86,11 @@ internal sealed class KubernetesWorkloadPreflightChecker
 
         checks.Add(CheckPsaEnforcement(spec, cluster));
         checks.Add(CheckResourceQuotaRequests(spec, cluster));
+        if (spec.UnsupportedPodPatch is not null && !settings.AllowUnsupportedOverrides)
+        {
+            checks.Add(WorkloadDegradationPreflight.Check(KubernetesDegradations.PodPatchNotAllowed()));
+        }
+
         checks.Add(CheckArchAffinity(spec, cluster));
 
         if (spec.Privileges is { DevicePaths.Count: > 0 } devicePriv)
@@ -341,26 +347,28 @@ internal sealed class KubernetesWorkloadPreflightChecker
                 "Namespace ResourceQuota requirements unknown — RBAC may not permit reading them (grant resourcequotas get/list to evaluate this check).");
         }
 
-        var declaresResources =
-            spec.Resources is { } r &&
-            (!string.IsNullOrWhiteSpace(r.RequestsCpu) || !string.IsNullOrWhiteSpace(r.RequestsMemory) ||
-             !string.IsNullOrWhiteSpace(r.LimitsCpu) || !string.IsNullOrWhiteSpace(r.LimitsMemory));
-
-        if (cluster.NamespaceHasResourceQuotaRequiringRequests && !declaresResources)
+        var decision = KubernetesResourceFill.Decide(
+            spec.Resources, KubernetesResourceFill.ReplicasOf(spec), cluster.ResourceConstraints);
+        if (decision.Refusal is { } refusal)
         {
             return PreflightCheck.Fail(
                 ResourceQuotaRequestsId,
                 PreflightSeverity.Error,
-                "This namespace has a ResourceQuota requiring resource requests/limits, but this workload declares none.",
+                refusal,
                 fixSnippet:
-                    "Set the workload's resource requests or limits (the 'resources' parameter group), e.g. requests.cpu=100m, requests.memory=128Mi, " +
-                    "so the pod satisfies the namespace ResourceQuota.");
+                    "Raise the namespace ResourceQuota, or set the workload's resource requests and limits "
+                    + "(the 'resources' parameter group) to what fits in the room that is left.");
+        }
+
+        if (decision.Degradation is { } degradation)
+        {
+            return WorkloadDegradationPreflight.Check(degradation);
         }
 
         return PreflightCheck.Pass(
             ResourceQuotaRequestsId,
             cluster.NamespaceHasResourceQuotaRequiringRequests
-                ? "Namespace ResourceQuota requires resource requests/limits and this workload declares them."
+                ? "Namespace ResourceQuota requires resource requests/limits and the workload or the namespace's LimitRange provides them."
                 : "No ResourceQuota in the namespace requires resource requests.");
     }
 

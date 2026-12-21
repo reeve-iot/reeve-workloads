@@ -37,6 +37,8 @@ internal sealed record KubernetesClusterInspection
 
     public bool ResourceQuotaAvailable { get; init; } = true;
 
+    public NamespaceResourceConstraints ResourceConstraints { get; init; } = NamespaceResourceConstraints.None;
+
     public Version? ServerVersion { get; init; }
 
     public static KubernetesClusterInspection Unreachable(
