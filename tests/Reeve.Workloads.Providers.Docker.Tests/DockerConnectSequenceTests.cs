@@ -280,6 +280,69 @@ public sealed class DockerConnectSequenceTests
     }
 
     [Fact]
+    public async Task the_start_gate_makes_the_disk_scratch_of_a_container_created_on_an_earlier_pass_writable_before_starting_it()
+    {
+        var daemon = new FakeDaemon
+        {
+            Observed = [Listed("wl-matter", TargetSpecHash, state: "created")],
+            HostMounts = [new Mount { Type = "volume", Target = "/cache" }, new Mount { Type = "volume", Source = "data", Target = "/data" }],
+        };
+        var ownership = Substitute.For<IDockerVolumeGroupOwnership>();
+        ownership.MakeScratchWritableAsync(
+                Arg.Any<IDockerClient>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                daemon.Calls.Add("writable");
+                return Task.FromResult(DockerOperationResult.Ok());
+            });
+        var recreate = new DockerJournaledRecreate(new DockerContainerManager(ownership));
+
+        var result = await recreate.RecreateAsync(
+            daemon.Client,
+            Spec([]),
+            Ref("wl-matter", TargetSpecHash, running: false),
+            Parameters(),
+            Substitute.For<IDockerRollbackCoordinator>(),
+            CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+        await ownership.Received(1).MakeScratchWritableAsync(
+            daemon.Client,
+            Arg.Any<Guid>(),
+            ContainerId,
+            Arg.Is<IReadOnlyList<string>>(paths => paths.SequenceEqual(new[] { "/cache" })),
+            Arg.Any<CancellationToken>());
+        daemon.Calls.IndexOf("writable").Should().BeLessThan(daemon.Calls.IndexOf("start"));
+    }
+
+    [Fact]
+    public async Task the_start_gate_does_not_start_a_container_whose_disk_scratch_cannot_be_made_writable()
+    {
+        var daemon = new FakeDaemon
+        {
+            Observed = [Listed("wl-matter", TargetSpecHash, state: "created")],
+            HostMounts = [new Mount { Type = "volume", Target = "/cache" }],
+        };
+        var ownership = Substitute.For<IDockerVolumeGroupOwnership>();
+        ownership.MakeScratchWritableAsync(
+                Arg.Any<IDockerClient>(), Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(DockerOperationResult.Fail(DockerFailureKind.Rejected, "chmod refused")));
+        var recreate = new DockerJournaledRecreate(new DockerContainerManager(ownership));
+
+        var result = await recreate.RecreateAsync(
+            daemon.Client,
+            Spec([]),
+            Ref("wl-matter", TargetSpecHash, running: false),
+            Parameters(),
+            Substitute.For<IDockerRollbackCoordinator>(),
+            CancellationToken.None);
+
+        result.Succeeded.Should().BeFalse();
+        result.Message.Should().Contain("chmod refused");
+        daemon.Calls.Should().NotContain("start");
+    }
+
+    [Fact]
     public async Task the_start_gate_reconcile_converges_when_the_container_is_already_connected()
     {
         var daemon = new FakeDaemon
@@ -1051,6 +1114,9 @@ public sealed class DockerConnectSequenceTests
             IDockerClient c, CreateContainerParameters p, CancellationToken ct)
             => inner.CreateAndStartAsync(c, p, ct);
 
+        public Task<DockerOperationResult> EnsureScratchWritableAsync(IDockerClient c, string id, CancellationToken ct)
+            => inner.EnsureScratchWritableAsync(c, id, ct);
+
         public Task<DockerOperationResult> StartContainerAsync(IDockerClient c, string id, CancellationToken ct)
             => inner.StartContainerAsync(c, id, ct);
 
@@ -1127,6 +1193,7 @@ public sealed class DockerConnectSequenceTests
                     State = new State { Running = true, Status = "running" },
                     RestartCount = 0,
                     Config = new ContainerConfig { Env = [.. HeldEnv] },
+                    HostConfig = new HostConfig { Mounts = [.. HostMounts] },
                 }));
 
             Client = Substitute.For<IDockerClient>();
@@ -1151,6 +1218,8 @@ public sealed class DockerConnectSequenceTests
         public List<string> Removed { get; } = [];
 
         public IReadOnlyList<string> HeldEnv { get; init; } = [];
+
+        public IReadOnlyList<Mount> HostMounts { get; init; } = [];
 
         public List<CreateContainerParameters> Created { get; } = [];
     }

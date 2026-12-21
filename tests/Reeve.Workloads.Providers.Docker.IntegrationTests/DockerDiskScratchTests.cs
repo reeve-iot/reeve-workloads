@@ -40,9 +40,7 @@ public sealed class DockerDiskScratchTests
         };
 
         var started = await manager.CreateAndStartAsync(client, parameters, CancellationToken.None);
-        Assert.SkipWhen(
-            !started.Succeeded && started.FailureKind == DockerFailureKind.Unreachable,
-            $"the scratch helper image is not reachable on this runner: {started.Message}");
+        SkipWhenTheHelperImageIsMissing(started);
         started.Succeeded.Should().BeTrue(started.Message);
 
         var containerId = started.Container!.Id;
@@ -73,6 +71,58 @@ public sealed class DockerDiskScratchTests
             }
         }
     }
+
+    [Fact]
+    public async Task A_disk_scratch_directory_over_a_path_the_image_fills_starts_empty_and_a_non_root_user_writes_it()
+    {
+        _docker.EnsureAvailable();
+        var client = _docker.Client!;
+        Assert.SkipUnless(await EnsureBusyboxAsync(client), $"'{BusyboxImage}' unavailable and not pullable on this runner.");
+
+        var manager = new DockerContainerManager();
+        var parameters = new CreateContainerParameters
+        {
+            Image = BusyboxImage,
+            User = "1234:1234",
+            Entrypoint = new List<string> { "sh", "-c", "test -z \"$(ls -A /etc)\" && touch /etc/probe" },
+            Labels = new Dictionary<string, string>(_docker.BuildLabels())
+            {
+                [DockerProviderConstants.InstanceLabelKey] = Guid.NewGuid().ToString("D"),
+            },
+            HostConfig = new HostConfig
+            {
+                Mounts = new List<Mount> { new() { Type = "volume", Target = "/etc", VolumeOptions = new VolumeOptions { NoCopy = true } } },
+                NetworkMode = "none",
+            },
+        };
+
+        var started = await manager.CreateAndStartAsync(client, parameters, CancellationToken.None);
+        SkipWhenTheHelperImageIsMissing(started);
+        started.Succeeded.Should().BeTrue(started.Message);
+
+        var containerId = started.Container!.Id;
+        try
+        {
+            var exit = await client.Containers.WaitContainerAsync(containerId, CancellationToken.None);
+            exit.StatusCode.Should().Be(0, "the directory is empty although the image has files at that path, and is writable by the non-root user");
+        }
+        finally
+        {
+            try
+            {
+                await client.Containers.RemoveContainerAsync(
+                    containerId, new ContainerRemoveParameters { Force = true, RemoveVolumes = true }, CancellationToken.None);
+            }
+            catch (DockerApiException)
+            {
+            }
+        }
+    }
+
+    private static void SkipWhenTheHelperImageIsMissing(DockerContainerMutationResult started)
+        => Assert.SkipWhen(
+            !started.Succeeded && started.Message?.Contains(DockerVolumeGroupOwnership.TrustedHelperImage, StringComparison.Ordinal) == true,
+            $"the scratch helper image is not reachable on this runner: {started.Message}");
 
     private static async Task<bool> EnsureBusyboxAsync(IDockerClient client)
     {

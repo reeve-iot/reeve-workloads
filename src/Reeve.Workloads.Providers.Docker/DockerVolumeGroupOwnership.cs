@@ -135,11 +135,27 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         var helper = new HelperContainer();
         try
         {
+            var inspected = await client.Containers.InspectContainerAsync(containerId, cancellationToken).ConfigureAwait(false);
+            if (RunsAsRoot(inspected?.Config?.User))
+            {
+                return DockerOperationResult.Ok();
+            }
+
+            var volumeNames = ScratchVolumeNames(inspected, paths);
+            if (volumeNames is null)
+            {
+                return DockerOperationResult.Fail(
+                    DockerFailureKind.Error, "the disk scratch volumes of the created container could not be found.");
+            }
+
             await RemoveLeftoverHelpersAsync(client, instanceId, cancellationToken).ConfigureAwait(false);
-            await EnsureHelperImageAsync(client, _helperImage, cancellationToken).ConfigureAwait(false);
+            if (await EnsureHelperImageAsync(client, _helperImage, cancellationToken).ConfigureAwait(false) is { } imageMissing)
+            {
+                return imageMissing;
+            }
 
             var created = await client.Containers
-                .CreateContainerAsync(BuildScratchHelper(_helperImage, instanceId, containerId, paths), cancellationToken)
+                .CreateContainerAsync(BuildScratchHelper(_helperImage, instanceId, volumeNames), cancellationToken)
                 .ConfigureAwait(false);
             helper.ContainerId = created?.ID;
             if (string.IsNullOrEmpty(helper.ContainerId))
@@ -172,7 +188,12 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         catch (Exception ex)
         {
             return DockerOperationResult.Fail(
-                ex is DockerApiException { StatusCode: < HttpStatusCode.InternalServerError } ? DockerFailureKind.Rejected : DockerFailureKind.Unreachable,
+                ex switch
+                {
+                    DockerApiException { StatusCode: < HttpStatusCode.InternalServerError } => DockerFailureKind.Rejected,
+                    DockerApiException => DockerFailureKind.Error,
+                    _ => DockerFailureKind.Unreachable,
+                },
                 $"the scratch-directory helper could not run: {Summarize(ex.Message)}");
         }
         finally
@@ -189,11 +210,39 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         chmod 1777 "$@"
         """;
 
-    internal static CreateContainerParameters BuildScratchHelper(
-        string image, Guid instanceId, string containerId, IReadOnlyList<string> paths)
+    internal static bool RunsAsRoot(string? user)
     {
+        if (string.IsNullOrWhiteSpace(user))
+        {
+            return true;
+        }
+
+        var name = user.Split(':', 2)[0].Trim();
+        return name.Length == 0 || name == "0" || string.Equals(name, "root", StringComparison.Ordinal);
+    }
+
+    private static List<string>? ScratchVolumeNames(ContainerInspectResponse? inspected, IReadOnlyList<string> paths)
+    {
+        var names = new List<string>();
+        foreach (var path in paths)
+        {
+            var name = inspected?.Mounts?.FirstOrDefault(mount => string.Equals(mount.Destination, path, StringComparison.Ordinal))?.Name;
+            if (string.IsNullOrEmpty(name))
+            {
+                return null;
+            }
+
+            names.Add(name);
+        }
+
+        return names;
+    }
+
+    internal static CreateContainerParameters BuildScratchHelper(string image, Guid instanceId, IReadOnlyList<string> volumeNames)
+    {
+        var targets = volumeNames.Select((_, index) => $"/s/{index.ToString(CultureInfo.InvariantCulture)}").ToList();
         var entrypoint = new List<string> { "/bin/sh", "-c", ScratchScript, "reeve-scratch-writable" };
-        entrypoint.AddRange(paths);
+        entrypoint.AddRange(targets);
 
         return new CreateContainerParameters
         {
@@ -211,7 +260,9 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
             WorkingDir = "/",
             HostConfig = new HostConfig
             {
-                VolumesFrom = new List<string> { containerId },
+                Mounts = volumeNames
+                    .Select((name, index) => new Mount { Type = "volume", Source = name, Target = targets[index] })
+                    .ToList(),
                 NetworkMode = "none",
                 ReadonlyRootfs = true,
                 CapDrop = new List<string> { "ALL" },
@@ -230,7 +281,10 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         IDockerClient client, WorkloadDesiredSpec spec, int fsGroup, HelperContainer helper, CancellationToken cancellationToken)
     {
         await RemoveLeftoverHelpersAsync(client, spec.InstanceId, cancellationToken).ConfigureAwait(false);
-        await EnsureHelperImageAsync(client, _helperImage, cancellationToken).ConfigureAwait(false);
+        if (await EnsureHelperImageAsync(client, _helperImage, cancellationToken).ConfigureAwait(false) is { } imageMissing)
+        {
+            return imageMissing;
+        }
 
         var created = await client.Containers
             .CreateContainerAsync(BuildHelper(_helperImage, spec.InstanceId, fsGroup, spec.Volumes), cancellationToken)
@@ -346,23 +400,39 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         };
     }
 
-    private static async Task EnsureHelperImageAsync(IDockerClient client, string image, CancellationToken cancellationToken)
+    private static async Task<DockerOperationResult?> EnsureHelperImageAsync(
+        IDockerClient client, string image, CancellationToken cancellationToken)
     {
         try
         {
             await client.Images.InspectImageAsync(image, cancellationToken).ConfigureAwait(false);
-            return;
+            return null;
         }
         catch (DockerApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
         }
 
-        var parsed = DockerRegistryAuth.ParseReference(image);
-        await client.Images.CreateImageAsync(
-            new ImagesCreateParameters { FromImage = parsed.FromImage, Tag = parsed.Tag },
-            authConfig: null,
-            new Progress<JSONMessage>(),
-            cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var parsed = DockerRegistryAuth.ParseReference(image);
+            await client.Images.CreateImageAsync(
+                new ImagesCreateParameters { FromImage = parsed.FromImage, Tag = parsed.Tag },
+                authConfig: null,
+                new Progress<JSONMessage>(),
+                cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return DockerOperationResult.Fail(
+                DockerFailureKind.Rejected,
+                $"the helper image '{image}' is not in the Docker daemon and could not be pulled ({Summarize(ex.Message)}). "
+                + "Load it into the daemon (docker load) or allow the daemon to pull it.");
+        }
     }
 
     private static async Task RemoveLeftoverHelpersAsync(IDockerClient client, Guid instanceId, CancellationToken cancellationToken)

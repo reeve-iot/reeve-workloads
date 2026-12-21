@@ -91,7 +91,7 @@ public sealed class DockerReadOnlyRootAndScratchTests
         mount.Type.Should().Be("volume");
         mount.Source.Should().BeNullOrEmpty();
         mount.Target.Should().Be("/var/cache/app");
-        mount.VolumeOptions.Should().BeNull();
+        mount.VolumeOptions!.NoCopy.Should().BeTrue("the directory starts empty whatever the image has at that path");
         mount.TmpfsOptions.Should().BeNull();
     }
 

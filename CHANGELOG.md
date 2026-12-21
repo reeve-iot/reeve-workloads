@@ -36,8 +36,10 @@ All notable changes to this project are documented in this file. The format foll
 ### Changed
 
 - The Docker provider no longer refuses a disk scratch directory (`docker-rejects-disk-scratch`). It mounts an
-  anonymous volume per container without a size bound, makes the directory writable by any user (mode 1777, as an
-  `emptyDir` is) with a short-lived helper container before the workload starts, and the spec factory records a
+  anonymous volume per container without a size bound, empty whatever the image has at that path, makes the directory
+  writable by any user (mode 1777, as an `emptyDir` is) with a short-lived helper container before the workload starts
+  (a container that runs as root needs none; a missing helper image that cannot be pulled refuses the apply, naming
+  it), and the spec factory records a
   `storage.diskScratch` degradation naming the directories. Every removal of a workload container now passes `v=true`,
   so a container's anonymous volumes go with it; named volumes are kept.
 - The Docker deployment validator no longer refuses a `scan-per-node` spec (`docker-rejects-scan-per-node`). A

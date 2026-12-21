@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -284,6 +285,75 @@ public sealed class DockerScanRunTests
         time.Advance(DockerProviderConstants.ScanRunDeadline);
         (await mapper.KillOverdueScanAsync(_client, "scan", CancellationToken.None)).Should().BeTrue();
         await operations.Received(1).KillContainerAsync("scan", Arg.Any<ContainerKillParameters>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Conflict)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task A_scan_container_that_ended_while_it_was_being_killed_is_read_again_and_not_unknown(HttpStatusCode killRefusal)
+    {
+        var time = new ManualTime(new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero));
+        var running = Inspected(running: true, exitCode: 0);
+        running.State.StartedAt = "2026-12-21T09:55:00Z";
+        var ended = Inspected(running: false, exitCode: 0);
+        var operations = ScanOperations(running, ended);
+        operations.KillContainerAsync("scan", Arg.Any<ContainerKillParameters>(), Arg.Any<CancellationToken>())
+            .Returns<Task>(_ => throw new DockerApiException(killRefusal, "container is not running"));
+        time.Advance(DockerProviderConstants.ScanRunDeadline);
+
+        var status = await StatusOf(operations, time);
+
+        status.Phase.Should().Be(WorkloadProviderPhase.Ready);
+        status.ScanRunTerminal.Should().BeTrue();
+        status.ScanFailedNodeNames.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_scan_container_removed_while_it_was_being_killed_reads_as_not_found()
+    {
+        var time = new ManualTime(new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero));
+        var running = Inspected(running: true, exitCode: 0);
+        running.State.StartedAt = "2026-12-21T09:55:00Z";
+        var operations = ScanOperations(running, running);
+        operations.InspectContainerAsync("scan", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(running), Task.FromException<ContainerInspectResponse>(new DockerApiException(HttpStatusCode.NotFound, "gone")));
+        time.Advance(DockerProviderConstants.ScanRunDeadline);
+
+        var status = await StatusOf(operations, time);
+
+        status.Phase.Should().Be(WorkloadProviderPhase.NotFound);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Conflict)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task Applying_the_run_again_does_not_fail_when_the_overdue_container_ended_before_the_kill(HttpStatusCode killRefusal)
+    {
+        var time = new ManualTime(new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero));
+        var running = Inspected(running: true, exitCode: 0);
+        running.State.StartedAt = "2026-12-21T09:55:00Z";
+        var operations = ScanOperations(running, running);
+        operations.KillContainerAsync("scan", Arg.Any<ContainerKillParameters>(), Arg.Any<CancellationToken>())
+            .Returns<Task>(_ => throw new DockerApiException(killRefusal, "container is not running"));
+        _client.Containers.Returns(operations);
+        time.Advance(DockerProviderConstants.ScanRunDeadline);
+
+        var killed = await new DockerStatusMapper(time).KillOverdueScanAsync(_client, "scan", CancellationToken.None);
+
+        killed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Applying_the_run_again_does_not_fail_when_the_container_is_already_gone()
+    {
+        var operations = Substitute.For<IContainerOperations>();
+        operations.InspectContainerAsync("scan", Arg.Any<CancellationToken>())
+            .Returns<Task<ContainerInspectResponse>>(_ => throw new DockerApiException(HttpStatusCode.NotFound, "gone"));
+        _client.Containers.Returns(operations);
+
+        var killed = await new DockerStatusMapper().KillOverdueScanAsync(_client, "scan", CancellationToken.None);
+
+        killed.Should().BeFalse();
     }
 
     [Fact]

@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Docker.DotNet;
 using Docker.DotNet.Models;
 using NSubstitute;
+using Reeve.Workloads.Abstractions.Contracts;
+using Reeve.Workloads.Abstractions.Contracts.Deployment;
+using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Providers.Docker;
 using Xunit;
 
@@ -102,17 +106,68 @@ public sealed class DockerDiskScratchTests
             Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public void The_helper_borrows_the_volumes_of_the_container_and_holds_no_more_than_the_right_to_change_a_mode()
+    private static WorkloadDesiredSpec FsGroupSpec() => new()
     {
-        var helper = DockerVolumeGroupOwnership.BuildScratchHelper(
-            DockerVolumeGroupOwnership.TrustedHelperImage, InstanceId, "workload-1", ["/cache", "/tmp/work"]);
+        GroupInstanceId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+        GroupId = "com.reeve.matter",
+        WorkloadId = "matter",
+        InstanceId = InstanceId,
+        Inst8 = "11111111",
+        Provider = DockerProvider.Id,
+        ResourceName = "reeve-wl-com-reeve-matter-matter-11111111",
+        SecretName = "reeve-wl-com-reeve-matter-matter-11111111",
+        Labels = new Dictionary<string, string>(),
+        Image = "ghcr.io/reeve/matter@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        Kind = WorkloadKind.SingleNode,
+        Privileges = new ResolvedPrivileges { FsGroup = 1000 },
+        Volumes =
+        [
+            new ResolvedVolume
+            {
+                Id = "data",
+                MountPath = "/data",
+                Size = "64Mi",
+                Criticality = VolumeCriticality.Cache,
+                ResourceName = "reeve-volume-data",
+            },
+        ],
+        Health = new WorkloadHealth { Mode = WorkloadHealthMode.Container },
+        SpecHash = "abc123def456",
+    };
 
-        helper.Image.Should().Be(DockerVolumeGroupOwnership.TrustedHelperImage);
+    private static ContainerInspectResponse Inspected(string? user, params (string Name, string Destination)[] mounts) => new()
+    {
+        Config = new ContainerConfig { User = user },
+        Mounts = mounts.Select(m => new MountPoint { Type = "volume", Name = m.Name, Destination = m.Destination }).ToList(),
+    };
+
+    private void Daemon(ContainerInspectResponse workload, long helperExit = 0)
+    {
+        _operations.InspectContainerAsync("workload-1", Arg.Any<CancellationToken>()).Returns(Task.FromResult(workload));
+        _operations.CreateContainerAsync(Arg.Any<CreateContainerParameters>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new CreateContainerResponse { ID = "helper-1" }));
+        _operations.WaitContainerAsync("helper-1", Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ContainerWaitResponse { StatusCode = helperExit }));
+    }
+
+    [Fact]
+    public async Task The_helper_mounts_only_the_scratch_volumes_by_name_and_holds_no_more_than_the_right_to_change_a_mode()
+    {
+        Daemon(Inspected("1000", ("anon-cache", "/cache"), ("reeve-volume-data", "/data"), ("anon-work", "/tmp/work")));
+        CreateContainerParameters? helper = null;
+        _operations.CreateContainerAsync(Arg.Do<CreateContainerParameters>(p => helper = p), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new CreateContainerResponse { ID = "helper-1" }));
+
+        var result = await new DockerVolumeGroupOwnership()
+            .MakeScratchWritableAsync(_client, InstanceId, "workload-1", ["/cache", "/tmp/work"], CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+        helper!.Image.Should().Be(DockerVolumeGroupOwnership.TrustedHelperImage);
         helper.User.Should().Be("0");
-        helper.Entrypoint!.TakeLast(2).Should().Equal("/cache", "/tmp/work");
-        helper.HostConfig!.VolumesFrom.Should().Equal("workload-1");
-        helper.HostConfig.Mounts.Should().BeNullOrEmpty();
+        helper.Entrypoint!.TakeLast(2).Should().Equal("/s/0", "/s/1");
+        helper.HostConfig!.VolumesFrom.Should().BeNullOrEmpty();
+        helper.HostConfig.Mounts!.Select(m => (m.Type, m.Source, m.Target)).Should().Equal(
+            ("volume", "anon-cache", "/s/0"), ("volume", "anon-work", "/s/1"));
         helper.HostConfig.NetworkMode.Should().Be("none");
         helper.HostConfig.ReadonlyRootfs.Should().BeTrue();
         helper.HostConfig.CapDrop.Should().Equal("ALL");
@@ -121,13 +176,57 @@ public sealed class DockerDiskScratchTests
         helper.Labels![DockerVolumeGroupOwnership.HelperInstanceLabelKey].Should().Be(InstanceId.ToString("D"));
     }
 
-    [Fact]
-    public async Task The_helper_is_removed_without_the_volumes_it_borrowed()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("0")]
+    [InlineData("root")]
+    [InlineData("0:0")]
+    [InlineData("root:wheel")]
+    public async Task A_container_that_runs_as_root_needs_no_helper_so_no_helper_image_either(string? user)
     {
-        _operations.CreateContainerAsync(Arg.Any<CreateContainerParameters>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new CreateContainerResponse { ID = "helper-1" }));
-        _operations.WaitContainerAsync("helper-1", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new ContainerWaitResponse { StatusCode = 0 }));
+        Daemon(Inspected(user, ("anon-cache", "/cache")));
+
+        var result = await new DockerVolumeGroupOwnership()
+            .MakeScratchWritableAsync(_client, InstanceId, "workload-1", ["/cache"], CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+        await _operations.DidNotReceiveWithAnyArgs().CreateContainerAsync(default!, default);
+        await _client.Images.DidNotReceiveWithAnyArgs().InspectImageAsync(default!, default);
+    }
+
+    [Theory]
+    [InlineData("1000")]
+    [InlineData("1000:1000")]
+    [InlineData("matter")]
+    public async Task A_container_that_runs_as_another_user_gets_the_helper(string user)
+    {
+        Daemon(Inspected(user, ("anon-cache", "/cache")));
+
+        var result = await new DockerVolumeGroupOwnership()
+            .MakeScratchWritableAsync(_client, InstanceId, "workload-1", ["/cache"], CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+        await _operations.Received(1).CreateContainerAsync(Arg.Any<CreateContainerParameters>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_scratch_path_the_created_container_has_no_volume_for_fails_the_step()
+    {
+        Daemon(Inspected("1000", ("anon-cache", "/cache")));
+
+        var result = await new DockerVolumeGroupOwnership()
+            .MakeScratchWritableAsync(_client, InstanceId, "workload-1", ["/cache", "/other"], CancellationToken.None);
+
+        result.Succeeded.Should().BeFalse();
+        result.FailureKind.Should().Be(DockerFailureKind.Error);
+        await _operations.DidNotReceiveWithAnyArgs().CreateContainerAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task The_helper_is_removed_without_the_volumes_it_mounted()
+    {
+        Daemon(Inspected("1000", ("anon-cache", "/cache")));
 
         var result = await new DockerVolumeGroupOwnership()
             .MakeScratchWritableAsync(_client, InstanceId, "workload-1", ["/cache"], CancellationToken.None);
@@ -142,15 +241,72 @@ public sealed class DockerDiskScratchTests
     [Fact]
     public async Task A_helper_that_exits_non_zero_fails_the_step()
     {
-        _operations.CreateContainerAsync(Arg.Any<CreateContainerParameters>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new CreateContainerResponse { ID = "helper-1" }));
-        _operations.WaitContainerAsync("helper-1", Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new ContainerWaitResponse { StatusCode = 127 }));
+        Daemon(Inspected("1000", ("anon-cache", "/cache")), helperExit: 127);
 
         var result = await new DockerVolumeGroupOwnership()
             .MakeScratchWritableAsync(_client, InstanceId, "workload-1", ["/cache"], CancellationToken.None);
 
         result.Succeeded.Should().BeFalse();
         result.Message.Should().Contain("exit 127");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task A_helper_image_that_cannot_be_pulled_is_a_refusal_naming_the_image_on_both_helper_paths(HttpStatusCode pullStatus)
+    {
+        Daemon(Inspected("1000", ("anon-cache", "/cache")));
+        _client.Images.InspectImageAsync(DockerVolumeGroupOwnership.TrustedHelperImage, Arg.Any<CancellationToken>())
+            .Returns<Task<ImageInspectResponse>>(_ => throw new DockerApiException(HttpStatusCode.NotFound, "no such image"));
+        _client.Images.CreateImageAsync(
+                Arg.Any<ImagesCreateParameters>(), Arg.Any<AuthConfig?>(), Arg.Any<IProgress<JSONMessage>>(), Arg.Any<CancellationToken>())
+            .Returns<Task>(_ => throw new DockerApiException(pullStatus, "pull access denied"));
+        var ownership = new DockerVolumeGroupOwnership();
+
+        var scratch = await ownership.MakeScratchWritableAsync(_client, InstanceId, "workload-1", ["/cache"], CancellationToken.None);
+        var fsGroup = await ownership.EnsureAsync(_client, FsGroupSpec(), CancellationToken.None);
+
+        foreach (var result in new[] { scratch, fsGroup })
+        {
+            result.Succeeded.Should().BeFalse();
+            result.FailureKind.Should().Be(DockerFailureKind.Rejected);
+            result.Message.Should().Contain(DockerVolumeGroupOwnership.TrustedHelperImage).And.Contain("docker load").And.Contain("pull");
+        }
+
+        await _operations.DidNotReceiveWithAnyArgs().CreateContainerAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task A_created_container_that_was_never_started_gets_its_scratch_made_writable_before_it_starts()
+    {
+        _operations.InspectContainerAsync("workload-1", Arg.Any<CancellationToken>()).Returns(Task.FromResult(new ContainerInspectResponse
+        {
+            Config = new ContainerConfig { Labels = new Dictionary<string, string> { [DockerProviderConstants.InstanceLabelKey] = InstanceId.ToString("D") } },
+            HostConfig = new HostConfig { Mounts = [Named("data", "/data"), Scratch("/cache")] },
+        }));
+
+        var result = await new DockerContainerManager(_ownership).EnsureScratchWritableAsync(_client, "workload-1", CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+        await _ownership.Received(1).MakeScratchWritableAsync(
+            _client,
+            InstanceId,
+            "workload-1",
+            Arg.Is<IReadOnlyList<string>>(paths => paths.SequenceEqual(new[] { "/cache" })),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_created_container_without_disk_scratch_needs_no_helper_when_it_is_started_later()
+    {
+        _operations.InspectContainerAsync("workload-1", Arg.Any<CancellationToken>()).Returns(Task.FromResult(new ContainerInspectResponse
+        {
+            HostConfig = new HostConfig { Mounts = [Named("data", "/data")] },
+        }));
+
+        var result = await new DockerContainerManager(_ownership).EnsureScratchWritableAsync(_client, "workload-1", CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue();
+        await _ownership.DidNotReceiveWithAnyArgs().MakeScratchWritableAsync(default!, default, default!, default!, default);
     }
 }

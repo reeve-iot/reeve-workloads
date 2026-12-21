@@ -323,13 +323,8 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
         var scratch = DiskScratchTargets(parameters);
         if (scratch.Count > 0)
         {
-            var instanceId = parameters.Labels is not null
-                && parameters.Labels.TryGetValue(DockerProviderConstants.InstanceLabelKey, out var instanceLabel)
-                && Guid.TryParse(instanceLabel, out var parsed)
-                    ? parsed
-                    : Guid.Empty;
             var writable = await _ownership
-                .MakeScratchWritableAsync(client, instanceId, created.ID, scratch, cancellationToken)
+                .MakeScratchWritableAsync(client, InstanceIdOf(parameters.Labels), created.ID, scratch, cancellationToken)
                 .ConfigureAwait(false);
             if (!writable.Succeeded)
             {
@@ -645,10 +640,46 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
     }
 
     private static List<string> DiskScratchTargets(CreateContainerParameters parameters)
-        => (parameters.HostConfig?.Mounts ?? [])
+        => DiskScratchTargets(parameters.HostConfig?.Mounts);
+
+    private static List<string> DiskScratchTargets(IEnumerable<Mount>? mounts)
+        => (mounts ?? [])
             .Where(mount => string.Equals(mount.Type, "volume", StringComparison.Ordinal) && string.IsNullOrEmpty(mount.Source))
             .Select(mount => mount.Target)
             .ToList();
+
+    private static Guid InstanceIdOf(IDictionary<string, string>? labels)
+        => labels is not null
+            && labels.TryGetValue(DockerProviderConstants.InstanceLabelKey, out var label)
+            && Guid.TryParse(label, out var parsed)
+                ? parsed
+                : Guid.Empty;
+
+    public async Task<DockerOperationResult> EnsureScratchWritableAsync(
+        IDockerClient client, string containerId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentException.ThrowIfNullOrWhiteSpace(containerId);
+
+        try
+        {
+            var inspected = await client.Containers.InspectContainerAsync(containerId, cancellationToken).ConfigureAwait(false);
+            var scratch = DiskScratchTargets(inspected?.HostConfig?.Mounts);
+            return scratch.Count == 0
+                ? DockerOperationResult.Ok()
+                : await _ownership
+                    .MakeScratchWritableAsync(client, InstanceIdOf(inspected?.Config?.Labels), containerId, scratch, cancellationToken)
+                    .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return DockerOperationResult.Fail(Classify(ex), ex.Message);
+        }
+    }
 
     private static Mount ScratchMount(ResolvedScratchMount scratch) => scratch.Medium switch
     {
@@ -662,6 +693,7 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
         {
             Type = "volume",
             Target = scratch.MountPath,
+            VolumeOptions = new VolumeOptions { NoCopy = true },
         },
         _ => throw new ArgumentOutOfRangeException(nameof(scratch), scratch.Medium, null),
     };

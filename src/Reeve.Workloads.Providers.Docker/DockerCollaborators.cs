@@ -234,6 +234,11 @@ internal interface IDockerContainerManager
         CreateContainerParameters parameters,
         CancellationToken cancellationToken);
 
+    Task<DockerOperationResult> EnsureScratchWritableAsync(
+        IDockerClient client,
+        string containerId,
+        CancellationToken cancellationToken);
+
     Task<DockerOperationResult> StartContainerAsync(
         IDockerClient client,
         string containerId,

@@ -105,7 +105,9 @@ The Docker provider's `fsGroup` helper runs busybox 1.37.0 pinned by digest
 (`docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec`) and pulls it
 from Docker Hub when the daemon does not have it. On a
 host without access to Docker Hub, load that image into the daemon before installing a workload with a volume group
-(`security.fsGroup`, or the `privileges.fsGroup` its manifest suggests).
+(`security.fsGroup`, or the `privileges.fsGroup` its manifest suggests) and before installing a workload that runs as
+a non-root user and declares disk scratch (a container that runs as root needs no helper). When the daemon has not the
+image and cannot pull it, the apply is refused naming the image.
 
 An unpinned reference whose resolved value changes holds its workload in `PendingConfiguration` until an operator
 approves it. Offer that approval through `IWorkloadReferenceRolloutService.ApproveCurrentAsync`

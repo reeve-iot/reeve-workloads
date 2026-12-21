@@ -133,8 +133,15 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
 
             if (IsOverdue(inspected))
             {
-                await client.Containers.KillContainerAsync(chosen.ID, new ContainerKillParameters(), cancellationToken).ConfigureAwait(false);
-                inspected = await client.Containers.InspectContainerAsync(chosen.ID, cancellationToken).ConfigureAwait(false);
+                await KillIfStillThereAsync(client, chosen.ID, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    inspected = await client.Containers.InspectContainerAsync(chosen.ID, cancellationToken).ConfigureAwait(false);
+                }
+                catch (DockerApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+                {
+                    return WorkloadStatus.NotFound("The docker container was removed while its overdue run was being stopped.");
+                }
             }
 
             return MapScanRun(inspected, observedImage);
@@ -154,14 +161,30 @@ internal sealed class DockerStatusMapper : IDockerStatusMapper
         ArgumentNullException.ThrowIfNull(client);
         ArgumentException.ThrowIfNullOrWhiteSpace(containerId);
 
-        var inspected = await client.Containers.InspectContainerAsync(containerId, cancellationToken).ConfigureAwait(false);
-        if (!IsOverdue(inspected))
+        ContainerInspectResponse inspected;
+        try
+        {
+            inspected = await client.Containers.InspectContainerAsync(containerId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DockerApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
             return false;
         }
 
-        await client.Containers.KillContainerAsync(containerId, new ContainerKillParameters(), cancellationToken).ConfigureAwait(false);
-        return true;
+        return IsOverdue(inspected) && await KillIfStillThereAsync(client, containerId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<bool> KillIfStillThereAsync(IDockerClient client, string containerId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await client.Containers.KillContainerAsync(containerId, new ContainerKillParameters(), cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (DockerApiException ex) when (ex.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+        {
+            return false;
+        }
     }
 
     private bool IsOverdue(ContainerInspectResponse inspected)
