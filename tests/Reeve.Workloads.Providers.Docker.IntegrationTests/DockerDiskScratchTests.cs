@@ -20,7 +20,10 @@ public sealed class DockerDiskScratchTests
     {
         _docker.EnsureAvailable();
         var client = _docker.Client!;
-        Assert.SkipUnless(await EnsureBusyboxAsync(client), $"'{BusyboxImage}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(await EnsureImageAsync(client, BusyboxImage), $"'{BusyboxImage}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(
+            await EnsureImageAsync(client, DockerVolumeGroupOwnership.TrustedHelperImage),
+            "the scratch helper image is unavailable and not pullable on this runner.");
 
         var manager = new DockerContainerManager();
         var parameters = new CreateContainerParameters
@@ -40,7 +43,6 @@ public sealed class DockerDiskScratchTests
         };
 
         var started = await manager.CreateAndStartAsync(client, parameters, CancellationToken.None);
-        SkipWhenTheHelperImageIsMissing(started);
         started.Succeeded.Should().BeTrue(started.Message);
 
         var containerId = started.Container!.Id;
@@ -77,27 +79,29 @@ public sealed class DockerDiskScratchTests
     {
         _docker.EnsureAvailable();
         var client = _docker.Client!;
-        Assert.SkipUnless(await EnsureBusyboxAsync(client), $"'{BusyboxImage}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(await EnsureImageAsync(client, BusyboxImage), $"'{BusyboxImage}' unavailable and not pullable on this runner.");
+        Assert.SkipUnless(
+            await EnsureImageAsync(client, DockerVolumeGroupOwnership.TrustedHelperImage),
+            "the scratch helper image is unavailable and not pullable on this runner.");
 
         var manager = new DockerContainerManager();
         var parameters = new CreateContainerParameters
         {
             Image = BusyboxImage,
             User = "1234:1234",
-            Entrypoint = new List<string> { "sh", "-c", "test -z \"$(ls -A /etc)\" && touch /etc/probe" },
+            Entrypoint = new List<string> { "sh", "-c", "test -z \"$(ls -A /var)\" && touch /var/probe" },
             Labels = new Dictionary<string, string>(_docker.BuildLabels())
             {
                 [DockerProviderConstants.InstanceLabelKey] = Guid.NewGuid().ToString("D"),
             },
             HostConfig = new HostConfig
             {
-                Mounts = new List<Mount> { new() { Type = "volume", Target = "/etc", VolumeOptions = new VolumeOptions { NoCopy = true } } },
+                Mounts = new List<Mount> { new() { Type = "volume", Target = "/var", VolumeOptions = new VolumeOptions { NoCopy = true } } },
                 NetworkMode = "none",
             },
         };
 
         var started = await manager.CreateAndStartAsync(client, parameters, CancellationToken.None);
-        SkipWhenTheHelperImageIsMissing(started);
         started.Succeeded.Should().BeTrue(started.Message);
 
         var containerId = started.Container!.Id;
@@ -119,16 +123,11 @@ public sealed class DockerDiskScratchTests
         }
     }
 
-    private static void SkipWhenTheHelperImageIsMissing(DockerContainerMutationResult started)
-        => Assert.SkipWhen(
-            !started.Succeeded && started.Message?.Contains(DockerVolumeGroupOwnership.TrustedHelperImage, StringComparison.Ordinal) == true,
-            $"the scratch helper image is not reachable on this runner: {started.Message}");
-
-    private static async Task<bool> EnsureBusyboxAsync(IDockerClient client)
+    private static async Task<bool> EnsureImageAsync(IDockerClient client, string image)
     {
         try
         {
-            await client.Images.InspectImageAsync(BusyboxImage, CancellationToken.None);
+            await client.Images.InspectImageAsync(image, CancellationToken.None);
             return true;
         }
         catch (DockerApiException)
@@ -137,12 +136,13 @@ public sealed class DockerDiskScratchTests
 
         try
         {
+            var parsed = DockerRegistryAuth.ParseReference(image);
             await client.Images.CreateImageAsync(
-                new ImagesCreateParameters { FromImage = "busybox", Tag = "latest" },
+                new ImagesCreateParameters { FromImage = parsed.FromImage, Tag = parsed.Tag },
                 authConfig: null,
                 new Progress<JSONMessage>(),
                 CancellationToken.None);
-            await client.Images.InspectImageAsync(BusyboxImage, CancellationToken.None);
+            await client.Images.InspectImageAsync(image, CancellationToken.None);
             return true;
         }
         catch

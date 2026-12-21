@@ -21,8 +21,9 @@ All notable changes to this project are documented in this file. The format foll
 - `WorkloadApplyResult.Degradations` carries what a provider applied in place of what the spec asked, decided when it
   applies. The engine records it on the instance after a successful apply (scan runs and a sidecar's rollout or
   restore included), next to the degradations of the spec, and a later successful apply replaces it. The migration
-  `WorkloadApplyDegradations` only updates the model snapshot: a stored degradations document gains an optional `AtApply`
-  flag, and one without it reads as an entry of the spec. `WorkloadInstance.RecordApplyDegradations` is new, and
+  `WorkloadApplyDegradations` only updates the model snapshot: a stored degradations document gains an optional
+  `AtApply` flag, and
+  one without it reads as an entry of the spec. `WorkloadInstance.RecordApplyDegradations` is new, and
   `InMemoryWorkloadProvider.ApplyDegradations` simulates it in tests. A provider of your own may return degradations
   and needs no change otherwise. `PreflightCheck.ForDegradation` and `PreflightCheck.DegradationIdPrefix` are new: a
   provider of your own can surface the degradations it applies in its preflight with the same check the other
@@ -37,11 +38,14 @@ All notable changes to this project are documented in this file. The format foll
 
 - The Docker provider no longer refuses a disk scratch directory (`docker-rejects-disk-scratch`). It mounts an
   anonymous volume per container without a size bound, empty whatever the image has at that path, makes the directory
-  writable by any user (mode 1777, as an `emptyDir` is) with a short-lived helper container before the workload starts
-  (a container that runs as root needs none; a missing helper image that cannot be pulled refuses the apply, naming
-  it), and the spec factory records a
-  `storage.diskScratch` degradation naming the directories. Every removal of a workload container now passes `v=true`,
-  so a container's anonymous volumes go with it; named volumes are kept.
+  writable by any user (mode 1777, as an `emptyDir` is) with a short-lived helper container before the workload starts,
+  and the spec factory records a `storage.diskScratch` degradation naming the directories. Every disk scratch container
+  needs the helper image; a daemon that has not got it and cannot pull it refuses the apply, naming the image. Every
+  removal of a workload container now passes `v=true`, so a container's anonymous volumes go with it; named volumes
+  are kept.
+- The Docker provider's `fsGroup` helper image that the daemon lacks and cannot pull is now a refusal naming the image
+  and saying to load it or allow pulling, where 1.12 reported the pull's own error as a helper that could not run. A
+  failed connection to the registry is reported as unreachable.
 - The Docker deployment validator no longer refuses a `scan-per-node` spec (`docker-rejects-scan-per-node`). A
   provider that lacks `workload.scanPerNode` still gets the scan recorded as skipped.
 - The weights of the feature catalog are decided one by one: `health.http` is now `None` and `workload.replicas`
@@ -57,10 +61,11 @@ All notable changes to this project are documented in this file. The format foll
   workload lacks. It fills the uncovered ones with small defaults, honouring the namespace's `LimitRange` defaults, and
   records a `resources.unbounded` degradation; the preflight reports it as a passing `feature-degraded` check. The room
   a quota leaves counts the pods the instance already runs as free, so a re-apply decides what the first apply did, and
-  it is shared between the replicas of a service and its surge pod, or the nodes of a scan; the preflight and the apply share it the same way. A
-  quota that tracks only limits also gets the default request, so the cluster does not pin the request to the limit.
-  Only a quota with too little room left for the pod rejects the workload, naming the quota and the room. The service account
-  now needs list on `limitranges` in the workload namespace; without it a LimitRange is assumed absent.
+  it is shared between the replicas of a service and its surge pod, or the nodes of a scan; the preflight and the apply
+  share it the same way. A quota that tracks only limits also gets the default request, so the cluster does not pin the
+  request to the limit. Only a quota with too little room left for the pod rejects the workload, naming the quota and
+  the room. The service account now needs list on `limitranges` in the workload namespace; without it a LimitRange is
+  assumed absent.
 
 ## 1.12.0 - 2026-12-21
 

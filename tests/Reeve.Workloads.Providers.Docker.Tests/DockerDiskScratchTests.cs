@@ -178,28 +178,10 @@ public sealed class DockerDiskScratchTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("0")]
-    [InlineData("root")]
-    [InlineData("0:0")]
     [InlineData("root:wheel")]
-    public async Task A_container_that_runs_as_root_needs_no_helper_so_no_helper_image_either(string? user)
-    {
-        Daemon(Inspected(user, ("anon-cache", "/cache")));
-
-        var result = await new DockerVolumeGroupOwnership()
-            .MakeScratchWritableAsync(_client, InstanceId, "workload-1", ["/cache"], CancellationToken.None);
-
-        result.Succeeded.Should().BeTrue();
-        await _operations.DidNotReceiveWithAnyArgs().CreateContainerAsync(default!, default);
-        await _client.Images.DidNotReceiveWithAnyArgs().InspectImageAsync(default!, default);
-    }
-
-    [Theory]
-    [InlineData("1000")]
     [InlineData("1000:1000")]
-    [InlineData("matter")]
-    public async Task A_container_that_runs_as_another_user_gets_the_helper(string user)
+    public async Task A_container_gets_the_helper_whatever_user_it_runs_as(string? user)
     {
         Daemon(Inspected(user, ("anon-cache", "/cache")));
 
@@ -308,5 +290,56 @@ public sealed class DockerDiskScratchTests
 
         result.Succeeded.Should().BeTrue();
         await _ownership.DidNotReceiveWithAnyArgs().MakeScratchWritableAsync(default!, default, default!, default!, default);
+    }
+
+    private void MissingImage()
+    {
+        Daemon(Inspected("1000", ("anon-cache", "/cache")));
+        _client.Images.InspectImageAsync(DockerVolumeGroupOwnership.TrustedHelperImage, Arg.Any<CancellationToken>())
+            .Returns<Task<ImageInspectResponse>>(_ => throw new DockerApiException(HttpStatusCode.NotFound, "no such image"));
+    }
+
+    [Fact]
+    public async Task An_error_in_the_pull_progress_stream_is_a_refusal_naming_the_image_on_both_helper_paths()
+    {
+        MissingImage();
+        _client.Images.CreateImageAsync(
+                Arg.Any<ImagesCreateParameters>(), Arg.Any<AuthConfig?>(), Arg.Any<IProgress<JSONMessage>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                call.Arg<IProgress<JSONMessage>>().Report(new JSONMessage { Error = new JSONError { Message = "pull access denied" } });
+                return Task.CompletedTask;
+            });
+        var ownership = new DockerVolumeGroupOwnership();
+
+        var scratch = await ownership.MakeScratchWritableAsync(_client, InstanceId, "workload-1", ["/cache"], CancellationToken.None);
+        var fsGroup = await ownership.EnsureAsync(_client, FsGroupSpec(), CancellationToken.None);
+
+        foreach (var result in new[] { scratch, fsGroup })
+        {
+            result.Succeeded.Should().BeFalse();
+            result.FailureKind.Should().Be(DockerFailureKind.Rejected);
+            result.Message.Should().Contain(DockerVolumeGroupOwnership.TrustedHelperImage).And.Contain("pull access denied");
+        }
+
+        await _operations.DidNotReceiveWithAnyArgs().CreateContainerAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task A_connectivity_failure_during_the_pull_is_unreachable_not_rejected_on_both_helper_paths()
+    {
+        MissingImage();
+        _client.Images.CreateImageAsync(
+                Arg.Any<ImagesCreateParameters>(), Arg.Any<AuthConfig?>(), Arg.Any<IProgress<JSONMessage>>(), Arg.Any<CancellationToken>())
+            .Returns<Task>(_ => throw new System.Net.Http.HttpRequestException("no such host"));
+        var ownership = new DockerVolumeGroupOwnership();
+
+        var scratch = await ownership.MakeScratchWritableAsync(_client, InstanceId, "workload-1", ["/cache"], CancellationToken.None);
+        var fsGroup = await ownership.EnsureAsync(_client, FsGroupSpec(), CancellationToken.None);
+
+        scratch.FailureKind.Should().Be(DockerFailureKind.Unreachable);
+        fsGroup.FailureKind.Should().Be(DockerFailureKind.Unreachable);
+        scratch.Message.Should().Contain(DockerVolumeGroupOwnership.TrustedHelperImage);
+        fsGroup.Message.Should().Contain(DockerVolumeGroupOwnership.TrustedHelperImage);
     }
 }

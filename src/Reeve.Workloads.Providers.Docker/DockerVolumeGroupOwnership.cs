@@ -136,11 +136,6 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         try
         {
             var inspected = await client.Containers.InspectContainerAsync(containerId, cancellationToken).ConfigureAwait(false);
-            if (RunsAsRoot(inspected?.Config?.User))
-            {
-                return DockerOperationResult.Ok();
-            }
-
             var volumeNames = ScratchVolumeNames(inspected, paths);
             if (volumeNames is null)
             {
@@ -209,17 +204,6 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         command -v chmod >/dev/null 2>&1 || exit 127
         chmod 1777 "$@"
         """;
-
-    internal static bool RunsAsRoot(string? user)
-    {
-        if (string.IsNullOrWhiteSpace(user))
-        {
-            return true;
-        }
-
-        var name = user.Split(':', 2)[0].Trim();
-        return name.Length == 0 || name == "0" || string.Equals(name, "root", StringComparison.Ordinal);
-    }
 
     private static List<string>? ScratchVolumeNames(ContainerInspectResponse? inspected, IReadOnlyList<string> paths)
     {
@@ -415,12 +399,13 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         try
         {
             var parsed = DockerRegistryAuth.ParseReference(image);
+            var pullErrors = new PullErrorCapture();
             await client.Images.CreateImageAsync(
                 new ImagesCreateParameters { FromImage = parsed.FromImage, Tag = parsed.Tag },
                 authConfig: null,
-                new Progress<JSONMessage>(),
+                pullErrors,
                 cancellationToken).ConfigureAwait(false);
-            return null;
+            return pullErrors.Message is null ? null : ImageRefusal(DockerFailureKind.Rejected, image, pullErrors.Message);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -428,12 +413,31 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         }
         catch (Exception ex)
         {
-            return DockerOperationResult.Fail(
-                DockerFailureKind.Rejected,
-                $"the helper image '{image}' is not in the Docker daemon and could not be pulled ({Summarize(ex.Message)}). "
-                + "Load it into the daemon (docker load) or allow the daemon to pull it.");
+            return ImageRefusal(
+                DockerImagePuller.IsConnectivityFailure(ex) ? DockerFailureKind.Unreachable : DockerFailureKind.Rejected,
+                image,
+                ex.Message);
         }
     }
+
+    private sealed class PullErrorCapture : IProgress<JSONMessage>
+    {
+        public string? Message { get; private set; }
+
+        public void Report(JSONMessage value)
+        {
+            if (!string.IsNullOrWhiteSpace(value?.Error?.Message))
+            {
+                Message = value.Error.Message;
+            }
+        }
+    }
+
+    private static DockerOperationResult ImageRefusal(DockerFailureKind kind, string image, string? detail)
+        => DockerOperationResult.Fail(
+            kind,
+            $"the helper image '{image}' is not in the Docker daemon and could not be pulled ({Summarize(detail)}). "
+            + "Load it into the daemon (docker load) or allow the daemon to pull it.");
 
     private static async Task RemoveLeftoverHelpersAsync(IDockerClient client, Guid instanceId, CancellationToken cancellationToken)
     {

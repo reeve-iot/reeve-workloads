@@ -134,7 +134,7 @@ internal sealed class DockerImagePuller : IDockerImagePuller
         return null;
     }
 
-    private static bool IsConnectivityFailure(Exception ex) => ex switch
+    internal static bool IsConnectivityFailure(Exception ex) => ex switch
     {
         HttpRequestException => true,
         SocketException => true,

@@ -2417,6 +2417,22 @@ public sealed class WorkloadReconcileEngineTests
     }
 
     [Fact]
+    public async Task A_scan_whose_preflight_fails_for_another_reason_names_that_reason_not_the_node_enumeration()
+    {
+        var instance = NewInstance(state: WorkloadInstanceState.Healthy);
+        instance.BeginScanRun("run-1", DateTimeOffset.UtcNow);
+        var harness = NewScanHarness();
+        harness.ThrowingProvider.SetScanPreflightError("quota 'compute' leaves 100m of cpu, the pod needs 500m");
+        var engine = harness.Build();
+
+        var outcome = await engine.ReconcileInstanceAsync(instance);
+
+        harness.Provider.ApplyCountFor(instance.Id).Should().Be(0);
+        instance.HasPendingScanRun.Should().BeTrue();
+        outcome.Message.Should().Contain("quota 'compute' leaves 100m of cpu").And.NotContain("node enumeration");
+    }
+
+    [Fact]
     public async Task Scan_freshly_created_jobs_reading_Ready_do_NOT_consume_the_marker_on_the_fan_out_pass()
     {
         var instance = NewInstance(state: WorkloadInstanceState.Deploying);
@@ -3303,6 +3319,16 @@ public sealed class WorkloadReconcileEngineTests
             overrideScanPreflight = true;
         }
 
+        private string? scanPreflightError;
+
+        public void SetScanPreflightError(string message)
+        {
+            scanReadyNodes = new[] { "node-a" };
+            scanNodesUnreadable = false;
+            scanPreflightError = message;
+            overrideScanPreflight = true;
+        }
+
         public void SetScanNodesUnreadable()
         {
             scanReadyNodes = null;
@@ -3335,7 +3361,18 @@ public sealed class WorkloadReconcileEngineTests
                         Message = "the cluster node list is not readable (RBAC 403, test)",
                     },
                 }
-                : Array.Empty<PreflightCheck>();
+                : scanPreflightError is null
+                    ? Array.Empty<PreflightCheck>()
+                    : new[]
+                    {
+                        new PreflightCheck
+                        {
+                            Id = "quota",
+                            Severity = PreflightSeverity.Error,
+                            Passed = false,
+                            Message = scanPreflightError,
+                        },
+                    };
 
             return Task.FromResult(new WorkloadPreflightResult
             {

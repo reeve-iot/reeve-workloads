@@ -492,7 +492,9 @@ no other extended resource. Docker and Manual request nothing and report it.
   directory as an anonymous volume per container without the bound, removed together with the container (every removal
   of a workload container passes `v=true`; named volumes stay), empty whatever the image has at that path, and made
   writable by any user, as an `emptyDir` is, by a short-lived helper container that mounts only those volumes and sets
-  mode 1777 before the workload starts; a container that runs as root needs no helper. The factory records a `storage.diskScratch` degradation of weight none that names the directories. The Compose artifact
+  mode 1777 before the workload starts, for every container, root or not; a daemon that has not the helper image and cannot
+  pull it refuses the apply, naming the image. The factory records a `storage.diskScratch` degradation of weight none
+  that names the directories. The Compose artifact
   mounts it the same way and says so in its notes: Compose keeps an anonymous volume across `up` recreation unless `-V`
   is passed, and `down -v` removes it. Changing the medium changes the spec hash, so it redeploys; a directory that does
   not name a medium hashes as before.
