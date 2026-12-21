@@ -104,6 +104,8 @@ public static class WorkloadDesiredSpecFactory
 
         var kind = DegradeKind(workload.Kind, provider, degradations);
         DegradePlacement(resources, nodeSelector, volumes, provider, degradations);
+        var scratchMounts = ResolveScratchMounts(workload);
+        DegradeDiskScratch(scratchMounts, provider, degradations);
         configMapMounts = DegradeConfigMapMounts(configMapMounts, provider, degradations);
         var health = DegradeHealth(workload.Health, provider, degradations);
         unsupportedPodPatch = DegradePodPatch(unsupportedPodPatch, provider, degradations);
@@ -139,7 +141,7 @@ public static class WorkloadDesiredSpecFactory
             ReadOnlyRootFilesystem = WorkloadParameterResolver.IsReadOnlyRootFilesystem(resolvedParameters),
             Volumes = volumes,
             ConfigMapMounts = configMapMounts,
-            ScratchMounts = ResolveScratchMounts(workload),
+            ScratchMounts = scratchMounts,
             Health = health,
             Observability = workload.Observability,
             Env = env,
@@ -470,6 +472,19 @@ public static class WorkloadDesiredSpecFactory
             degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.SizedVolumes, provider,
                 $"The workload sizes its volumes ({string.Join(", ", sized.Select(volume => $"{volume.Id} {volume.Size}"))})",
                 "the volumes have no size limit"));
+        }
+    }
+
+    private static void DegradeDiskScratch(
+        IReadOnlyList<ResolvedScratchMount> scratchMounts, WorkloadProviderDescriptor provider,
+        List<WorkloadFeatureDegradation> degradations)
+    {
+        var disk = scratchMounts.Where(mount => mount.Medium == ScratchMedium.Disk).ToList();
+        if (disk.Count > 0 && !provider.Offers(WorkloadFeature.DiskScratch))
+        {
+            degradations.Add(WorkloadFeatureDegradations.Unsupported(WorkloadFeature.DiskScratch, provider,
+                $"The workload bounds disk scratch directories ({string.Join(", ", disk.Select(mount => $"{mount.MountPath} {mount.Size}"))})",
+                "the directories are volumes with no size bound, removed with the container"));
         }
     }
 
