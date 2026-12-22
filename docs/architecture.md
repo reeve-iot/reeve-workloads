@@ -313,6 +313,9 @@ one provider, and the settings choose where new installs land.
   change or remove the replica count, the strategy and its rolling limits, or the replica-count annotation a resume
   reads. It connects in-cluster or through a self-contained remote kubeconfig, and it can adopt existing objects
   after disaster recovery.
+  A log read takes the newest pod of the workload, or the pod the caller names, and says which pod it read. A name
+  that is no pod of the workload reads nothing. The pod name is also the pod's host name, except on the host network,
+  where the host name is the node's.
   Volumes can grow but never shrink, and a workload that binds a device runs privileged. A device-plugin resource
   is granted as a container limit of one instead, without privileged mode.
 - **Manual** creates nothing. The operator deploys from rendered artifacts (Compose, Kubernetes manifests, Helm values),

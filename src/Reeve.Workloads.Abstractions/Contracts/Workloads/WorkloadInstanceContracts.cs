@@ -313,6 +313,11 @@ public sealed record WorkloadLogsResponse
     /// <summary>Human-readable status line (e.g. the no-provider explanation), when present.</summary>
     [JsonPropertyName("message")]
     public string? Message { get; init; }
+
+    /// <summary>The name of the replica the lines come from, also when it has printed nothing; null when the provider does not
+    /// name replicas or nothing was read.</summary>
+    [JsonPropertyName("replica")]
+    public string? Replica { get; init; }
 }
 
 /// <summary>A single log line, or a synthesized restart-boundary or gap marker.</summary>

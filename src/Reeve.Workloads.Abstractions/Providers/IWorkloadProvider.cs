@@ -86,6 +86,21 @@ public interface IWorkloadProvider
         bool previousContainer,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Like the overload without <paramref name="replica"/>, for one chosen replica. <paramref name="replica"/> is the name
+    /// the replica has as its own host name, on Kubernetes the pod name; null reads what that overload reads. A name that is no
+    /// replica of the workload yields no lines and a null <see cref="WorkloadLogs.Replica"/>. The default implementation serves a
+    /// provider without named replicas: it answers every named replica with <see cref="WorkloadLogs.Empty"/>. A decorator has to
+    /// forward this member, or the default answers instead of the provider it wraps.</summary>
+    Task<WorkloadLogs> GetRecentLogsAsync(
+        WorkloadRef reference,
+        int tailLines,
+        bool previousContainer,
+        string? replica,
+        CancellationToken cancellationToken = default)
+        => replica is null
+            ? GetRecentLogsAsync(reference, tailLines, previousContainer, cancellationToken)
+            : Task.FromResult(WorkloadLogs.Empty());
+
     /// <summary>ONE read-only, idempotent check of which of <paramref name="attachments"/> exist on the provider — MUST NEVER create,
     /// mutate, delete or schedule anything, and never reads what an attachment contains. Reports Unreadable (retryable) when the listing
     /// faults or is refused, NotApplicable when the provider can't be interrogated (Manual); never throws. A missing attachment goes in

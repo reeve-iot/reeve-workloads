@@ -892,10 +892,18 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         }
     }
 
+    public Task<WorkloadLogs> GetRecentLogsAsync(
+        WorkloadRef reference,
+        int tailLines,
+        bool previousContainer,
+        CancellationToken cancellationToken = default)
+        => GetRecentLogsAsync(reference, tailLines, previousContainer, replica: null, cancellationToken);
+
     public async Task<WorkloadLogs> GetRecentLogsAsync(
         WorkloadRef reference,
         int tailLines,
         bool previousContainer,
+        string? replica,
         CancellationToken cancellationToken = default)
     {
         var settings = await ResolveKubernetesSettingsAsync(cancellationToken).ConfigureAwait(false);
@@ -909,7 +917,7 @@ internal sealed class KubernetesWorkloadProvider : IWorkloadProvider
         {
             var client = await _clientFactory.CreateClientAsync(cancellationToken).ConfigureAwait(false);
             return await _logReader
-                .ReadAsync(client, ns, reference, tailLines, previousContainer, cancellationToken)
+                .ReadAsync(client, ns, reference, tailLines, previousContainer, replica, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

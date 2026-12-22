@@ -33,7 +33,7 @@ public sealed class KubernetesLogReaderTests
         var source = new FakePodLogSource();
         var reader = new KubernetesLogReader(source);
 
-        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, CancellationToken.None);
+        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, replica: null, CancellationToken.None);
 
         logs.Lines.Should().BeEmpty();
         logs.Truncated.Should().BeFalse();
@@ -50,7 +50,7 @@ public sealed class KubernetesLogReaderTests
         };
         var reader = new KubernetesLogReader(source);
 
-        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, CancellationToken.None);
+        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, replica: null, CancellationToken.None);
 
         logs.Lines.Should().HaveCount(3);
         logs.Lines.Should().OnlyContain(l => !l.IsRestartMarker);
@@ -70,7 +70,7 @@ public sealed class KubernetesLogReaderTests
         };
         var reader = new KubernetesLogReader(source);
 
-        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, CancellationToken.None);
+        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, replica: null, CancellationToken.None);
 
         logs.Lines.Should().HaveCount(5);
         logs.Lines[0].Text.Should().Be("prev-1");
@@ -100,7 +100,7 @@ public sealed class KubernetesLogReaderTests
         };
         var reader = new KubernetesLogReader(source);
 
-        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: true, CancellationToken.None);
+        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: true, replica: null, CancellationToken.None);
 
         source.PreviousReadCount.Should().Be(1);
         logs.Lines.Should().Contain(l => l.IsRestartMarker);
@@ -120,7 +120,7 @@ public sealed class KubernetesLogReaderTests
         };
         var reader = new KubernetesLogReader(source);
 
-        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 2, previousContainer: false, CancellationToken.None);
+        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 2, previousContainer: false, replica: null, CancellationToken.None);
 
         logs.Truncated.Should().BeTrue();
         logs.Lines.Should().HaveCount(2);
@@ -135,7 +135,7 @@ public sealed class KubernetesLogReaderTests
 
         Func<Task> act = async () =>
         {
-            var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, CancellationToken.None);
+            var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, replica: null, CancellationToken.None);
             logs.Lines.Should().BeEmpty();
             logs.Truncated.Should().BeFalse();
         };
@@ -157,11 +157,71 @@ public sealed class KubernetesLogReaderTests
         };
         var reader = new KubernetesLogReader(source);
 
-        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, CancellationToken.None);
+        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, replica: null, CancellationToken.None);
 
         source.LastReadPodName.Should().Be("pod-new");
         logs.Lines.Should().ContainSingle().Which.Text.Should().Be("from-new");
     }
+
+    [Fact]
+    public async Task A_named_replica_is_read_instead_of_the_first_pod()
+    {
+        var source = TwoPods("from-old");
+        var reader = new KubernetesLogReader(source);
+
+        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, replica: "pod-old", CancellationToken.None);
+
+        source.ReadPodNames.Should().Equal("pod-old");
+        logs.Lines.Should().ContainSingle().Which.Text.Should().Be("from-old");
+        logs.Replica.Should().Be("pod-old");
+    }
+
+    [Theory]
+    [InlineData("pod-gone")]
+    [InlineData("POD-OLD")]
+    [InlineData("")]
+    public async Task A_name_that_is_no_pod_of_the_workload_reads_no_pod_log(string replica)
+    {
+        var source = TwoPods("from-another");
+        var reader = new KubernetesLogReader(source);
+
+        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: true, replica, CancellationToken.None);
+
+        source.ReadPodNames.Should().BeEmpty();
+        logs.Lines.Should().BeEmpty();
+        logs.Replica.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_replica_that_has_printed_nothing_is_still_named()
+    {
+        var reader = new KubernetesLogReader(TwoPods(string.Empty));
+
+        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, replica: "pod-old", CancellationToken.None);
+
+        logs.Lines.Should().BeEmpty();
+        logs.Replica.Should().Be("pod-old");
+    }
+
+    [Fact]
+    public async Task Without_a_named_replica_the_result_names_the_pod_that_was_read()
+    {
+        var reader = new KubernetesLogReader(TwoPods("from-new"));
+
+        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, replica: null, CancellationToken.None);
+
+        logs.Replica.Should().Be("pod-new");
+    }
+
+    private static FakePodLogSource TwoPods(string currentLog) => new()
+    {
+        Pods =
+        [
+            new PodLogTarget { PodName = "pod-new", RestartCount = 0 },
+            new PodLogTarget { PodName = "pod-old", RestartCount = 0 },
+        ],
+        CurrentLog = currentLog,
+    };
 
     [Fact]
     public void Assemble_splits_crlf_and_drops_only_the_trailing_newline()
@@ -219,12 +279,12 @@ public sealed class KubernetesLogReaderTests
         };
         var reader = new KubernetesLogReader(source);
 
-        var failed = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, CancellationToken.None);
+        var failed = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, replica: null, CancellationToken.None);
 
         failed.Lines.Should().BeEmpty();
 
         source.FailCurrentRead = false;
-        var good = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, CancellationToken.None);
+        var good = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: false, replica: null, CancellationToken.None);
         var shown = good.Lines.First(l => l.Text == "cur-1");
 
         var next = WorkloadLogTail.LinesAfter(good.Lines, shown, 100);
@@ -245,6 +305,8 @@ public sealed class KubernetesLogReaderTests
 
         public string? LastReadPodName { get; private set; }
 
+        public List<string> ReadPodNames { get; } = [];
+
         public bool FailCurrentRead { get; set; }
 
         public Task<IReadOnlyList<PodLogTarget>> ListPodsAsync(
@@ -255,6 +317,7 @@ public sealed class KubernetesLogReaderTests
             IKubernetes client, string @namespace, string podName, int tailLines, bool previous, CancellationToken ct)
         {
             LastReadPodName = podName;
+            ReadPodNames.Add(podName);
             if (previous)
             {
                 PreviousReadCount++;

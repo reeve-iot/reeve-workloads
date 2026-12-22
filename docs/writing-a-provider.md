@@ -211,6 +211,15 @@ Each is registered with `AddEnumerable`, keyed by the provider id where it has o
 | `IWorkloadHostAddressContributor` | Answers the `host:port` a workload of this provider dials to reach a host service named by a `HostEndpoint`, or null when this runtime cannot say. The host composes its own URL around the address. The last one registered per provider wins. |
 | `IWorkloadArtifactRenderer` | Renders a spec into a file under a `WorkloadArtifactFormatId` the renderer declares. `IsSelfContained` says an operator can run the workload from that file alone; the managed-to-manual takeover hands over exactly the self-contained formats. |
 
+## Logs of one replica
+
+`GetRecentLogsAsync` has an overload that names a replica, by the name the replica has as its own host name. A
+provider that runs one replica implements nothing: the default reads as the other overload when no replica is named,
+and returns no lines when one is. A provider with named replicas overrides it, fills `WorkloadLogs.Replica` with the
+name of the replica it read, also when that replica has printed nothing, and returns `WorkloadLogs.Empty()` for a name
+that is none of the workload's replicas. A decorator around a provider forwards both overloads; one that leaves out
+the new one answers from the default instead of the provider it wraps.
+
 ## Batched status reads
 
 A reconcile pass reads status for the whole fleet in one go when the provider says it can. Set

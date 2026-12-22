@@ -484,6 +484,43 @@ public sealed class InMemoryWorkloadProviderTests
     }
 
     [Fact]
+    public async Task A_named_replica_answers_with_its_own_lines()
+    {
+        var provider = new InMemoryWorkloadProvider(StandInProviders.Kubernetes);
+        await provider.ApplyAsync(Spec(), progress: null);
+        provider.SetLogs(InstanceId, [WorkloadLogLine.Line("unnamed")]);
+        provider.SetReplicaLogs(InstanceId, "replica-a", [WorkloadLogLine.Line("from a")]);
+        provider.SetReplicaLogs(InstanceId, "replica-b", [WorkloadLogLine.Line("from b")], [WorkloadLogLine.Line("before b")]);
+
+        var logs = await provider.GetRecentLogsAsync(Ref(), tailLines: 0, previousContainer: false, "replica-b");
+        var previous = await provider.GetRecentLogsAsync(Ref(), tailLines: 0, previousContainer: true, "replica-b");
+        var unnamed = await provider.GetRecentLogsAsync(Ref(), tailLines: 0, previousContainer: false, replica: null);
+
+        logs.Replica.Should().Be("replica-b");
+        logs.Lines.Select(l => l.Text).Should().Equal("from b");
+        previous.Lines.Select(l => l.Text).Should().EndWith("before b");
+        unnamed.Replica.Should().BeNull();
+        unnamed.Lines.Select(l => l.Text).Should().Equal("unnamed");
+    }
+
+    [Fact]
+    public async Task A_silent_replica_is_named_and_an_unknown_one_is_not()
+    {
+        var provider = new InMemoryWorkloadProvider(StandInProviders.Kubernetes);
+        await provider.ApplyAsync(Spec(), progress: null);
+        provider.SetLogs(InstanceId, [WorkloadLogLine.Line("unnamed")]);
+        provider.SetReplicaLogs(InstanceId, "replica-a", []);
+
+        var silent = await provider.GetRecentLogsAsync(Ref(), tailLines: 0, previousContainer: false, "replica-a");
+        var unknown = await provider.GetRecentLogsAsync(Ref(), tailLines: 0, previousContainer: false, "replica-z");
+
+        silent.Lines.Should().BeEmpty();
+        silent.Replica.Should().Be("replica-a");
+        unknown.Lines.Should().BeEmpty();
+        unknown.Replica.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_missing_attachment_is_reported_missing_by_the_existence_read_and_restored_with_it()
     {
         var provider = new InMemoryWorkloadProvider(StandInProviders.Kubernetes);

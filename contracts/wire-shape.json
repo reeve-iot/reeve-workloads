@@ -1195,6 +1195,13 @@
           "nullable": false
         },
         {
+          "wire": "replica",
+          "clr": "Replica",
+          "kind": "string",
+          "required": false,
+          "nullable": true
+        },
+        {
           "wire": "truncated",
           "clr": "Truncated",
           "kind": "boolean",

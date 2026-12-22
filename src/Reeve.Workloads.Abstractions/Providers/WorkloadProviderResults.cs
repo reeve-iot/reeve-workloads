@@ -272,6 +272,10 @@ public sealed record WorkloadLogs
     /// <summary>True when older lines were dropped to satisfy the requested tail (spec: tail-limited fetch).</summary>
     public bool Truncated { get; init; }
 
+    /// <summary>The name of the replica the lines come from, also when it has printed nothing; null when the provider does not
+    /// name replicas or nothing was read.</summary>
+    public string? Replica { get; init; }
+
     /// <summary>An empty log set (a fake's default, or a workload with no output yet).</summary>
     public static WorkloadLogs Empty() => new() { Lines = [] };
 }

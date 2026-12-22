@@ -1760,6 +1760,17 @@ public sealed class KubernetesWorkloadProviderTests
     }
 
     [Fact]
+    public async Task Logs_of_a_named_replica_hand_its_name_to_the_reader()
+    {
+        var logReader = new FakeLogReader();
+        var provider = Build(new FakeObjectClient(), new RecordingCredentialPort(), logReader: logReader);
+
+        await provider.GetRecentLogsAsync(Ref(), tailLines: 50, previousContainer: false, "pod-b");
+
+        logReader.LastReplica.Should().Be("pod-b");
+    }
+
+    [Fact]
     public async Task Logs_with_a_faulting_client_factory_return_Empty_and_do_not_throw()
     {
         var provider = Build(new FakeObjectClient(), new RecordingCredentialPort(), clientFactory: new ThrowingClientFactory());
@@ -2132,9 +2143,11 @@ public sealed class KubernetesWorkloadProviderTests
         public WorkloadLogs Result { get; init; } = WorkloadLogs.Empty();
         public int LastTail { get; private set; }
         public bool LastPrevious { get; private set; }
+        public string? LastReplica { get; private set; }
 
-        public Task<WorkloadLogs> ReadAsync(IKubernetes client, string @namespace, WorkloadRef reference, int tailLines, bool previousContainer, CancellationToken ct)
+        public Task<WorkloadLogs> ReadAsync(IKubernetes client, string @namespace, WorkloadRef reference, int tailLines, bool previousContainer, string? replica, CancellationToken ct)
         {
+            LastReplica = replica;
             LastTail = tailLines;
             LastPrevious = previousContainer;
             return Task.FromResult(Result);

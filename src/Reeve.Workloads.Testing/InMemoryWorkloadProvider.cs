@@ -215,6 +215,16 @@ public sealed class InMemoryWorkloadProvider : IWorkloadProvider
         int tailLines,
         bool previousContainer,
         CancellationToken cancellationToken = default)
+        => GetRecentLogsAsync(reference, tailLines, previousContainer, replica: null, cancellationToken);
+
+    /// <inheritdoc /><remarks>A null <paramref name="replica"/> returns the lines set with <see cref="SetLogs"/>; a name returns
+    /// those set for it with <see cref="SetReplicaLogs"/>.</remarks>
+    public Task<WorkloadLogs> GetRecentLogsAsync(
+        WorkloadRef reference,
+        int tailLines,
+        bool previousContainer,
+        string? replica,
+        CancellationToken cancellationToken = default)
     {
         lock (_gate)
         {
@@ -223,25 +233,37 @@ public sealed class InMemoryWorkloadProvider : IWorkloadProvider
                 return Task.FromResult(WorkloadLogs.Empty());
             }
 
-            var source = previousContainer ? record.PreviousLogLines : record.CurrentLogLines;
-            var lines = new List<WorkloadLogLine>();
-
-            if (previousContainer && source.Count > 0)
+            if (replica is null)
             {
-                lines.Add(WorkloadLogLine.RestartMarker("--- previous container instance ---"));
+                return Task.FromResult(Tail(record.Logs, tailLines, previousContainer));
             }
 
-            lines.AddRange(source);
-
-            var truncated = false;
-            if (tailLines > 0 && lines.Count > tailLines)
-            {
-                truncated = true;
-                lines = lines.Skip(lines.Count - tailLines).ToList();
-            }
-
-            return Task.FromResult(new WorkloadLogs { Lines = lines, Truncated = truncated });
+            return Task.FromResult(record.ReplicaLogs.TryGetValue(replica, out var logs)
+                ? Tail(logs, tailLines, previousContainer) with { Replica = replica }
+                : WorkloadLogs.Empty());
         }
+    }
+
+    private static WorkloadLogs Tail(LogBuffer buffer, int tailLines, bool previousContainer)
+    {
+        var source = previousContainer ? buffer.PreviousLines : buffer.CurrentLines;
+        var lines = new List<WorkloadLogLine>();
+
+        if (previousContainer && source.Count > 0)
+        {
+            lines.Add(WorkloadLogLine.RestartMarker("--- previous container instance ---"));
+        }
+
+        lines.AddRange(source);
+
+        var truncated = false;
+        if (tailLines > 0 && lines.Count > tailLines)
+        {
+            truncated = true;
+            lines = lines.Skip(lines.Count - tailLines).ToList();
+        }
+
+        return new WorkloadLogs { Lines = lines, Truncated = truncated };
     }
 
     /// <inheritdoc /><remarks>The fake's existence read: every name is reported as existing except those marked with <see cref="SetNetworkAttachmentMissing"/>.
@@ -423,7 +445,7 @@ public sealed class InMemoryWorkloadProvider : IWorkloadProvider
         }
     }
 
-    /// <summary>Sets the current-container log lines a subsequent <see cref="GetRecentLogsAsync"/> returns. No-op if untracked.</summary>
+    /// <summary>Sets the current-container log lines a subsequent <see cref="GetRecentLogsAsync(WorkloadRef, int, bool, CancellationToken)"/> returns. No-op if untracked.</summary>
     public void SetLogs(Guid instanceId, IReadOnlyList<WorkloadLogLine> currentLines, IReadOnlyList<WorkloadLogLine>? previousLines = null)
     {
         ArgumentNullException.ThrowIfNull(currentLines);
@@ -434,11 +456,34 @@ public sealed class InMemoryWorkloadProvider : IWorkloadProvider
                 return;
             }
 
-            record.CurrentLogLines = currentLines.ToList();
-            if (previousLines is not null)
+            record.Logs.Set(currentLines, previousLines);
+        }
+    }
+
+    /// <summary>Sets the log lines of one named replica, which a <see cref="GetRecentLogsAsync(WorkloadRef, int, bool, string?, CancellationToken)"/>
+    /// naming it returns; a replica set with no lines has printed nothing. No-op if untracked.</summary>
+    public void SetReplicaLogs(
+        Guid instanceId,
+        string replica,
+        IReadOnlyList<WorkloadLogLine> currentLines,
+        IReadOnlyList<WorkloadLogLine>? previousLines = null)
+    {
+        ArgumentNullException.ThrowIfNull(replica);
+        ArgumentNullException.ThrowIfNull(currentLines);
+        lock (_gate)
+        {
+            if (!_instances.TryGetValue(instanceId, out var record))
             {
-                record.PreviousLogLines = previousLines.ToList();
+                return;
             }
+
+            if (!record.ReplicaLogs.TryGetValue(replica, out var logs))
+            {
+                logs = new LogBuffer();
+                record.ReplicaLogs[replica] = logs;
+            }
+
+            logs.Set(currentLines, previousLines);
         }
     }
 
@@ -496,7 +541,22 @@ public sealed class InMemoryWorkloadProvider : IWorkloadProvider
         public string? Message { get; set; }
         public string? ObservedImage { get; set; }
         public List<WorkloadProviderEvent> Events { get; set; } = new();
-        public List<WorkloadLogLine> CurrentLogLines { get; set; } = new();
-        public List<WorkloadLogLine> PreviousLogLines { get; set; } = new();
+        public LogBuffer Logs { get; } = new();
+        public Dictionary<string, LogBuffer> ReplicaLogs { get; } = new(StringComparer.Ordinal);
+    }
+
+    private sealed class LogBuffer
+    {
+        public List<WorkloadLogLine> CurrentLines { get; private set; } = [];
+        public List<WorkloadLogLine> PreviousLines { get; private set; } = [];
+
+        public void Set(IReadOnlyList<WorkloadLogLine> currentLines, IReadOnlyList<WorkloadLogLine>? previousLines)
+        {
+            CurrentLines = currentLines.ToList();
+            if (previousLines is not null)
+            {
+                PreviousLines = previousLines.ToList();
+            }
+        }
     }
 }

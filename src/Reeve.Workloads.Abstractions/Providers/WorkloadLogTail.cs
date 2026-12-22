@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace Reeve.Workloads.Abstractions.Providers;
 
-/// <summary>Turns repeated <see cref="IWorkloadProvider.GetRecentLogsAsync"/> reads into a live tail that neither repeats nor
+/// <summary>Turns repeated <see cref="IWorkloadProvider.GetRecentLogsAsync(WorkloadRef, int, bool, CancellationToken)"/> reads into a live tail that neither repeats nor
 /// silently drops lines, and parses the timestamp prefix Docker and Kubernetes write when asked for timestamps.</summary>
 public static partial class WorkloadLogTail
 {

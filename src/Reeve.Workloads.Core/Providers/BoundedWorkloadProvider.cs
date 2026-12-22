@@ -122,6 +122,17 @@ internal sealed class BoundedWorkloadProvider : IWorkloadProvider
             token => inner.GetRecentLogsAsync(reference, tailLines, previousContainer, token),
             _ => WorkloadLogs.Empty());
 
+    public Task<WorkloadLogs> GetRecentLogsAsync(
+        WorkloadRef reference,
+        int tailLines,
+        bool previousContainer,
+        string? replica,
+        CancellationToken cancellationToken = default)
+        => WithDeadlineAsync(
+            nameof(GetRecentLogsAsync), options.CallTimeout, cancellationToken,
+            token => inner.GetRecentLogsAsync(reference, tailLines, previousContainer, replica, token),
+            _ => WorkloadLogs.Empty());
+
     public Task<WorkloadAttachmentExistence> GetAttachmentExistenceAsync(
         IReadOnlyList<string> attachments,
         CancellationToken cancellationToken = default)
