@@ -25,6 +25,7 @@ internal sealed class KubernetesLogReader : IKubernetesLogReader
         WorkloadRef reference,
         int tailLines,
         bool previousContainer,
+        string? replica,
         CancellationToken ct)
     {
         try
@@ -38,7 +39,14 @@ internal sealed class KubernetesLogReader : IKubernetesLogReader
                 return WorkloadLogs.Empty();
             }
 
-            var target = pods[0];
+            var target = replica is null
+                ? pods[0]
+                : pods.FirstOrDefault(pod => string.Equals(pod.PodName, replica, StringComparison.Ordinal));
+
+            if (target is null)
+            {
+                return WorkloadLogs.Empty();
+            }
 
             var includePrevious = previousContainer || target.RestartCount > 0;
 
@@ -59,7 +67,8 @@ internal sealed class KubernetesLogReader : IKubernetesLogReader
                     .ConfigureAwait(false);
             }
 
-            return Assemble(currentLog, previousLog, target.RestartCount, includePrevious, tailLines);
+            return Assemble(currentLog, previousLog, target.RestartCount, includePrevious, tailLines)
+                with { Replica = target.PodName };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

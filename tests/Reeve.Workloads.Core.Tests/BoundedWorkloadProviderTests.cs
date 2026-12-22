@@ -8,6 +8,7 @@ using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Core.Providers;
 using Reeve.Workloads.Core.Tests.Telemetry;
+using Reeve.Workloads.Testing;
 using Xunit;
 using Reeve.Workloads.Providers.Kubernetes;
 
@@ -210,6 +211,54 @@ public sealed class BoundedWorkloadProviderTests
         result.Checks.Should().ContainSingle(c => c.Id == "feature-degraded:health.http");
     }
 
+    [Fact]
+    public async Task The_name_of_a_replica_reaches_the_wrapped_provider()
+    {
+        var inner = new InMemoryWorkloadProvider(ShippedProviders.For(KubernetesProvider.Id));
+        var spec = Spec();
+        await inner.ApplyAsync(spec, progress: null);
+        inner.SetReplicaLogs(spec.InstanceId, "replica-b", [WorkloadLogLine.Line("from b")]);
+        var provider = Bounded(inner);
+
+        var logs = await provider.GetRecentLogsAsync(
+            Reference() with { InstanceId = spec.InstanceId }, tailLines: 10, previousContainer: false, "replica-b");
+
+        logs.Replica.Should().Be("replica-b");
+        logs.Lines.Should().ContainSingle().Which.Text.Should().Be("from b");
+    }
+
+    [Fact]
+    public async Task A_hung_read_of_a_named_replica_answers_empty()
+    {
+        var provider = Bounded(new HangingProvider());
+
+        var logs = await provider.GetRecentLogsAsync(Reference(), tailLines: 10, previousContainer: false, "replica-b");
+
+        logs.Lines.Should().BeEmpty();
+        logs.Replica.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_provider_without_named_replicas_reads_as_before_when_none_is_named()
+    {
+        IWorkloadProvider provider = new AnsweringProvider();
+
+        var logs = await provider.GetRecentLogsAsync(Reference(), tailLines: 10, previousContainer: false, replica: null);
+
+        logs.Lines.Should().ContainSingle().Which.Text.Should().Be("the only replica");
+    }
+
+    [Fact]
+    public async Task A_provider_without_named_replicas_never_answers_a_named_one_with_its_log()
+    {
+        IWorkloadProvider provider = new AnsweringProvider();
+
+        var logs = await provider.GetRecentLogsAsync(Reference(), tailLines: 10, previousContainer: false, "replica-b");
+
+        logs.Lines.Should().BeEmpty();
+        logs.Replica.Should().BeNull();
+    }
+
     private static IWorkloadProvider Bounded(IWorkloadProvider inner, TimeSpan? timeout = null)
         => new BoundedWorkloadProvider(
             inner,
@@ -272,6 +321,10 @@ public sealed class BoundedWorkloadProviderTests
 
         public Task<WorkloadLogs> GetRecentLogsAsync(
             WorkloadRef reference, int tailLines, bool previousContainer, CancellationToken cancellationToken = default)
+            => Hang<WorkloadLogs>(cancellationToken);
+
+        public Task<WorkloadLogs> GetRecentLogsAsync(
+            WorkloadRef reference, int tailLines, bool previousContainer, string? replica, CancellationToken cancellationToken = default)
             => Hang<WorkloadLogs>(cancellationToken);
 
         public Task<WorkloadAttachmentExistence> GetAttachmentExistenceAsync(
@@ -362,7 +415,7 @@ public sealed class BoundedWorkloadProviderTests
 
         public Task<WorkloadLogs> GetRecentLogsAsync(
             WorkloadRef reference, int tailLines, bool previousContainer, CancellationToken cancellationToken = default)
-            => Task.FromResult(WorkloadLogs.Empty());
+            => Task.FromResult(new WorkloadLogs { Lines = [WorkloadLogLine.Line("the only replica")] });
 
         public Task<WorkloadAttachmentExistence> GetAttachmentExistenceAsync(
             IReadOnlyList<string> attachments, CancellationToken cancellationToken = default)

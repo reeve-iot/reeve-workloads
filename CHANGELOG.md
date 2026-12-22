@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.14.0 - 2026-12-22
+
+### Added
+
+- The log of one chosen replica can be read: `IWorkloadProvider.GetRecentLogsAsync` has an overload that takes the
+  replica's name, on Kubernetes the pod name. `WorkloadLogs.Replica` and the `replica` property of
+  `WorkloadLogsResponse` name the replica the lines come from. Kubernetes fills it, also when no replica is named.
+  `InMemoryWorkloadProvider.SetReplicaLogs` sets the lines of a named replica in tests. A provider of your own needs no
+  change. A decorator around a provider has to forward the new overload, or a named replica reads as empty.
+
 ## 1.13.0 - 2026-12-21
 
 ### Added

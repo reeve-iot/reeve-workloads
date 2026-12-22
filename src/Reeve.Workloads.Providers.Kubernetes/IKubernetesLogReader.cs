@@ -13,5 +13,6 @@ internal interface IKubernetesLogReader
         WorkloadRef reference,
         int tailLines,
         bool previousContainer,
+        string? replica,
         CancellationToken ct);
 }
