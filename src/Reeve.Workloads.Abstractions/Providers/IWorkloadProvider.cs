@@ -77,8 +77,11 @@ public interface IWorkloadProvider
 
     /// <summary>Fetches recent logs for <paramref name="reference"/>, capped at <paramref name="tailLines"/>, oldest first, each line
     /// with the runtime's timestamp in <see cref="WorkloadLogLine.AtUtc"/> where the runtime records one. When
-    /// <paramref name="previousContainer"/> is true, returns the previous-container tail with restart-boundary markers. Manual mode
-    /// returns one guidance line. A live tail polls this with one line more than it shows and passes each result to
+    /// <paramref name="previousContainer"/> is true and there is a previous container, <paramref name="tailLines"/> caps each
+    /// container's log separately: the previous container's lines, a restart-boundary marker, then the current lines. Without a
+    /// previous container there is no marker and the result is the current log. When it is false, a provider may still put a
+    /// restarted container's previous log and the marker ahead of the current lines, and <paramref name="tailLines"/> then caps
+    /// the whole result. Manual mode returns one guidance line. A live tail polls this with one line more than it shows and passes each result to
     /// <see cref="WorkloadLogTail.LinesAfter"/>.</summary>
     Task<WorkloadLogs> GetRecentLogsAsync(
         WorkloadRef reference,

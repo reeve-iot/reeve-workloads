@@ -67,7 +67,7 @@ internal sealed class KubernetesLogReader : IKubernetesLogReader
                     .ConfigureAwait(false);
             }
 
-            return Assemble(currentLog, previousLog, target.RestartCount, includePrevious, tailLines)
+            return Assemble(currentLog, previousLog, target.RestartCount, previousContainer, tailLines)
                 with { Replica = target.PodName };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -84,37 +84,50 @@ internal sealed class KubernetesLogReader : IKubernetesLogReader
         string? currentLog,
         string? previousLog,
         int restartCount,
-        bool includePrevious,
+        bool previousRequested,
         int tailLines)
     {
-        var assembled = new List<WorkloadLogLine>();
+        var previous = ParseLines(previousLog);
+        var current = ParseLines(currentLog);
+        List<WorkloadLogLine> marker = [];
 
-        if (includePrevious)
+        if (restartCount > 0 || (previousRequested && previousLog is not null))
         {
-            foreach (var text in SplitLines(previousLog))
-            {
-                assembled.Add(WorkloadLogTail.ParseTimestampedLine(text));
-            }
-
-            assembled.Add(WorkloadLogLine.RestartMarker(
+            marker.Add(WorkloadLogLine.RestartMarker(
                 string.Format(
                     CultureInfo.InvariantCulture,
                     "--- previous container instance (restarts: {0}) ---",
                     restartCount)));
         }
 
-        foreach (var text in SplitLines(currentLog))
+        if (previousRequested)
         {
-            assembled.Add(WorkloadLogTail.ParseTimestampedLine(text));
+            var previousDropped = DropOldest(previous, tailLines);
+            var currentDropped = DropOldest(current, tailLines);
+            return new WorkloadLogs
+            {
+                Lines = [.. previous, .. marker, .. current],
+                Truncated = previousDropped || currentDropped,
+            };
         }
 
-        if (tailLines > 0 && assembled.Count > tailLines)
+        List<WorkloadLogLine> combined = [.. previous, .. marker, .. current];
+        var dropped = DropOldest(combined, tailLines);
+        return new WorkloadLogs { Lines = combined, Truncated = dropped };
+    }
+
+    private static List<WorkloadLogLine> ParseLines(string? raw) =>
+        SplitLines(raw).Select(WorkloadLogTail.ParseTimestampedLine).ToList();
+
+    private static bool DropOldest(List<WorkloadLogLine> lines, int tailLines)
+    {
+        if (tailLines <= 0 || lines.Count <= tailLines)
         {
-            var kept = assembled.Skip(assembled.Count - tailLines).ToList();
-            return new WorkloadLogs { Lines = kept, Truncated = true };
+            return false;
         }
 
-        return new WorkloadLogs { Lines = assembled };
+        lines.RemoveRange(0, lines.Count - tailLines);
+        return true;
     }
 
     private static string[] SplitLines(string? raw)

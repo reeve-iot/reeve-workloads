@@ -6,6 +6,17 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.14.1 - 2026-12-23
+
+### Fixed
+
+- Kubernetes no longer puts the "previous container instance" marker above the log of a container that never restarted
+  when the previous container is asked for.
+- With `previousContainer: true`, Docker and Kubernetes apply `tailLines` to each container's log separately, so a long
+  current log no longer pushes the previous one out. The result can hold up to `tailLines` previous lines, the marker and
+  `tailLines` current lines; a consumer that assumed at most `tailLines` lines has to allow for that. The log tail an
+  update keeps as rollback evidence stays at 200 lines, shared between the two containers.
+
 ## 1.14.0 - 2026-12-22
 
 ### Added

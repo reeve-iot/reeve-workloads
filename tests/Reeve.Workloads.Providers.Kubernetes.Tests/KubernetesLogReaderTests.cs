@@ -128,6 +128,90 @@ public sealed class KubernetesLogReaderTests
     }
 
     [Fact]
+    public async Task A_previous_request_without_a_previous_container_returns_only_the_current_log()
+    {
+        var source = new FakePodLogSource
+        {
+            Pods = [new PodLogTarget { PodName = "pod-a", RestartCount = 0 }],
+            PreviousLog = null,
+            CurrentLog = "cur-1\ncur-2",
+        };
+        var reader = new KubernetesLogReader(source);
+
+        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 2, previousContainer: true, replica: null, CancellationToken.None);
+
+        logs.Lines.Should().OnlyContain(l => !l.IsRestartMarker);
+        logs.Lines.Select(l => l.Text).Should().Equal("cur-1", "cur-2");
+        logs.Truncated.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(0, "")]
+    [InlineData(2, null)]
+    public async Task A_previous_container_without_readable_lines_keeps_its_marker(int restartCount, string? previousLog)
+    {
+        var source = new FakePodLogSource
+        {
+            Pods = [new PodLogTarget { PodName = "pod-a", RestartCount = restartCount }],
+            PreviousLog = previousLog,
+            CurrentLog = "cur-1",
+        };
+        var reader = new KubernetesLogReader(source);
+
+        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 100, previousContainer: true, replica: null, CancellationToken.None);
+
+        logs.Lines.Select(l => l.IsRestartMarker).Should().Equal(true, false);
+        logs.Lines[1].Text.Should().Be("cur-1");
+    }
+
+    [Fact]
+    public async Task A_current_log_as_long_as_the_tail_does_not_push_out_the_previous_one()
+    {
+        var source = new FakePodLogSource
+        {
+            Pods = [new PodLogTarget { PodName = "pod-a", RestartCount = 1 }],
+            PreviousLog = "prev-1\nprev-2",
+            CurrentLog = "cur-1\ncur-2",
+        };
+        var reader = new KubernetesLogReader(source);
+
+        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 2, previousContainer: true, replica: null, CancellationToken.None);
+
+        logs.Lines.Where(l => !l.IsRestartMarker).Select(l => l.Text).Should().Equal("prev-1", "prev-2", "cur-1", "cur-2");
+        logs.Lines[2].IsRestartMarker.Should().BeTrue();
+        logs.Truncated.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("prev-1\nprev-2\nprev-3", "cur-1", new[] { "prev-2", "prev-3", "cur-1" })]
+    [InlineData("prev-1", "cur-1\ncur-2\ncur-3", new[] { "prev-1", "cur-2", "cur-3" })]
+    public void Assemble_cuts_each_log_to_the_tail_and_reports_lines_dropped_from_either(
+        string previousLog, string currentLog, string[] kept)
+    {
+        var logs = KubernetesLogReader.Assemble(currentLog, previousLog, restartCount: 1, previousRequested: true, tailLines: 2);
+
+        logs.Lines.Where(l => !l.IsRestartMarker).Select(l => l.Text).Should().Equal(kept);
+        logs.Truncated.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Without_a_previous_request_the_tail_caps_the_whole_result_of_a_restarted_pod()
+    {
+        var source = new FakePodLogSource
+        {
+            Pods = [new PodLogTarget { PodName = "pod-a", RestartCount = 1 }],
+            PreviousLog = "prev-1\nprev-2",
+            CurrentLog = "cur-1\ncur-2",
+        };
+        var reader = new KubernetesLogReader(source);
+
+        var logs = await reader.ReadAsync(NullClient, "reeve", Ref(), tailLines: 2, previousContainer: false, replica: null, CancellationToken.None);
+
+        logs.Lines.Select(l => l.Text).Should().Equal("cur-1", "cur-2");
+        logs.Truncated.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Log_source_that_throws_on_list_yields_empty_never_throws()
     {
         var source = new ThrowingPodLogSource();
@@ -230,7 +314,7 @@ public sealed class KubernetesLogReaderTests
             currentLog: "a\r\nb\r\n\r\nc\r\n",
             previousLog: null,
             restartCount: 0,
-            includePrevious: false,
+            previousRequested: false,
             tailLines: 100);
 
         logs.Lines.Select(l => l.Text).Should().Equal("a", "b", "", "c");
@@ -244,7 +328,7 @@ public sealed class KubernetesLogReaderTests
             currentLog: "2026-11-21T10:15:31.123456789Z cur-1\n",
             previousLog: "2026-11-21T10:15:30Z prev-1\n",
             restartCount: 1,
-            includePrevious: true,
+            previousRequested: true,
             tailLines: 100);
 
         logs.Lines.Select(l => (l.Text, l.AtUtc)).Should().Equal(
@@ -260,7 +344,7 @@ public sealed class KubernetesLogReaderTests
             currentLog: string.Empty,
             previousLog: null,
             restartCount: 0,
-            includePrevious: false,
+            previousRequested: false,
             tailLines: 100);
 
         logs.Lines.Should().BeEmpty();
@@ -299,7 +383,7 @@ public sealed class KubernetesLogReaderTests
 
         public string CurrentLog { get; init; } = string.Empty;
 
-        public string PreviousLog { get; init; } = string.Empty;
+        public string? PreviousLog { get; init; } = string.Empty;
 
         public int PreviousReadCount { get; private set; }
 
@@ -321,7 +405,7 @@ public sealed class KubernetesLogReaderTests
             if (previous)
             {
                 PreviousReadCount++;
-                return Task.FromResult<string?>(PreviousLog);
+                return Task.FromResult(PreviousLog);
             }
 
             if (FailCurrentRead)
