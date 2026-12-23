@@ -263,8 +263,8 @@ public enum PreflightSeverity
     Error = 2,
 }
 
-/// <summary>Recent logs for a materialized workload. When the caller asked for the previous container,
-/// restart-boundary markers (<see cref="WorkloadLogLine.IsRestartMarker"/>) are interleaved.</summary>
+/// <summary>Recent logs for a materialized workload. Where the result also holds a previous container's log, a restart-boundary
+/// marker (<see cref="WorkloadLogLine.IsRestartMarker"/>) separates it from the current one.</summary>
 public sealed record WorkloadLogs
 {
     public required IReadOnlyList<WorkloadLogLine> Lines { get; init; }

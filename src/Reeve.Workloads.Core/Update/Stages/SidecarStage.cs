@@ -309,7 +309,9 @@ internal sealed class SidecarStage(
                 var logs = await provider
                     .GetRecentLogsAsync(item.Reference, EvidenceLogTailLines, previousContainer: true, cancellationToken)
                     .ConfigureAwait(false);
-                logLines = logs.Lines.Select(line => line.IsRestartMarker ? $"--- {line.Text} ---" : line.Text).ToList();
+                logLines = BoundEvidence(logs.Lines)
+                    .Select(line => line.IsRestartMarker ? $"--- {line.Text} ---" : line.Text)
+                    .ToList();
 
                 var status = await provider.GetStatusAsync(item.Reference, cancellationToken).ConfigureAwait(false);
                 events = status.RecentEvents.Select(e => $"[{e.Severity}] {e.Reason}: {e.Message}").ToList();
@@ -327,6 +329,25 @@ internal sealed class SidecarStage(
         }
 
         return new WorkloadUpdateEvidence(intent.ToVersion, _clock.UtcNow, perWorkload);
+    }
+
+    private static IReadOnlyList<WorkloadLogLine> BoundEvidence(IReadOnlyList<WorkloadLogLine> lines)
+    {
+        if (lines.Count <= EvidenceLogTailLines)
+        {
+            return lines;
+        }
+
+        var marker = lines.ToList().FindLastIndex(line => line.IsRestartMarker);
+        if (marker < 0)
+        {
+            return lines.TakeLast(EvidenceLogTailLines).ToList();
+        }
+
+        var room = EvidenceLogTailLines - 1;
+        var current = Math.Min(lines.Count - marker - 1, Math.Max(room / 2, room - marker));
+        var previous = Math.Min(marker, room - current);
+        return [.. lines.Take(marker).TakeLast(previous), lines[marker], .. lines.TakeLast(current)];
     }
 
     private async Task<IReadOnlyList<string>> NotYetHealthyAsync(

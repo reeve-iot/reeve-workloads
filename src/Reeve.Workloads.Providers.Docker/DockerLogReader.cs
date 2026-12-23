@@ -91,30 +91,36 @@ internal sealed class DockerLogReader : IDockerLogReader
         bool includePrevious,
         int tailLines)
     {
-        var assembled = new List<WorkloadLogLine>();
+        var current = ParseLines(currentLog);
+        var currentDropped = DropOldest(current, tailLines);
 
-        if (includePrevious)
+        if (!includePrevious)
         {
-            foreach (var text in SplitLines(previousLog))
-            {
-                assembled.Add(WorkloadLogTail.ParseTimestampedLine(text));
-            }
-
-            assembled.Add(WorkloadLogLine.RestartMarker(BuildRestartMarker(previousSpecHash)));
+            return new WorkloadLogs { Lines = current, Truncated = currentDropped };
         }
 
-        foreach (var text in SplitLines(currentLog))
+        var previous = ParseLines(previousLog);
+        var previousDropped = DropOldest(previous, tailLines);
+
+        return new WorkloadLogs
         {
-            assembled.Add(WorkloadLogTail.ParseTimestampedLine(text));
+            Lines = [.. previous, WorkloadLogLine.RestartMarker(BuildRestartMarker(previousSpecHash)), .. current],
+            Truncated = previousDropped || currentDropped,
+        };
+    }
+
+    private static List<WorkloadLogLine> ParseLines(string? raw) =>
+        SplitLines(raw).Select(WorkloadLogTail.ParseTimestampedLine).ToList();
+
+    private static bool DropOldest(List<WorkloadLogLine> lines, int tailLines)
+    {
+        if (tailLines <= 0 || lines.Count <= tailLines)
+        {
+            return false;
         }
 
-        if (tailLines > 0 && assembled.Count > tailLines)
-        {
-            var kept = assembled.Skip(assembled.Count - tailLines).ToList();
-            return new WorkloadLogs { Lines = kept, Truncated = true };
-        }
-
-        return new WorkloadLogs { Lines = assembled };
+        lines.RemoveRange(0, lines.Count - tailLines);
+        return true;
     }
 
     private static async Task<string> ReadContainerTailAsync(

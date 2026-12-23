@@ -365,6 +365,39 @@ public sealed class SidecarStageTests
         afterSecond.Should().Be(afterFirst, "the evidence is what the failure looked like, not what it looks like now");
     }
 
+    [Theory]
+    [InlineData(200, 200, 100, 99)]
+    [InlineData(10, 200, 10, 189)]
+    [InlineData(200, 10, 189, 10)]
+    [InlineData(3, 4, 3, 4)]
+    public async Task Down_stores_a_bounded_log_tail_that_keeps_the_newest_lines_of_both_containers(
+        int previousLines, int currentLines, int previousKept, int currentKept)
+    {
+        var rig = Build();
+        rig.Provider.LogsBehaviour = _ => new WorkloadLogs
+        {
+            Lines =
+            [
+                .. Numbered("previous", previousLines),
+                WorkloadLogLine.RestartMarker("restarted"),
+                .. Numbered("current", currentLines),
+            ],
+        };
+        var context = await StageContextFactory.BuildCompensatingAsync();
+
+        await rig.Stage.DownAsync(context, CancellationToken.None);
+
+        var expected = Numbered("previous", previousLines).TakeLast(previousKept)
+            .Append(WorkloadLogLine.Line("--- restarted ---"))
+            .Concat(Numbered("current", currentLines).TakeLast(currentKept))
+            .Select(line => line.Text);
+        context.RequireInternals().Intent.EvidenceDocument!.Workloads.Should().NotBeEmpty()
+            .And.AllSatisfy(workload => workload.PreviousContainerLogTail.Should().Equal(expected));
+    }
+
+    private static IEnumerable<WorkloadLogLine> Numbered(string prefix, int count) =>
+        Enumerable.Range(1, count).Select(number => WorkloadLogLine.Line($"{prefix}-{number}"));
+
     [Fact]
     public async Task Down_re_applies_in_reverse_declaration_order_and_not_reverse_id_order()
     {
