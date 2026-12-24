@@ -394,6 +394,27 @@ public sealed class GroupManifestUpdatePlannerTests
     }
 
     [Fact]
+    public async Task Each_side_tells_the_host_its_own_network_mode()
+    {
+        var host = new FakeHostBootstrapSource();
+        var previous = Workload(WorkloadId, WorkloadHealthMode.Http);
+        var candidate = Workload(WorkloadId, WorkloadHealthMode.Container) with
+        {
+            Network = new WorkloadNetwork { HostNetwork = true },
+        };
+        var manifests = new FakeManifests();
+        manifests.AtVersion[From] = new GroupManifestRead(
+            new DeploymentManifest { SchemaVersion = 1, Workloads = [previous] }, Refused: false);
+        manifests.AtVersion[To] = new GroupManifestRead(
+            new DeploymentManifest { SchemaVersion = 1, Workloads = [candidate] }, Refused: false);
+
+        await Planner(manifests, instances: OneInstance(), host: host).BuildPlanAsync(InstanceId, To, intentId: IntentId);
+
+        host.Requests.Single(r => r.HealthMode == WorkloadHealthMode.Container).HostNetwork.Should().BeTrue();
+        host.Requests.Single(r => r.HealthMode == WorkloadHealthMode.Http).HostNetwork.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_workload_an_update_adds_to_a_group_with_no_bound_row_takes_the_effective_provider()
     {
         var host = new FakeHostBootstrapSource();

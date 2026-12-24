@@ -263,7 +263,8 @@ public sealed class GroupManifestUpdatePlanner : IWorkloadUpdatePlanner
         var candidateResolved = candidateResolution.Values;
 
         var targetBootstrap = await BootstrapAsync(
-            run.GroupId, candidateWorkload, instanceId, provider.Id, run.CandidateVersion, namer, cancellationToken)
+            run.GroupId, candidateWorkload, candidateResolved, instanceId, provider.Id, run.CandidateVersion, namer,
+            cancellationToken)
             .ConfigureAwait(false);
 
         var targetSpec = RenderSpec(run, candidateWorkload, instance, instanceId, provider, namer, targetBootstrap, candidateResolution);
@@ -279,7 +280,8 @@ public sealed class GroupManifestUpdatePlanner : IWorkloadUpdatePlanner
                 cancellationToken: cancellationToken, referenceScope: referenceScope).ConfigureAwait(false);
             previousUnpinned = previousWorkloadResolution.UnpinnedReferences;
             var previousBootstrap = await BootstrapAsync(
-                run.GroupId, previousWorkload, instanceId, provider.Id, run.FromVersion, namer, cancellationToken)
+                run.GroupId, previousWorkload, previousWorkloadResolution.Values, instanceId, provider.Id, run.FromVersion,
+                namer, cancellationToken)
                 .ConfigureAwait(false);
             previousSpec = RenderSpec(
                 run, previousWorkload, instance, instanceId, provider, namer, previousBootstrap, previousWorkloadResolution);
@@ -524,6 +526,7 @@ public sealed class GroupManifestUpdatePlanner : IWorkloadUpdatePlanner
     private async Task<WorkloadBootstrapContext> BootstrapAsync(
         string groupId,
         WorkloadManifest workload,
+        IReadOnlyDictionary<string, string?> resolvedParameters,
         Guid instanceId,
         WorkloadProviderId provider,
         string? appVersion,
@@ -531,7 +534,7 @@ public sealed class GroupManifestUpdatePlanner : IWorkloadUpdatePlanner
         CancellationToken cancellationToken)
     {
         var request = WorkloadHostBootstrapStep.Request(
-            instanceId, groupId, provider, namer, workload, WorkloadBootstrapAudience.Runtime);
+            instanceId, groupId, provider, namer, workload, resolvedParameters, WorkloadBootstrapAudience.Runtime);
         var composed = await WorkloadHostBootstrapStep.ComposeAsync(hostBootstrap, request, workload, cancellationToken)
             .ConfigureAwait(false);
         if (composed.Refusal is { } refusal)

@@ -9,7 +9,7 @@
 # IDesignTimeDbContextFactory. They are public because a TOOL requires it, are named by that tool, and
 # are found by reflection, so squashing or renaming one is not a source break. Matched by base type and
 # not by namespace, so a hand-written type never falls through. See IsScaffolded in ci/api-surface.
-# 12 packages, 5228 public members.
+# 12 packages, 5229 public members.
 
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution|protected Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution.WorkloadReferenceResolution(Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution original)
@@ -3565,6 +3565,7 @@ Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstrac
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.WorkloadHostBootstrapRequest
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.WorkloadHostBootstrapRequest|public Reeve.Workloads.Abstractions.WorkloadHostBootstrapRequest.WorkloadHostBootstrapRequest()
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.WorkloadHostBootstrapRequest|public bool Reeve.Workloads.Abstractions.WorkloadHostBootstrapRequest.Equals(Reeve.Workloads.Abstractions.WorkloadHostBootstrapRequest? other)
+Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.WorkloadHostBootstrapRequest|public bool Reeve.Workloads.Abstractions.WorkloadHostBootstrapRequest.HostNetwork { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.WorkloadHostBootstrapRequest|public override bool Reeve.Workloads.Abstractions.WorkloadHostBootstrapRequest.Equals(object? obj)
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.WorkloadHostBootstrapRequest|public override int Reeve.Workloads.Abstractions.WorkloadHostBootstrapRequest.GetHashCode()
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.WorkloadHostBootstrapRequest|public override string Reeve.Workloads.Abstractions.WorkloadHostBootstrapRequest.ToString()

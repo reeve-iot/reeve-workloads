@@ -12,6 +12,7 @@ using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Core.Groups;
+using Reeve.Workloads.Domain.Network;
 using Reeve.Workloads.Providers.Kubernetes;
 using Xunit;
 
@@ -297,6 +298,44 @@ public sealed class GroupManifestReconcileInputsProviderTests
         request.HealthMode.Should().Be(WorkloadHealthMode.Http);
         request.DeclaredKeys.Should().BeEquivalentTo("mqttBrokerUrl", "instanceId");
         request.Audience.Should().Be(WorkloadBootstrapAudience.Runtime);
+    }
+
+    [Theory]
+    [InlineData(false, null, null, false)]
+    [InlineData(true, null, null, true)]
+    [InlineData(true, null, "cluster", false)]
+    [InlineData(true, "cluster", null, false)]
+    [InlineData(true, "cluster", "hostNetwork", true)]
+    public async Task The_host_is_told_whether_the_workload_runs_on_the_host_network(
+        bool declared, string? authorMode, string? operatorMode, bool expected)
+    {
+        var instance = Instance();
+        if (operatorMode is not null)
+        {
+            instance.SetResolvedParameters(
+                new Dictionary<string, string?> { [WorkloadNetworkAttachmentGrammar.NetworkModeParameter] = operatorMode }, At);
+        }
+
+        var host = new FakeHostBootstrapSource();
+        var workload = Manifest().Workloads[0] with
+        {
+            Network = new WorkloadNetwork { HostNetwork = declared },
+            Parameters = authorMode is null
+                ? []
+                : [new WorkloadParameter
+                {
+                    Name = WorkloadNetworkAttachmentGrammar.NetworkModeParameter,
+                    Type = WorkloadParameterType.Enum,
+                    Default = authorMode,
+                }],
+        };
+
+        await Provider(
+                Read(new InstalledGroupManifestRead { Bundled = new DeploymentManifest { SchemaVersion = 1, Workloads = [workload] } }),
+                bootstrap: host)
+            .GetInputsAsync(instance);
+
+        host.Requests.Should().ContainSingle().Which.HostNetwork.Should().Be(expected);
     }
 
     [Fact]

@@ -217,7 +217,7 @@ internal sealed class WorkloadArtifactService : IWorkloadArtifactService
 
         var request = WorkloadHostBootstrapStep.Request(
             instance.Id, instance.GroupId, handApplied.Id, inputs.Namer, inputs.WorkloadManifest,
-            WorkloadBootstrapAudience.HandApplied);
+            resolvedParameters, WorkloadBootstrapAudience.HandApplied);
         var composed = await WorkloadHostBootstrapStep.ComposeAsync(_hostBootstrap, request, inputs.WorkloadManifest, cancellationToken)
             .ConfigureAwait(false);
         if (composed.Refusal is { } handAppliedRefusal)
