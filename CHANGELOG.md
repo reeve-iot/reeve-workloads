@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.15.0 - 2026-12-24
+
 ### Added
 
 - `WorkloadHostBootstrapRequest.HostNetwork` tells an `IWorkloadHostBootstrapSource` that the workload runs on the
