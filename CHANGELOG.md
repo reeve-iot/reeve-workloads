@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+### Added
+
+- `WorkloadHostBootstrapRequest.HostNetwork` tells an `IWorkloadHostBootstrapSource` that the workload runs on the
+  host's network, with the operator's `network.mode` applied. A host can use it to give such a workload an address that
+  resolves outside a container network. An existing source needs no change.
+
 ## 1.14.1 - 2026-12-23
 
 ### Fixed

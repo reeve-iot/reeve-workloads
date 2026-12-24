@@ -49,6 +49,10 @@ public sealed record WorkloadHostBootstrapRequest
     /// <summary>This side's health mode.</summary>
     public required WorkloadHealthMode HealthMode { get; init; }
 
+    /// <summary>True when this side runs on the host's network, after the operator's <c>network.mode</c> is applied.
+    /// Such a workload reaches the host's own ports but not the names of a container network.</summary>
+    public bool HostNetwork { get; init; }
+
     /// <summary>The <c>bootstrap:&lt;key&gt;</c> keys this side's env references, so a host can refuse only what
     /// a workload actually asks for.</summary>
     public required IReadOnlySet<string> DeclaredKeys { get; init; }

@@ -7,6 +7,7 @@ using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Core.Rendering;
 using Reeve.Workloads.Domain.DesiredSpec;
+using Reeve.Workloads.Domain.Network;
 
 namespace Reeve.Workloads.Core.Bootstrap;
 
@@ -27,6 +28,7 @@ internal static class WorkloadHostBootstrapStep
         WorkloadProviderId provider,
         IWorkloadResourceNamer namer,
         WorkloadManifest workload,
+        IReadOnlyDictionary<string, string?> resolvedParameters,
         WorkloadBootstrapAudience audience)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
@@ -39,6 +41,8 @@ internal static class WorkloadHostBootstrapStep
             WorkloadName = workload.Id,
             Extensions = workload.Extensions,
             HealthMode = workload.Health.Mode,
+            HostNetwork = WorkloadNetworkResolution.ResolveMode(workload.Network, resolvedParameters)
+                == WorkloadNetworkMode.HostNetwork,
             DeclaredKeys = DeclaredKeys(workload),
             SecretName = namer.SecretName(new WorkloadNamingSubject
             {

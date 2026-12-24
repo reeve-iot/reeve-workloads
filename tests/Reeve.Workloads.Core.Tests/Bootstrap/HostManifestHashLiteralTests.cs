@@ -94,7 +94,7 @@ public sealed class HostManifestHashLiteralTests
 
         var request = WorkloadHostBootstrapStep.Request(
             InstanceId, "com.reeve.bridge", DockerProvider.Descriptor.Id, DefaultWorkloadResourceNamer.Instance, workload,
-            WorkloadBootstrapAudience.Runtime);
+            new Dictionary<string, string?>(), WorkloadBootstrapAudience.Runtime);
         var composed = await WorkloadHostBootstrapStep.ComposeAsync(
             Host(), request, workload, CancellationToken.None);
         composed.Refusal.Should().BeNull();

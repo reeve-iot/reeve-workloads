@@ -11,6 +11,7 @@ using Reeve.Workloads.Abstractions.Providers;
 using Reeve.Workloads.Core.Bootstrap;
 using Reeve.Workloads.Core;
 using Reeve.Workloads.Domain;
+using Reeve.Workloads.Domain.DesiredSpec;
 
 namespace Reeve.Workloads.Core.Groups;
 
@@ -98,8 +99,12 @@ public sealed class GroupManifestReconcileInputsProvider : IWorkloadReconcileInp
 
         var provider = chosen;
         var namer = namers.For(provider);
+        var descriptor = providerRegistry.Describe(provider);
+        var storedParameters = instance.GetResolvedParameters();
         var request = WorkloadHostBootstrapStep.Request(
-            instance.Id, instance.GroupId, provider, namer, workload, WorkloadBootstrapAudience.Runtime);
+            instance.Id, instance.GroupId, provider, namer, workload,
+            WorkloadParameterResolver.ResolveForStoredSpec(workload, storedParameters, descriptor),
+            WorkloadBootstrapAudience.Runtime);
         var composed = await WorkloadHostBootstrapStep.ComposeAsync(hostBootstrap, request, workload, cancellationToken)
             .ConfigureAwait(false);
         if (composed.Refusal is { } refusal)
@@ -110,7 +115,7 @@ public sealed class GroupManifestReconcileInputsProvider : IWorkloadReconcileInp
         return WorkloadReconcileInputsResult.Declared(new WorkloadReconcileInputs
         {
             WorkloadManifest = workload,
-            ResolvedParameters = instance.GetResolvedParameters(),
+            ResolvedParameters = storedParameters,
             ParameterReferencesForHash = new Dictionary<string, string?>(),
             Settings = settings.Settings,
             ProductImages = productImages,
@@ -119,7 +124,7 @@ public sealed class GroupManifestReconcileInputsProvider : IWorkloadReconcileInp
                 RestartNonce = instance.RestartGeneration,
                 AppVersion = installedGroupVersion,
             },
-            EffectiveProvider = providerRegistry.Describe(provider),
+            EffectiveProvider = descriptor,
             Namer = namer,
             InstallationId = installationId,
             InstalledGroupVersion = installedGroupVersion,

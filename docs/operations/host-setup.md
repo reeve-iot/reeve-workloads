@@ -150,12 +150,13 @@ NativeAOT host gets from each part:
   by a registered `IWorkloadExtensionValidator`) and env entries forced over a manifest's own. It must answer the same
   request the same way every time, apart from secret material. A value marked unhashed reaches a workload only with
   its next apply and never counts as drift.
-  The request names the `bootstrap:` keys the workload references (`DeclaredKeys`) and its health mode, so a host
-  can leave out what a workload does not use. A workload that talks to no gateway needs no gateway URL and no token:
-  answer it without them, and refuse only when a key the workload references cannot be filled. A credential in
-  `ProvisionedCredentials` is written at every apply whether or not an env declares it: Kubernetes keeps it in the
-  instance Secret, while Docker has no secret store and puts it in the container's environment. Provision a credential
-  only to the workloads that use it.
+  The request names the `bootstrap:` keys the workload references (`DeclaredKeys`) and its health mode, so a host can
+  leave out what a workload does not use. `HostNetwork` says that the workload runs on the host's network, where the
+  names of a container network do not resolve, so a host can give it another address. A workload that talks to no
+  gateway needs no gateway URL and no token: answer it without them, and refuse only when a key the workload
+  references cannot be filled. A credential in `ProvisionedCredentials` is written at every apply whether or not an
+  env declares it: Kubernetes keeps it in the instance Secret, while Docker has no secret store and puts it in the
+  container's environment. Provision a credential only to the workloads that use it.
 - `IWorkloadHealthContributor` and `IRolloutCertifier` add the host's own evidence to health and to the update health
   gate. Register at most one certifier, and no two contributors for the same health mode. Without them, readiness
   comes from the provider.
