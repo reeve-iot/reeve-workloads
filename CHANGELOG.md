@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.16.0 - 2026-12-27
+
 ### Added
 
 - `WorkloadStatus.FailureIsRetried` marks a failure the runtime keeps retrying: the reconciler reports the instance
