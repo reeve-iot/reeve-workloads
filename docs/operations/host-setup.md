@@ -205,6 +205,10 @@ ready, and its status message says how far the rollout got (`Rolling out the cur
 ready.`). A Manual workload never stalls, because the operator deploys it. A `Degraded` workload can be switched to
 manual, which is how an operator takes over a runtime that will not come up.
 
+A Kubernetes workload whose pod the cluster refuses to create does not wait for the stall time: it is at once `Degraded`
+with the reason `HealthLost` and the cluster's message, and can be switched to manual like any `Degraded` workload.
+Once the cause is removed it recovers by itself; a restart does not wait for Kubernetes to retry.
+
 ## Starting the engine
 
 ```csharp

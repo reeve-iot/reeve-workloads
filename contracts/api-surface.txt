@@ -9,7 +9,7 @@
 # IDesignTimeDbContextFactory. They are public because a TOOL requires it, are named by that tool, and
 # are found by reflection, so squashing or renaming one is not a source break. Matched by base type and
 # not by namespace, so a hand-written type never falls through. See IsScaffolded in ci/api-surface.
-# 12 packages, 5229 public members.
+# 12 packages, 5230 public members.
 
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution|protected Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution.WorkloadReferenceResolution(Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution original)
@@ -3130,6 +3130,7 @@ Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstrac
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public System.Collections.Generic.IReadOnlyList<string> Reeve.Workloads.Abstractions.Providers.WorkloadStatus.MissingVolumes { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public System.Collections.Generic.IReadOnlyList<string> Reeve.Workloads.Abstractions.Providers.WorkloadStatus.ScanFailedNodeNames { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public bool Reeve.Workloads.Abstractions.Providers.WorkloadStatus.Equals(Reeve.Workloads.Abstractions.Providers.WorkloadStatus? other)
+Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public bool Reeve.Workloads.Abstractions.Providers.WorkloadStatus.FailureIsRetried { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public bool Reeve.Workloads.Abstractions.Providers.WorkloadStatus.ScanRunTerminal { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public int Reeve.Workloads.Abstractions.Providers.WorkloadStatus.RestartCount { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Providers.WorkloadStatus|public int? Reeve.Workloads.Abstractions.Providers.WorkloadStatus.DesiredReplicas { get; init; }

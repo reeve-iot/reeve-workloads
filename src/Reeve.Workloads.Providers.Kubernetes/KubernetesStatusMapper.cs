@@ -166,17 +166,40 @@ internal static partial class KubernetesStatusMapper
                 : PodsUnreadStatus(raw, events);
         }
 
+        if (raw.CreationRefusal.Message is { } refusal)
+        {
+            return new WorkloadStatus
+            {
+                Phase = WorkloadProviderPhase.Failed,
+                ProviderReady = false,
+                Message = "Kubernetes refused to create the pod: " + refusal,
+                FailureIsRetried = true,
+                ObservedImage = raw.ObservedImage,
+                RecentEvents = events,
+            };
+        }
+
         return new WorkloadStatus
         {
             Phase = WorkloadProviderPhase.Pending,
             ProviderReady = false,
             RestartCount = raw.PodRestartCount,
-            Message = desired is 0
-                ? "Scaled to 0 — no pods scheduled."
-                : "No pods scheduled yet.",
+            Message = NoPodsMessage(desired, raw.CreationRefusal.Forbidden),
             ObservedImage = raw.ObservedImage,
             RecentEvents = events,
         };
+    }
+
+    private static string NoPodsMessage(int? desired, bool refusalForbidden)
+    {
+        if (desired is 0)
+        {
+            return "Scaled to 0 — no pods scheduled.";
+        }
+
+        return refusalForbidden
+            ? "No pods scheduled yet. Kubernetes could not create the pod; to show why, grant list on replicasets in apps."
+            : "No pods scheduled yet.";
     }
 
     private static bool PartlyServes(KubernetesWorkloadRaw raw)

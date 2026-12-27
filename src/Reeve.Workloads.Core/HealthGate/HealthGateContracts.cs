@@ -150,10 +150,10 @@ public enum WorkloadProviderReadiness
     /// <summary>The runtime object is provider-ready (<c>Ready</c> phase / pod Ready). Starts the clock if not already started.</summary>
     Ready = 3,
 
-    /// <summary>A fatal crash (CrashLoopBackOff / exec-format / admission reject) — fail the gate IMMEDIATELY.</summary>
+    /// <summary>A fatal crash (CrashLoopBackOff / exec-format) that is not marked as retried — fail the gate IMMEDIATELY.</summary>
     FatalCrash = 4,
 
-    /// <summary>A retryable crash / backoff — the clock starts (first crash observed) but the gate stays pending until the timeout.</summary>
+    /// <summary>A retryable crash / backoff, or a failure the runtime keeps retrying — the clock starts (first such observation) but the gate stays pending until the timeout.</summary>
     RetryableCrash = 5,
 }
 

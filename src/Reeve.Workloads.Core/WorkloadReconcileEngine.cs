@@ -1681,6 +1681,12 @@ internal sealed class WorkloadReconcileEngine : IWorkloadReconcileEngine
 
         switch (status.Phase)
         {
+            case WorkloadProviderPhase.Failed when status.FailureIsRetried:
+                return instance.State == WorkloadInstanceState.ExternallyManaged
+                    ? ExternallyManagedObserved(status)
+                    : (WorkloadInstanceState.Degraded, WorkloadStateReason.HealthLost,
+                        status.Message ?? "Provider reports the workload failed and retries it.");
+
             case WorkloadProviderPhase.Failed:
                 return (WorkloadInstanceState.Failed, WorkloadStateReason.HealthLost,
                     status.Message ?? "Provider reports the workload failed.");

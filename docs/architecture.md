@@ -196,7 +196,19 @@ required parameters, hold while the provider is unreachable, and is reported `De
 `DeployStalledAfterSeconds`. A multi-replica workload whose rollout is current but has only some replicas ready counts
 as not ready yet: it stays `Deploying` until the stall bound, and once it has been healthy it is `Degraded` with the
 reason `HealthLost`; the message says how many replicas are ready. An update's health gate likewise passes only when
-every replica is ready, for the new version and for a rollback alike. Reads that fail never count as "nothing there": the engine holds, refuses or reports, and
+every replica is ready, for the new version and for a rollback alike.
+
+When Kubernetes refuses to create the pod of a Deployment (Pod Security, a quota, an admission webhook) and no pod
+exists, the instance is at once `Degraded` with the reason `HealthLost` and the cluster's message. Kubernetes keeps
+retrying, so an update's health gate waits for the pod until its ordinary timeout and only then fails, with that message.
+Nothing is deleted or applied again because of a refusal, and once a pod exists the instance returns to `Deploying` or
+`Healthy` by itself. After the stall time, or if it had been healthy before, it stays `Degraded` until the pod is ready. The pauses between retries
+grow to many minutes; a restart does not have to wait, because it changes the pod template, while a redeploy of an
+unchanged spec does not. The message is read from the ReplicaSet of the current pod template, so a refusal left by an
+earlier version does not count, and it stays the first one while creation keeps failing, even if the cause changes.
+Without the permission to list ReplicaSets the instance stays not ready, and the message that names the permission shows
+once the deploy stalls, or at once for a workload that had been healthy. A DaemonSet has no ReplicaSet and no condition
+that reports a refusal, so its instance stays not ready and the refusal is in its recent events. Reads that fail never count as "nothing there": the engine holds, refuses or reports, and
 never applies or tears down on missing evidence.
 
 Health is the provider's readiness, optionally combined with evidence from the host (a health contributor) and, during

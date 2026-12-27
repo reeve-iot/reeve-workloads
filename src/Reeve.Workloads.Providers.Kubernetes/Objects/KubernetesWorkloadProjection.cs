@@ -19,7 +19,8 @@ internal static class KubernetesWorkloadProjection
 
     public static KubernetesWorkloadRaw Build(
         V1Deployment? deployment, V1DaemonSet? daemonSet, V1PodList? pods, Corev1EventList? events,
-        IReadOnlyList<KubernetesJobRaw> jobs, bool podsRead, IReadOnlySet<string>? existingClaims)
+        IReadOnlyList<KubernetesJobRaw> jobs, bool podsRead, IReadOnlySet<string>? existingClaims,
+        KubernetesCreationRefusal refusal = default)
     {
         IReadOnlyList<string> missingClaims = existingClaims is null
             ? []
@@ -72,6 +73,7 @@ internal static class KubernetesWorkloadProjection
             AnyPodFailed = summary.AnyFailed,
             HasPods = podItems.Count > 0,
             PodBlockReason = KubernetesPodBlockReason.Describe(podItems),
+            CreationRefusal = refusal,
             PodsRead = podsRead,
             Jobs = jobs,
             MissingClaims = missingClaims,

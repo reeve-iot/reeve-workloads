@@ -54,6 +54,9 @@ internal static partial class KubernetesObjectClientLog
     [LoggerMessage(Level = LogLevel.Debug, Message = "Reading {Kind} {Name} in {Namespace} for ownership handover failed; reporting no body.")]
     internal static partial void OwnershipHandoverReadFailed(this ILogger logger, Exception exception, KubernetesObjectKind kind, string name, string @namespace);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Listing ReplicaSets of {Selector} in {Namespace} failed; reporting no refusal reason this pass.")]
+    internal static partial void ReplicaSetListFailed(this ILogger logger, Exception exception, string selector, string @namespace);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "Listing claims in {Namespace} failed; reporting no missing volumes this pass.")]
     internal static partial void ClaimListFailed(this ILogger logger, Exception exception, string @namespace);
 }

@@ -42,10 +42,13 @@ internal sealed class WorkloadHealthGate
 
         var nowUtc = _clock.UtcNow;
         var evidence = await GatherEvidenceAsync(instanceId, config, nowUtc, cancellationToken).ConfigureAwait(false);
-        var (readiness, restartCount) = await GatherReadinessAsync(reference, cancellationToken).ConfigureAwait(false);
+        var (readiness, restartCount, failure) = await GatherReadinessAsync(reference, cancellationToken).ConfigureAwait(false);
 
         var observation = new HealthGateObservation(evidence, readiness, restartCount);
-        return WorkloadHealthGateEvaluator.Evaluate(config, observation, priorClock, nowUtc);
+        var tick = WorkloadHealthGateEvaluator.Evaluate(config, observation, priorClock, nowUtc);
+        return tick.Verdict == HealthGateVerdict.Failed && failure is not null
+            ? tick with { Detail = $"{tick.Detail}: {failure}" }
+            : tick;
     }
 
     private async Task<RolloutEvidence> GatherEvidenceAsync(
@@ -82,7 +85,7 @@ internal sealed class WorkloadHealthGate
         }
     }
 
-    private async Task<(WorkloadProviderReadiness Readiness, int RestartCount)> GatherReadinessAsync(
+    private async Task<(WorkloadProviderReadiness Readiness, int RestartCount, string? Failure)> GatherReadinessAsync(
         WorkloadRef reference,
         CancellationToken cancellationToken)
     {
@@ -97,10 +100,10 @@ internal sealed class WorkloadHealthGate
         }
         catch
         {
-            return (WorkloadProviderReadiness.Unknown, 0);
+            return (WorkloadProviderReadiness.Unknown, 0, null);
         }
 
-        return (MapReadiness(status), status.RestartCount);
+        return (MapReadiness(status), status.RestartCount, status.Phase == WorkloadProviderPhase.Failed ? status.Message : null);
     }
 
     public static WorkloadProviderReadiness MapReadiness(WorkloadStatus status)
@@ -123,7 +126,7 @@ internal sealed class WorkloadHealthGate
 
     private static WorkloadProviderReadiness ClassifyFailure(WorkloadStatus status)
     {
-        return IsImagePullBackoff(status)
+        return status.FailureIsRetried || IsImagePullBackoff(status)
             ? WorkloadProviderReadiness.RetryableCrash
             : WorkloadProviderReadiness.FatalCrash;
     }

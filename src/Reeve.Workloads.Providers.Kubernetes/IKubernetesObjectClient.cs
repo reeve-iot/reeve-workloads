@@ -5,6 +5,8 @@ using k8s;
 using k8s.Models;
 using Reeve.Workloads.Abstractions;
 
+using Reeve.Workloads.Providers.Kubernetes.Objects;
+
 namespace Reeve.Workloads.Providers.Kubernetes;
 
 internal interface IKubernetesObjectClient
@@ -288,6 +290,8 @@ internal sealed record KubernetesWorkloadRaw
     public bool HasPods { get; init; }
 
     public string? PodBlockReason { get; init; }
+
+    public KubernetesCreationRefusal CreationRefusal { get; init; }
 
     public bool PodsRead { get; init; } = true;
 

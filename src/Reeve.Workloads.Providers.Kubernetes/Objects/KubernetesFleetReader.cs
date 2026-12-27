@@ -74,7 +74,12 @@ internal sealed class KubernetesFleetReader
 
         foreach (var instanceId in wanted)
         {
-            raws[instanceId] = fleet.Project(instanceId);
+            var selector = KubernetesApiCalls.LabelSelector(
+                new Dictionary<string, string> { [LabelSelector] = instanceId.ToString() });
+            var refusal = await KubernetesCreationRefusalReader.ReadAsync(
+                client, @namespace, selector, fleet.Deployments.GetValueOrDefault(instanceId), fleet.PodsOf(instanceId),
+                _logger, ct).ConfigureAwait(false);
+            raws[instanceId] = fleet.Project(instanceId, refusal);
         }
 
         return raws;
@@ -137,7 +142,12 @@ internal sealed class KubernetesFleetReader
         Corev1EventList? Events,
         IReadOnlySet<string>? ExistingClaims)
     {
-        public KubernetesWorkloadRaw Project(Guid instanceId)
+        public V1PodList? PodsOf(Guid instanceId)
+            => Pods is null
+                ? null
+                : new V1PodList { Items = Pods.TryGetValue(instanceId, out var podItems) ? podItems : [] };
+
+        public KubernetesWorkloadRaw Project(Guid instanceId, KubernetesCreationRefusal refusal)
         {
             Deployments.TryGetValue(instanceId, out var deployment);
             DaemonSets.TryGetValue(instanceId, out var daemonSet);
@@ -150,11 +160,8 @@ internal sealed class KubernetesFleetReader
                 return KubernetesWorkloadProjection.NotFound(jobs);
             }
 
-            var pods = Pods is null
-                ? null
-                : new V1PodList { Items = Pods.TryGetValue(instanceId, out var podItems) ? podItems : [] };
-
-            return KubernetesWorkloadProjection.Build(deployment, daemonSet, pods, Events, jobs, podsRead: Pods is not null, ExistingClaims);
+            return KubernetesWorkloadProjection.Build(
+                deployment, daemonSet, PodsOf(instanceId), Events, jobs, podsRead: Pods is not null, ExistingClaims, refusal);
         }
     }
 }
