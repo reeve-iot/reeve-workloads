@@ -32,6 +32,7 @@
     <Compile Include="..\Shared\StandInProviders.cs" Link="Shared\StandInProviders.cs" />
     <Compile Include="..\Shared\RecordingCredentialPort.cs" Link="Shared\RecordingCredentialPort.cs" />
     <Compile Include="..\Shared\ReconcileInputsAnswers.cs" Link="Shared\ReconcileInputsAnswers.cs" />
+    <Compile Include="..\Shared\RefusingCluster.cs" Link="Shared\RefusingCluster.cs" />
   </ItemGroup>
 
 </Project>

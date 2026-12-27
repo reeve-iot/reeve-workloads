@@ -61,7 +61,11 @@ internal sealed class KubernetesWorkloadReader
             ? null
             : await KubernetesWorkloadProjection.ReadClaimNamesAsync(client, @namespace, _logger, ct).ConfigureAwait(false);
 
-        return KubernetesWorkloadProjection.Build(deployment, daemonSet, pods, events, jobs, podsRead: pods is not null, existingClaims);
+        var refusal = await KubernetesCreationRefusalReader.ReadAsync(
+            client, @namespace, labelSelector, deployment, pods, _logger, ct).ConfigureAwait(false);
+
+        return KubernetesWorkloadProjection.Build(
+            deployment, daemonSet, pods, events, jobs, podsRead: pods is not null, existingClaims, refusal);
     }
 
     private static async Task<WorkloadObjects> ReadObjectsAsync(

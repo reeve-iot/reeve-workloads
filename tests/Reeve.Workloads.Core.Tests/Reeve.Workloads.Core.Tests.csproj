@@ -39,6 +39,7 @@
 
   <ItemGroup>
     <Compile Include="..\Shared\ReconcileInputsAnswers.cs" Link="Shared\ReconcileInputsAnswers.cs" />
+    <Compile Include="..\Shared\RefusingCluster.cs" Link="Shared\RefusingCluster.cs" />
     <Compile Include="..\Shared\RecordingCredentialPort.cs" Link="Shared\RecordingCredentialPort.cs" />
   </ItemGroup>
 

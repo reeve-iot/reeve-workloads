@@ -216,8 +216,9 @@ or use `connectionMode: remoteKubeconfig`.
 - Permissions. The library ships no RBAC objects. In the workload namespace the service account needs get, list,
   create, patch and delete on secrets, persistentvolumeclaims, deployments, daemonsets, jobs and services, plus watch
   on deployments, daemonsets and pods, list on pods, events, resourcequotas and limitranges, get on pods/log and on the namespace
-  itself, and list on network-attachment-definitions (k8s.cni.cncf.io) when operator networks are used. Cluster-wide
-  read access (list nodes and storageclasses, get persistentvolumes) is optional but recommended. Without it the node,
+  itself, list on replicasets (apps), which is read only to say why Kubernetes refuses to create a pod, and list on
+  network-attachment-definitions (k8s.cni.cncf.io) when operator networks are used. Cluster-wide read access (list nodes
+  and storageclasses, get persistentvolumes) is optional but recommended. Without it the node,
   StorageClass and PSA preflight checks report that they could not be evaluated, and a node relocation lists the
   volumes it could not verify. A scan-per-node workload does need it: without node access its preflight fails, and
   no scan Jobs are created until the read is granted. The ClusterRole name in the preflight's suggested command is an
@@ -331,7 +332,7 @@ calling `AddEngine()` replaces this section.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `HealthGateTimeout` | `00:05:00` | How long the health gate waits for the updated workload to become healthy, counted from when it starts running. Image pulls and spans in which the provider or the host evidence is unavailable do not count. |
+| `HealthGateTimeout` | `00:05:00` | How long the health gate waits for the updated workload to become healthy, counted from when it starts running or from the first refusal to create its pod. Image pulls and spans in which the provider or the host evidence is unavailable do not count. |
 | `HealthGateMaximumWait` | `01:00:00` | The health gate's absolute limit, counted from the gate's start with pulls and unavailable spans included. It only ends a gate whose `HealthGateTimeout` never runs out; a value below `HealthGateTimeout` is raised to it. |
 | `RollbackTimeout` | `00:05:00` | How long a forward apply may make no progress, and how long the previous version may take to come back healthy during a rollback. |
 

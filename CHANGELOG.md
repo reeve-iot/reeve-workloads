@@ -6,6 +6,27 @@ All notable changes to this project are documented in this file. The format foll
 
 ## Unreleased
 
+## 1.16.0 - 2026-12-27
+
+### Added
+
+- `WorkloadStatus.FailureIsRetried` marks a failure the runtime keeps retrying: the reconciler reports the instance
+  `Degraded` instead of `Failed`, and an update's health gate waits out its timeout instead of failing at once. A
+  provider of your own needs no change.
+
+### Fixed
+
+- Kubernetes reports a Deployment whose pod the cluster refuses to create (Pod Security, an exceeded quota, a rejecting
+  admission webhook) with the cluster's message: the provider reports `Failed`, and the instance is at once `Degraded`,
+  instead of `Deploying` until the deploy stalls. It can be switched to manual, and recovers without a redeploy once the
+  cluster accepts the pod. Its `.stuck` Repairs issue is raised after 15 minutes (`StuckWarningAfterSeconds`) instead of
+  at the 10 minute stall. An update whose new pods stay refused fails its health gate at the gate's timeout, with that
+  message. DaemonSet workloads are unchanged.
+  **Operators:** to get the reason, grant the host's service account `list` on `replicasets` (`apps`) in the workload
+  namespace. Without it such a workload stays `Pending`, and its message, which shows once the deploy stalls, names the
+  permission.
+- A health gate that fails on a workload the provider reports as `Failed` now includes the provider's message.
+
 ## 1.15.0 - 2026-12-24
 
 ### Added

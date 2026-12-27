@@ -116,6 +116,10 @@ set. The engine counts the instance as not ready until every replica is: it stay
 and an update's health gate does not pass. A provider with a scheduler should spread the replicas over hosts without
 pinning them, as the Kubernetes provider does with a `ScheduleAnyway` topology spread.
 
+A provider that reports `Failed` for a failure its runtime keeps retrying on its own sets
+`WorkloadStatus.FailureIsRetried`: the engine then reports the instance `Degraded`, and an update's health gate waits out
+its timeout instead of failing at once.
+
 Declare every feature the provider renders. A feature left out falls back. Where the fallback takes a field out, the
 spec hash changes and the workload is applied again without it. Where the field stays, the hash does not change,
 nothing is applied, and only the report appears. A descriptor copied from a shipped preset

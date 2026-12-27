@@ -1,6 +1,7 @@
 using AuditEntry = Reeve.Workloads.Abstractions.WorkloadAuditEntry;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
@@ -15,6 +16,7 @@ using Reeve.Workloads.Domain;
 using Reeve.Workloads.Domain.DesiredSpec;
 using Reeve.Workloads.Providers.Kubernetes;
 using Reeve.Workloads.Testing;
+using Reeve.Workloads.Tests.Shared;
 using Xunit;
 using Reeve.Workloads.Providers.Docker;
 using Reeve.Workloads.Providers.Manual;
@@ -611,6 +613,77 @@ public sealed class WorkloadReconcileEngineTests
         harness.Repository.ProgressSnapshots.Should().Contain(
             s => s.Message != null && s.Message.Contains("vlan100-dhcp", StringComparison.Ordinal),
             "the named message must be PERSISTED (that is what the operator's UI reads), not only computed");
+    }
+
+    [Fact]
+    public async Task A_refused_pod_degrades_the_instance_at_once_with_the_reason_and_recovers_by_itself()
+    {
+        var (instance, harness, refused) = await DeployingOnARefusingClusterAsync();
+        var applies = harness.Provider.ApplyCountFor(instance.Id);
+        var engine = harness.Build();
+
+        await engine.ReconcileInstanceAsync(instance);
+
+        instance.State.Should().Be(WorkloadInstanceState.Degraded);
+        instance.StateMessage.Should().Be(refused.Message);
+
+        harness.ThrowingProvider.StatusOverride = null;
+        harness.Provider.SetStatus(instance.Id, WorkloadProviderPhase.Running, providerReady: false, message: "0/1 ready.");
+        await engine.ReconcileInstanceAsync(instance);
+
+        instance.State.Should().Be(WorkloadInstanceState.Deploying);
+
+        harness.Provider.SimulateReady(instance.Id);
+        harness.Presence.SeedMatching(instance.Id, "hash-live");
+        await engine.ReconcileInstanceAsync(instance);
+
+        instance.State.Should().Be(WorkloadInstanceState.Healthy);
+        harness.Provider.ApplyCountFor(instance.Id).Should().Be(applies);
+    }
+
+    [Fact]
+    public async Task A_workload_with_a_refused_pod_can_be_switched_to_manual_and_stays_there()
+    {
+        var (instance, harness, refused) = await DeployingOnARefusingClusterAsync();
+        var engine = harness.Build();
+        await engine.ReconcileInstanceAsync(instance);
+
+        var switched = await SwitchToManualAsync(instance);
+        await engine.ReconcileInstanceAsync(instance);
+
+        switched.Outcome.Should().Be(WorkloadProviderSwitchOutcome.Success);
+        instance.State.Should().Be(WorkloadInstanceState.ExternallyManaged);
+        instance.StateMessage.Should().Be(refused.Message);
+    }
+
+    private static async Task<(WorkloadInstance Instance, Harness Harness, WorkloadStatus Refused)> DeployingOnARefusingClusterAsync()
+    {
+        const string refusal = "pods \"zwave-abc\" is forbidden: exceeded quota: compute";
+        var cluster = new RefusingCluster();
+        cluster.Deploy("zwave:1", refusal);
+        cluster.AddReplicaSet("zwave:1", refusal);
+        var refused = await cluster.ReadStatusAsync();
+        var instance = NewInstance(state: WorkloadInstanceState.Deploying);
+        instance.SetDesiredSpecHash("hash-live", DateTimeOffset.UtcNow);
+        var harness = new Harness().WithDesiredHash("hash-live");
+        harness.PreApply(instance, "hash-live");
+        harness.ThrowingProvider.StatusOverride = refused;
+        return (instance, harness, refused);
+    }
+
+    private static async Task<WorkloadProviderSwitchResult> SwitchToManualAsync(WorkloadInstance instance)
+    {
+        var repository = Substitute.For<IWorkloadInstanceRepository>();
+        repository.GetByIdAsync(instance.Id, Arg.Any<CancellationToken>()).Returns(Task.FromResult<WorkloadInstance?>(instance));
+        var locks = Substitute.For<IWorkloadLockProvider>();
+        locks.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IWorkloadLock?>(Substitute.For<IWorkloadLock>()));
+        return await new WorkloadProviderSwitchService(
+                repository, ProviderRegistryFakes.FirstPartyRegistry(), Substitute.For<IActiveWorkloadIntentProvider>(),
+                Substitute.For<IWorkloadSwitchTakeoverRenderer>(), Substitute.For<IWorkloadManagedOwnershipReleaser>(), locks,
+                Substitute.For<IWorkloadClusterBus>(), Substitute.For<IWorkloadAuditSink>(), new FixedClock(),
+                NullLogger<WorkloadProviderSwitchService>.Instance)
+            .SwitchToManualAsync(instance.Id, Guid.NewGuid(), CancellationToken.None);
     }
 
     [Fact]
@@ -3300,7 +3373,11 @@ public sealed class WorkloadReconcileEngineTests
         public Task<WorkloadStatus> GetStatusAsync(WorkloadRef reference, CancellationToken cancellationToken = default)
             => ThrowOnStatus
                 ? throw new InvalidOperationException("provider unreachable (test)")
-                : Inner.GetStatusAsync(reference, cancellationToken);
+                : StatusOverride is { } overridden
+                    ? Task.FromResult(overridden)
+                    : Inner.GetStatusAsync(reference, cancellationToken);
+
+        public WorkloadStatus? StatusOverride { get; set; }
 
         private IReadOnlyList<string>? scanReadyNodes;
 

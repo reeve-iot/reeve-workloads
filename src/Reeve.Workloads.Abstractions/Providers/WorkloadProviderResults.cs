@@ -93,6 +93,12 @@ public sealed record WorkloadStatus
     /// reconciler ANDs this with the host's health contribution to reach <c>Healthy</c> under a host mode.</summary>
     public required bool ProviderReady { get; init; }
 
+    /// <summary>Set with <see cref="WorkloadProviderPhase.Failed"/> when the runtime keeps retrying on its own and
+    /// may succeed without a change, such as a pod the cluster refuses to create. The reconciler then reports the
+    /// instance Degraded rather than Failed, and an update's health gate waits out its timeout instead of failing at
+    /// once.</summary>
+    public bool FailureIsRetried { get; init; }
+
     /// <summary>Provider-reported restart count — drives crash-loop detection / Repairs.</summary>
     public int RestartCount { get; init; }
 
