@@ -12,11 +12,11 @@ All notable changes to this project are documented in this file. The format foll
   over a directory its image already has. Creating the container gave the empty volume the owner and mode of that
   directory, so the workload failed with a permission error on its first start and restarted in a loop. The provider now
   hands the volumes to the group again between create and start, which also covers the files the image puts in an empty
-  volume. A workload already caught in the loop recovers when it is next restarted or redeployed from the host.
+  volume. A workload already caught in the loop recovers when it is restarted from the host.
 - Docker: the helper that hands volumes to the group no longer fills an empty volume with its own image's files when both
   images have a directory at the mount path.
-- The note in a Compose artifact with a volume group names the order that works: `docker compose create`, the hand-over,
-  then `docker compose up`.
+- A Compose artifact with a volume group names the order that works, in its header and its note: `docker compose create`,
+  the hand-over, then `docker compose up`.
 
 ## 1.17.0 - 2026-12-29
 

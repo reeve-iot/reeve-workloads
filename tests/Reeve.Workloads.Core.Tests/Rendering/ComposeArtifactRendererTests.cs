@@ -627,6 +627,8 @@ public sealed class ComposeArtifactRendererTests
         result.PrimaryContent.Should().Contain("    group_add:\n      - \"104\"\n      - \"1000\"");
         result.Notes.Should().ContainSingle(n => n.Contains("1000") && n.Contains("setgid"))
             .Which.Should().Match("*docker compose create*setgid*docker compose up*");
+        result.PrimaryContent[..result.PrimaryContent.IndexOf("services:", StringComparison.Ordinal)]
+            .Should().Match("*docker compose create*docker compose up*", "the header must not send the operator past the hand-over");
     }
 
     [Fact]

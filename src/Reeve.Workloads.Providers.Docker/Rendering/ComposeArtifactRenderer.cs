@@ -41,7 +41,9 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
 
         var sb = new StringBuilder();
         sb.Append("# Reeve workload compose file — ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(spec.ResourceName)).Append('\n');
-        sb.Append("# docker compose up -d\n");
+        sb.Append(NeedsVolumeHandOver(spec)
+            ? "# docker compose create, hand the volumes to the volume group (see the notes), docker compose up -d\n"
+            : "# docker compose up -d\n");
         sb.Append("services:\n");
         sb.Append("  ").Append(WorkloadArtifactEscaping.YamlPlainOrQuoted(spec.ResourceName)).Append(":\n");
         sb.Append("    image: ").Append(ComposeValue(spec.Image)).Append('\n');
@@ -383,9 +385,12 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
         }
     }
 
+    private static bool NeedsVolumeHandOver(WorkloadDesiredSpec spec)
+        => spec.Privileges?.FsGroup is not null && spec.Volumes.Count > 0;
+
     private static IEnumerable<string> FsGroupNotes(WorkloadDesiredSpec spec)
     {
-        if (spec.Privileges?.FsGroup is { } fsGroup && spec.Volumes.Count > 0)
+        if (NeedsVolumeHandOver(spec) && spec.Privileges?.FsGroup is { } fsGroup)
         {
             yield return "Compose cannot hand a volume to a group. Run `docker compose create` first: creating the container gives an "
                 + "empty volume the owner, the mode and the files of the image's directory at that path. Then make each named volume's root "
