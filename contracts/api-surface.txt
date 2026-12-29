@@ -9,7 +9,7 @@
 # IDesignTimeDbContextFactory. They are public because a TOOL requires it, are named by that tool, and
 # are found by reflection, so squashing or renaming one is not a source break. Matched by base type and
 # not by namespace, so a hand-written type never falls through. See IsScaffolded in ci/api-surface.
-# 12 packages, 5248 public members.
+# 12 packages, 5249 public members.
 
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution|protected Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution.WorkloadReferenceResolution(Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution original)
@@ -1388,6 +1388,7 @@ Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstrac
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.AdoptableResource|public System.Collections.Generic.IReadOnlyDictionary<string, string> Reeve.Workloads.Abstractions.AdoptableResource.Annotations { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.AdoptableResource|public System.Collections.Generic.IReadOnlyDictionary<string, string> Reeve.Workloads.Abstractions.AdoptableResource.Labels { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.AdoptableResource|public bool Reeve.Workloads.Abstractions.AdoptableResource.Equals(Reeve.Workloads.Abstractions.AdoptableResource? other)
+Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.AdoptableResource|public bool Reeve.Workloads.Abstractions.AdoptableResource.IsBeingDeleted { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.AdoptableResource|public bool Reeve.Workloads.Abstractions.AdoptableResource.IsOperatorManaged { get; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.AdoptableResource|public bool Reeve.Workloads.Abstractions.AdoptableResource.IsPersistentVolumeClaim { get; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.AdoptableResource|public override bool Reeve.Workloads.Abstractions.AdoptableResource.Equals(object? obj)

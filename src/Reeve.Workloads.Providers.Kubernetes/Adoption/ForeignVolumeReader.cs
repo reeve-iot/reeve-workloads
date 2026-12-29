@@ -1,18 +1,21 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Core.Adoption;
+using Reeve.Workloads.Domain;
 
 namespace Reeve.Workloads.Providers.Kubernetes.Adoption;
 
-internal static class ForeignVolumeReader
+internal static partial class ForeignVolumeReader
 {
-    private const int ShortenedLabelLength = 63;
+    [GeneratedRegex("^.{49,}-[0-9a-f]{6}$", RegexOptions.CultureInvariant)]
+    private static partial Regex ShortenedLabel();
 
     public static IReadOnlyList<AdoptedVolume> Read(AdoptionCandidate candidate, List<string> failures)
     {
@@ -42,6 +45,18 @@ internal static class ForeignVolumeReader
 
     private static AdoptedVolume? ReadClaim(AdoptableResource claim, Guid instanceId, List<string> failures)
     {
+        if (!claim.Name.StartsWith(WorkloadResourceNaming.ObjectNamePrefix + "-", StringComparison.Ordinal))
+        {
+            failures.Add($"PVC '{claim.Name}' was not created by the Kubernetes provider, so Reeve does not take it over; copy its data into the new workload's PVC instead.");
+            return null;
+        }
+
+        if (claim.IsBeingDeleted)
+        {
+            failures.Add($"PVC '{claim.Name}' is being deleted and goes with the pod that uses it; copy its data first.");
+            return null;
+        }
+
         var module = Identity(claim, WorkloadResourceLabels.ModuleLabelKey, failures);
         var workload = Identity(claim, WorkloadResourceLabels.WorkloadLabelKey, failures);
         var volume = Identity(claim, WorkloadResourceLabels.VolumeLabelKey, failures);
@@ -82,7 +97,7 @@ internal static class ForeignVolumeReader
             return null;
         }
 
-        if (value.Length >= ShortenedLabelLength)
+        if (ShortenedLabel().IsMatch(value))
         {
             failures.Add($"PVC '{claim.Name}' has a shortened '{key}' label, so its volume cannot be told; copy its data into the new workload's PVC instead.");
             return null;

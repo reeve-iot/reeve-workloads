@@ -171,8 +171,7 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
         {
             if (candidate.Class == AdoptionClass.ForeignInstallation)
             {
-                return await TakeOverForeignAsync(client, ns, candidate, thisInstallation, adoptedPvcs, cancellationToken)
-                    .ConfigureAwait(false);
+                return await TakeOverForeignAsync(client, ns, candidate, thisInstallation).ConfigureAwait(false);
             }
 
             await RelabelClaimsAsync(client, ns, candidate, thisInstallation, adoptedPvcs, cancellationToken)
@@ -257,26 +256,43 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
         IKubernetes client,
         string ns,
         AdoptionCandidate candidate,
-        string thisInstallation,
-        List<string> adoptedPvcs,
-        CancellationToken cancellationToken)
+        string thisInstallation)
     {
         var volumes = ForeignVolumeReader.Read(candidate, []);
+        var adoptedPvcs = new List<string>();
 
-        await _objectClient.DeleteWorkloadByLabelAsync(
-            client,
-            ns,
-            new Dictionary<string, string>(StringComparer.Ordinal)
+        try
+        {
+            await _objectClient.DeleteWorkloadByLabelAsync(
+                client,
+                ns,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    [WorkloadResourceLabels.InstanceLabelKey] = candidate.InstanceLabel,
+                },
+                retainPvc: true,
+                CancellationToken.None).ConfigureAwait(false);
+
+            await _retainedVolumes.RecordAdoptedAsync(volumes, _clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
+
+            await RelabelClaimsAsync(client, ns, candidate, thisInstallation, adoptedPvcs, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Adoption of foreign instance {Instance} did not finish.", candidate.InstanceLabel);
+            var unfinished = new AdoptionResult
             {
-                [WorkloadResourceLabels.InstanceLabelKey] = candidate.InstanceLabel,
-            },
-            retainPvc: true,
-            cancellationToken).ConfigureAwait(false);
+                Outcome = AdoptionOutcome.Error,
+                AdoptedPvcNames = adoptedPvcs,
+                Message = $"The adoption did not finish and part of the workload may be removed: {ex.Message} "
+                    + "Detect again and repeat it with the PVC names as evidence. When the workload is no longer offered, delete what is left: "
+                    + $"kubectl delete deploy,ds,job,svc,secret -n {ns} -l {WorkloadResourceLabels.InstanceLabelKey}={candidate.InstanceLabel}",
+            };
 
-        await _retainedVolumes.RecordAdoptedAsync(volumes, _clock.UtcNow, cancellationToken).ConfigureAwait(false);
-
-        await RelabelClaimsAsync(client, ns, candidate, thisInstallation, adoptedPvcs, cancellationToken)
-            .ConfigureAwait(false);
+            await WriteForceAdoptAuditAsync(candidate, unfinished).ConfigureAwait(false);
+            return unfinished;
+        }
 
         var adopted = new AdoptionResult
         {
@@ -325,6 +341,7 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
                     Metadata: new
                     {
                         instanceLabel = candidate.InstanceLabel,
+                        outcome = result.Outcome.ToString(),
                         adoptionClass = candidate.Class.ToString(),
                         installationLabel = candidate.InstallationLabel,
                         adoptedObjectNames = result.AdoptedObjectNames,
@@ -336,7 +353,7 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
         catch (Exception ex)
         {
             _logger.LogWarning(ex,
-                "Force-adopt of instance {Instance} succeeded but the audit entry could not be written.",
+                "The audit entry for the force-adopt of instance {Instance} could not be written.",
                 candidate.InstanceLabel);
         }
     }

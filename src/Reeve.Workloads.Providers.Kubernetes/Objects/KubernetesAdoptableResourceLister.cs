@@ -82,6 +82,7 @@ internal sealed class KubernetesAdoptableResourceLister
             Kind = kind,
             Name = metadata?.Name ?? string.Empty,
             Image = image,
+            IsBeingDeleted = metadata?.DeletionTimestamp is not null,
             Labels = ToOrdinalDictionary(metadata?.Labels),
             Annotations = ToOrdinalDictionary(metadata?.Annotations),
         };

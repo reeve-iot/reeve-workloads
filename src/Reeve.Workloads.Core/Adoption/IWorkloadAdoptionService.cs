@@ -23,7 +23,8 @@ public interface IWorkloadAdoptionService
     /// <summary>Adopts the candidate, only after the same evidence verifies. A manual→managed candidate gets PVC metadata
     /// surgery then one <c>force:true</c> SSA. A foreign installation's workload is removed, because no instance here can
     /// run it, and its PVCs are kept and recorded as retained volumes that an install can restore. Idempotent, and fails
-    /// closed with nothing changed and no audit when evidence does not verify.</summary>
+    /// closed with nothing changed and no audit when evidence does not verify. A removal that started is not cancelled,
+    /// and one that fails part-way is audited and returns <see cref="AdoptionOutcome.Error"/>.</summary>
     Task<AdoptionResult> AdoptAsync(
         AdoptionCandidate candidate,
         AdoptionEvidence expected,
@@ -112,7 +113,8 @@ public sealed record AdoptionResult
     /// <summary>The names of the PVCs whose ownership metadata was surgeried + relabelled.</summary>
     public IReadOnlyList<string> AdoptedPvcNames { get; init; } = [];
 
-    /// <summary>The names of the objects of a foreign installation's workload that were removed.</summary>
+    /// <summary>The names of the Deployment, DaemonSet and Services of a foreign installation's workload that were
+    /// removed. Its Jobs and Secrets are removed too and are not named.</summary>
     public IReadOnlyList<string> RemovedObjectNames { get; init; } = [];
 
     /// <summary>The evidence failures when <see cref="Outcome"/> is <see cref="AdoptionOutcome.EvidenceNotVerified"/>.</summary>

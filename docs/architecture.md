@@ -250,12 +250,14 @@ workload; a new row waits in `PendingConfiguration` until its required values re
 limits and volume resizes change the desired spec, and restart and redeploy re-apply it, all through the reconciler.
 Restoring an install can reattach a retained volume of the same plugin.
 
-On Kubernetes, adoption takes over objects that no managed workload of this database owns. A workload an operator
-deployed by hand keeps running and becomes managed. A workload of another installation, which is what an earlier
-database leaves behind, cannot be run by any instance here: its objects are removed, its claims are kept, relabelled and
-recorded as retained volumes, and an install of the same plugin can then restore them. A claim whose labels do not name
-its module, workload, volume and criticality is refused before anything is touched, and so is one whose module or
-workload label was shortened. A claim gets its volume label at the first apply by a build that knows the label. Adopt
+On Kubernetes, adoption takes over objects that no managed workload of this database owns. A workload labelled
+`reeve-iot.dev/managed-by: operator` keeps running and becomes managed. Any other workload of another installation,
+which is what an earlier database leaves behind, cannot be run by any instance here: its objects are removed, its claims
+are kept, relabelled and recorded as retained volumes, and an install of the same plugin can then restore them.
+
+An adoption is refused before anything is touched when a claim's labels do not name its module, workload, volume and
+criticality, when one of those labels was shortened, when the claim is being deleted, and when its name is not one the
+Kubernetes provider gives, as with a manifest of the Manual provider. A claim gets its volume label at the first apply by a build that knows the label. Adopt
 only when the other installation is gone: a live one recreates its workload.
 
 Uninstall marks each row `Terminating` and the leader finishes it: credentials are revoked, the runtime is torn
