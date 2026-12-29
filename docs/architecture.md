@@ -99,7 +99,8 @@ also carries a security-baseline version; it is raised, on purpose, when the har
 spec changes, so that no workload keeps running under the weaker baseline. A workload under `http` health also carries
 an HTTP-probe baseline, raised when the way the providers render its probes changes, and an identity-label baseline,
 raised when the stable labels below change. Labels are not hashed, so the baseline is what re-applies every workload
-once, and only once, after an upgrade that adds a label. A workload rendered as a Deployment with more than one
+once, and only once, after an upgrade that adds a label. A workload with volumes also carries a volume-label baseline,
+raised when the labels that only a volume claim carries change. A workload rendered as a Deployment with more than one
 replica also carries a replica-spread baseline, raised when the host spread below changes.
 
 ### Network mode and attachments
@@ -137,6 +138,9 @@ Letters, digits, `.`, `_` and `-` of an id are kept as they are, every other cha
 starts and ends with a letter or digit, so `com.reeve.gateway` and `matter_adapter` stay readable. Only a value over
 63 characters is shortened, with a hash of the whole id as suffix. A value is always a legal label value and is the
 same on every redeploy.
+
+A PersistentVolumeClaim also carries `reeve-iot.dev/volume` (the manifest volume id) and `reeve-iot.dev/criticality`.
+Together with the two labels above they say which data a claim holds when the database that created it is gone.
 
 A workload id is unique only within its module, so `reeve-iot.dev/workload` identifies a workload only together with
 `reeve-iot.dev/module`; a selector that names the workload alone also matches a workload of the same id in another
@@ -246,6 +250,14 @@ workload; a new row waits in `PendingConfiguration` until its required values re
 limits and volume resizes change the desired spec, and restart and redeploy re-apply it, all through the reconciler.
 Restoring an install can reattach a retained volume of the same plugin.
 
+On Kubernetes, adoption takes over objects that no managed workload of this database owns. A workload an operator
+deployed by hand keeps running and becomes managed. A workload of another installation, which is what an earlier
+database leaves behind, cannot be run by any instance here: its objects are removed, its claims are kept, relabelled and
+recorded as retained volumes, and an install of the same plugin can then restore them. A claim whose labels do not name
+its module, workload, volume and criticality is refused before anything is touched, and so is one whose module or
+workload label was shortened. A claim gets its volume label at the first apply by a build that knows the label. Adopt
+only when the other installation is gone: a live one recreates its workload.
+
 Uninstall marks each row `Terminating` and the leader finishes it: credentials are revoked, the runtime is torn
 down, retained volumes are recorded and only then is the row deleted. A failing step keeps the row `Terminating` and is
 retried. A volume retained at uninstall is kept until an operator purges it; the engine never deletes one on its own,
@@ -324,7 +336,7 @@ one provider, and the settings choose where new installs land.
   conflicts only with that manager's own update takes the fields back with force. An `unsupportedPodPatch` may not
   change or remove the replica count, the strategy and its rolling limits, or the replica-count annotation a resume
   reads. It connects in-cluster or through a self-contained remote kubeconfig, and it can adopt existing objects
-  after disaster recovery.
+  after disaster recovery (see [operator actions](#operator-actions)).
   A log read takes the newest pod of the workload, or the pod the caller names, and says which pod it read. A name
   that is no pod of the workload reads nothing. The pod name is also the pod's host name, except on the host network,
   where the host name is the node's.

@@ -64,6 +64,9 @@ public sealed record AdoptableResource
     /// <summary>The observed container image for a Deployment/DaemonSet's first container; null for a Service/PVC.</summary>
     public string? Image { get; init; }
 
+    /// <summary>The storage a PersistentVolumeClaim requests, e.g. <c>1Gi</c>; null for every other kind.</summary>
+    public string? StorageRequest { get; init; }
+
     /// <summary>The <c>reeve-iot.dev/workload-instance</c> label value (the grouping key); empty when absent.</summary>
     public string InstanceLabel =>
         Labels.TryGetValue(Reeve.Workloads.Abstractions.Domain.WorkloadResourceLabels.InstanceLabelKey, out var v) ? v : string.Empty;

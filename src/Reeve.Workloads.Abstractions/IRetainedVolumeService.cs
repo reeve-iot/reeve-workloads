@@ -16,6 +16,13 @@ public interface IRetainedVolumeService
         DateTimeOffset nowUtc,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Records volumes of an instance this database never knew, found on the provider by their labels, so an
+    /// install can restore them. Idempotent per (source, volumeId) and per resource name. Returns the count of new rows.</summary>
+    Task<int> RecordAdoptedAsync(
+        IReadOnlyList<AdoptedVolume> volumes,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Every retained-volume record (active + reattached + purged)  — the full history view.</summary>
     Task<IReadOnlyList<RetainedVolume>> ListAsync(CancellationToken cancellationToken = default);
 
@@ -145,6 +152,26 @@ public sealed record RetainedVolumePurgeResult
     public static RetainedVolumePurgeResult Claimed() => new() { Kind = RetainedVolumePurgeOutcome.Claimed };
 
     public static RetainedVolumePurgeResult DeleteFailed() => new() { Kind = RetainedVolumePurgeOutcome.DeleteFailed };
+}
+
+/// <summary>One volume of a previous installation, handed to <see cref="IRetainedVolumeService.RecordAdoptedAsync"/>.</summary>
+public sealed record AdoptedVolume
+{
+    /// <summary>The module (plugin type) the volume belongs to.</summary>
+    public required string GroupId { get; init; }
+
+    /// <summary>The manifest workload id the volume belongs to.</summary>
+    public required string WorkloadId { get; init; }
+
+    /// <summary>The workload instance that owned the volume. The previous installation's module instance is unknown, so
+    /// the row records this id for both.</summary>
+    public required Guid SourceWorkloadInstanceId { get; init; }
+
+    /// <summary>The provider the volume lives on.</summary>
+    public required WorkloadProviderId Provider { get; init; }
+
+    /// <summary>The volume itself.</summary>
+    public required RetainedVolumeInput Volume { get; init; }
 }
 
 /// <summary>Volume metadata the teardown hook hands to <see cref="IRetainedVolumeService.RecordRetainedAsync"/>,

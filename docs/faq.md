@@ -206,8 +206,9 @@ host instance. Kubernetes supports several replicas.
 
 ### Does the engine ever delete retained volumes?
 
-No. Volumes retained at uninstall are kept indefinitely. The retained-volume scan raises one informational alert
-for volumes past the age threshold (90 days by default), and an operator purges them by hand. See
+No. Volumes retained at uninstall or adopted from an earlier installation are kept indefinitely. The
+retained-volume scan raises one informational alert for volumes past the age threshold (90 days by default), and an
+operator purges them by hand. See
 [monitoring](operations/monitoring.md#the-retained-volume-alert).
 
 ### What does Reeve check about an operator network?

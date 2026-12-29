@@ -3559,6 +3559,9 @@ public sealed class WorkloadLifecycleServiceTests
 
         public bool ThrowOnRecord { get; set; }
 
+        public Task<int> RecordAdoptedAsync(IReadOnlyList<AdoptedVolume> volumes, DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
         public Task<int> RecordRetainedAsync(WorkloadInstance instance, IReadOnlyList<RetainedVolumeInput> volumes, DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
         {
             if (ThrowOnRecord)

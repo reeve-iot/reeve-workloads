@@ -3200,6 +3200,9 @@ public sealed class WorkloadReconcileEngineTests
             return Task.FromResult(ReattachRowCount);
         }
 
+        public Task<int> RecordAdoptedAsync(IReadOnlyList<AdoptedVolume> volumes, DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
         public Task<int> RecordRetainedAsync(WorkloadInstance instance, IReadOnlyList<RetainedVolumeInput> volumes, DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
             => Task.FromResult(0);
         public Task<IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.RetainedVolume>> ListAsync(CancellationToken cancellationToken = default)

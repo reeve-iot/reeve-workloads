@@ -19,7 +19,7 @@ public sealed class SpecHasherGoldenTests
 
     private const string MatterGoldenHash = "0ab83d3bca63edee6530dc77c24397fe024a29420ac024547d20848b356bfcae";
 
-    private const string BluetoothGoldenHash = "76ea9c6b597d90ed7914c1be363044541891f437474c4824e16db5c1a07d1b77";
+    private const string BluetoothGoldenHash = "2e7299c37f7ac6e6c27a7078c91b8ed97069ce9290d665098d04dcd7a00f791a";
 
     private const string ScanPerNodeGoldenHash = "3af966d07404db26f9b5dcc4cf689ff35c9d2a22df6d47735b82154fa5382f83";
 
