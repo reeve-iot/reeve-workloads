@@ -210,15 +210,16 @@ public sealed record WorkloadPrivileges
     /// group, for an image whose <c>USER</c> is not root. Null (the default) renders nothing, so a volume is as
     /// writable as it was before this field existed. Range 1–65534, and only valid with at least one volume.
     /// <para>Kubernetes renders pod <c>securityContext.fsGroup</c> with <c>fsGroupChangePolicy: OnRootMismatch</c>.
-    /// Docker adds the group to the container and, before every create, hands each named volume to it (setgid,
-    /// group read/write) when the volume root does not already belong to it — a new volume and one that predates the
-    /// field alike. The image's own uid/gid is untouched, so the process must run with this gid as its primary or
+    /// Docker adds the group to the container and hands each named volume to it (setgid, group read/write) when the
+    /// volume root does not already belong to it, a new volume and one that predates the field alike. It does so before
+    /// every create and again before the start, because creating the container gives an empty volume the owner and the
+    /// files of the image's directory at the mount path. The image's own uid/gid is untouched, so the process must run with this gid as its primary or
     /// supplementary group, which the render itself guarantees.</para>
-    /// <para>Docker requirements on the image: the hand-over runs the workload's own image once as root (with only
-    /// CHOWN, FOWNER and DAC_OVERRIDE, no network, a read-only root filesystem and only this workload's volumes), so
-    /// the image must provide <c>sh</c>, <c>find</c>, <c>chgrp</c> and <c>chmod</c>. An image without them (distroless,
-    /// scratch) fails the install rather than starting a workload that cannot write. Files a still-running previous
-    /// version writes as root during an update are not covered until the volume next mismatches.</para>
+    /// <para>The Docker hand-over runs a pinned busybox image as root (with only CHOWN, FOWNER and DAC_OVERRIDE, no
+    /// network, a read-only root filesystem and only this workload's volumes), so the workload's image needs no tools of
+    /// its own. A daemon that has no such image and cannot pull it fails the install rather than starting a workload that
+    /// cannot write. Files a still-running previous version writes as root during an update are not covered until the
+    /// volume next mismatches.</para>
     /// <para>A privilege requirement: joining a group can reach group-owned objects outside the volumes (a socket in
     /// a consented host path), so the number is carried into the consent profile and an update that adds or changes it
     /// is an escalation.</para></summary>

@@ -267,7 +267,7 @@ public sealed class DockerDiskScratchTests
             HostConfig = new HostConfig { Mounts = [Named("data", "/data"), Scratch("/cache")] },
         }));
 
-        var result = await new DockerContainerManager(_ownership).EnsureScratchWritableAsync(_client, "workload-1", CancellationToken.None);
+        var result = await new DockerContainerManager(_ownership).EnsureMountsWritableAsync(_client, "workload-1", CancellationToken.None);
 
         result.Succeeded.Should().BeTrue();
         await _ownership.Received(1).MakeScratchWritableAsync(
@@ -286,7 +286,7 @@ public sealed class DockerDiskScratchTests
             HostConfig = new HostConfig { Mounts = [Named("data", "/data")] },
         }));
 
-        var result = await new DockerContainerManager(_ownership).EnsureScratchWritableAsync(_client, "workload-1", CancellationToken.None);
+        var result = await new DockerContainerManager(_ownership).EnsureMountsWritableAsync(_client, "workload-1", CancellationToken.None);
 
         result.Succeeded.Should().BeTrue();
         await _ownership.DidNotReceiveWithAnyArgs().MakeScratchWritableAsync(default!, default, default!, default!, default);

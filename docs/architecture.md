@@ -508,7 +508,10 @@ no other extended resource. Docker and Manual request nothing and report it.
   names, which may be root; no provider reads the image to decide. Kubernetes sets `runAsNonRoot` only together with
   a non-zero user. Docker and Compose set a group only together with a user, so a group alone is refused at
   resolution. Docker containers and Compose services always run with `no-new-privileges`. The `fsGroup` helper runs a
-  pinned busybox image, never the workload's image.
+  pinned busybox image, never the workload's image. It runs before the Docker provider creates the container, so a failure
+  leaves the running version alone, and again between create and start: creating a container gives an empty volume the
+  owner, the mode and the files of the image's directory at the mount path, and the second run hands those to the group
+  too.
 - The reserved `security.readOnlyRootFilesystem` parameter, off by default, makes a container's root filesystem
   read-only on every provider. A manifest may suggest it with a `true` default; the operator's value decides. A workload
   that needs somewhere to write besides its volumes declares `scratch` directories: each has a mount path, a size and an

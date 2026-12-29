@@ -127,6 +127,11 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
             }
         }
 
+        if (spec is { Privileges.FsGroup: { } volumeGroup, Volumes.Count: > 0 })
+        {
+            labels[DockerProviderConstants.VolumeGroupLabelKey] = volumeGroup.ToString(CultureInfo.InvariantCulture);
+        }
+
         if (WorkloadSpecCredentials.Digest(context.Credentials) is { } credentialDigest)
         {
             labels[DockerProviderConstants.CredentialDigestLabelKey] = credentialDigest;
@@ -320,17 +325,12 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
             IsRunning = false,
         };
 
-        var scratch = DiskScratchTargets(parameters);
-        if (scratch.Count > 0)
+        var writable = await MakeMountsWritableAsync(client, created.ID, parameters.Labels, parameters.HostConfig?.Mounts, cancellationToken)
+            .ConfigureAwait(false);
+        if (!writable.Succeeded)
         {
-            var writable = await _ownership
-                .MakeScratchWritableAsync(client, InstanceIdOf(parameters.Labels), created.ID, scratch, cancellationToken)
-                .ConfigureAwait(false);
-            if (!writable.Succeeded)
-            {
-                var discarded = await RemoveContainerAsync(client, created.ID, cancellationToken).ConfigureAwait(false);
-                return DockerContainerMutationResult.Fail(writable.FailureKind, writable.Message, discarded.Succeeded ? null : createdRef);
-            }
+            var discarded = await RemoveContainerAsync(client, created.ID, cancellationToken).ConfigureAwait(false);
+            return DockerContainerMutationResult.Fail(writable.FailureKind, writable.Message, discarded.Succeeded ? null : createdRef);
         }
 
         for (var i = 0; i < attachments.Count; i++)
@@ -639,8 +639,48 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
         return mounts.Count == 0 ? null : mounts;
     }
 
-    private static List<string> DiskScratchTargets(CreateContainerParameters parameters)
-        => DiskScratchTargets(parameters.HostConfig?.Mounts);
+    private async Task<DockerOperationResult> MakeMountsWritableAsync(
+        IDockerClient client,
+        string containerId,
+        IDictionary<string, string>? labels,
+        IList<Mount>? mounts,
+        CancellationToken cancellationToken)
+    {
+        var instanceId = InstanceIdOf(labels);
+
+        if (VolumeGroupOf(labels) is { } volumeGroup)
+        {
+            var handOver = new DockerVolumeHandOver(
+                instanceId,
+                LabelValue(labels, DockerProviderConstants.WorkloadIdLabelKey) ?? string.Empty,
+                volumeGroup,
+                NamedVolumes(mounts));
+            var handedOver = await _ownership.HandOverAsync(client, handOver, cancellationToken).ConfigureAwait(false);
+            if (!handedOver.Succeeded)
+            {
+                return handedOver;
+            }
+        }
+
+        var scratch = DiskScratchTargets(mounts);
+        return scratch.Count == 0
+            ? DockerOperationResult.Ok()
+            : await _ownership
+                .MakeScratchWritableAsync(client, instanceId, containerId, scratch, cancellationToken)
+                .ConfigureAwait(false);
+    }
+
+    private static List<DockerNamedVolume> NamedVolumes(IEnumerable<Mount>? mounts)
+        => (mounts ?? [])
+            .Where(mount => string.Equals(mount.Type, "volume", StringComparison.Ordinal) && !string.IsNullOrEmpty(mount.Source))
+            .Select(mount => new DockerNamedVolume(mount.Source!, mount.Target!))
+            .ToList();
+
+    private static int? VolumeGroupOf(IDictionary<string, string>? labels)
+        => int.TryParse(
+            LabelValue(labels, DockerProviderConstants.VolumeGroupLabelKey), NumberStyles.None, CultureInfo.InvariantCulture, out var group)
+                ? group
+                : null;
 
     private static List<string> DiskScratchTargets(IEnumerable<Mount>? mounts)
         => (mounts ?? [])
@@ -655,7 +695,7 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
                 ? parsed
                 : Guid.Empty;
 
-    public async Task<DockerOperationResult> EnsureScratchWritableAsync(
+    public async Task<DockerOperationResult> EnsureMountsWritableAsync(
         IDockerClient client, string containerId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(client);
@@ -664,12 +704,8 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
         try
         {
             var inspected = await client.Containers.InspectContainerAsync(containerId, cancellationToken).ConfigureAwait(false);
-            var scratch = DiskScratchTargets(inspected?.HostConfig?.Mounts);
-            return scratch.Count == 0
-                ? DockerOperationResult.Ok()
-                : await _ownership
-                    .MakeScratchWritableAsync(client, InstanceIdOf(inspected?.Config?.Labels), containerId, scratch, cancellationToken)
-                    .ConfigureAwait(false);
+            return await MakeMountsWritableAsync(
+                client, containerId, inspected?.Config?.Labels, inspected?.HostConfig?.Mounts, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

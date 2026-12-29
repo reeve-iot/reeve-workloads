@@ -239,6 +239,53 @@ public sealed class DockerVolumeGroupOwnershipTests
     }
 
     [Fact]
+    public async Task A_created_container_whose_volume_cannot_be_handed_over_is_removed_and_never_started()
+    {
+        var ownership = Substitute.For<IDockerVolumeGroupOwnership>();
+        ownership.HandOverAsync(default!, default!, default)
+            .ReturnsForAnyArgs(DockerOperationResult.Fail(DockerFailureKind.Rejected, "chgrp refused"));
+        var client = Substitute.For<IDockerClient>();
+        client.Containers.CreateContainerAsync(Arg.Any<CreateContainerParameters>(), Arg.Any<CancellationToken>())
+            .Returns(new CreateContainerResponse { ID = "workload-1" });
+        var containers = new DockerContainerManager(ownership);
+
+        var result = await containers.CreateAndStartAsync(client, Render(containers, Spec(1000, Volume("data", "/data"))), CancellationToken.None);
+
+        result.Succeeded.Should().BeFalse();
+        result.Message.Should().Contain("chgrp refused");
+        await client.Containers.DidNotReceiveWithAnyArgs().StartContainerAsync(default!, default!, default);
+        await client.Containers.Received(1).RemoveContainerAsync(
+            "workload-1", Arg.Any<ContainerRemoveParameters>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_container_without_a_volume_group_starts_without_a_hand_over()
+    {
+        var ownership = Substitute.For<IDockerVolumeGroupOwnership>();
+        var client = Substitute.For<IDockerClient>();
+        client.Containers.CreateContainerAsync(Arg.Any<CreateContainerParameters>(), Arg.Any<CancellationToken>())
+            .Returns(new CreateContainerResponse { ID = "workload-1" });
+        var containers = new DockerContainerManager(ownership);
+
+        var result = await containers.CreateAndStartAsync(client, Render(containers, Spec(null, Volume("data", "/data"))), CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue(result.Message);
+        await ownership.DidNotReceiveWithAnyArgs().HandOverAsync(default!, default!, default);
+    }
+
+    private static CreateContainerParameters Render(DockerContainerManager containers, WorkloadDesiredSpec spec)
+        => containers.BuildContainerParameters(new DockerContainerRenderContext
+        {
+            Spec = spec,
+            ContainerName = spec.ResourceName,
+            Credentials = new Dictionary<string, string>(),
+            SharedNetworkName = "reeve-workloads",
+            Privilege = new DockerPrivilegeRenderer().RenderPrivileges(spec),
+            Resource = new DockerResourceRenderer().RenderResources(spec),
+            NetworkHostConfig = new HostConfig { NetworkMode = "reeve-workloads" },
+        });
+
+    [Fact]
     public async Task A_missing_adopted_volume_fails_before_anything_is_handed_over()
     {
         var ownership = Substitute.For<IDockerVolumeGroupOwnership>();

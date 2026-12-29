@@ -387,9 +387,11 @@ public sealed class ComposeArtifactRenderer : IWorkloadArtifactRenderer
     {
         if (spec.Privileges?.FsGroup is { } fsGroup && spec.Volumes.Count > 0)
         {
-            yield return "Compose cannot hand a volume to a group. Make each named volume's root group-owned by gid "
-                + fsGroup.ToString(CultureInfo.InvariantCulture)
-                + " with g+rwx and the setgid bit (a docker-provider install does this before every start); group_add gives the service that gid.";
+            yield return "Compose cannot hand a volume to a group. Run `docker compose create` first: creating the container gives an "
+                + "empty volume the owner, the mode and the files of the image's directory at that path. Then make each named volume's root "
+                + "group-owned by gid " + fsGroup.ToString(CultureInfo.InvariantCulture)
+                + " with g+rwx and the setgid bit, give that gid read and write access to the files in it, and run `docker compose up` "
+                + "(a docker-provider install does this before every start); group_add gives the service that gid.";
         }
     }
 

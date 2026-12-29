@@ -625,7 +625,8 @@ public sealed class ComposeArtifactRendererTests
         var result = Renderer.Render(spec, External());
 
         result.PrimaryContent.Should().Contain("    group_add:\n      - \"104\"\n      - \"1000\"");
-        result.Notes.Should().Contain(n => n.Contains("1000") && n.Contains("setgid"));
+        result.Notes.Should().ContainSingle(n => n.Contains("1000") && n.Contains("setgid"))
+            .Which.Should().Match("*docker compose create*setgid*docker compose up*");
     }
 
     [Fact]
