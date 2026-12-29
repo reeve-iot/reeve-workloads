@@ -34,7 +34,9 @@ public sealed class KubernetesObjectClientDiscoveryWireTests
             .Get(DaemonSets, RecordingKubernetesApi.List(
                 """{"metadata":{"name":"ds1"},"spec":{"selector":{},"template":{"spec":{"containers":[{"name":"c","image":"ds:1"}]}}}}"""))
             .Get(Services, RecordingKubernetesApi.List("""{"metadata":{"name":"s1","labels":{"b":"2"}}}"""))
-            .Get(Claims, RecordingKubernetesApi.List("""{"metadata":{}}"""));
+            .Get(Claims, RecordingKubernetesApi.List(
+                """{"metadata":{}}""",
+                """{"metadata":{"name":"p2","deletionTimestamp":"2026-01-01T00:00:00Z"},"spec":{"resources":{"requests":{"storage":"1Gi"}}}}"""));
 
         var resources = await NewClient().ListAdoptableAsync(api.Client(), Ns, CancellationToken.None);
 
@@ -43,7 +45,7 @@ public sealed class KubernetesObjectClientDiscoveryWireTests
             "GET /apis/apps/v1/namespaces/reeve/daemonsets?labelSelector=reeve-iot.dev/workload-instance&watch=false",
             "GET /api/v1/namespaces/reeve/services?labelSelector=reeve-iot.dev/workload-instance&watch=false",
             "GET /api/v1/namespaces/reeve/persistentvolumeclaims?labelSelector=reeve-iot.dev/workload-instance&watch=false");
-        resources.Should().HaveCount(5);
+        resources.Should().HaveCount(6);
         resources[0].Should().BeEquivalentTo(new AdoptableResource
         {
             Kind = AdoptableResourceKind.Deployment,
@@ -67,6 +69,10 @@ public sealed class KubernetesObjectClientDiscoveryWireTests
         resources[3].Labels.Should().Equal(new Dictionary<string, string> { ["b"] = "2" });
         resources[4].Kind.Should().Be(AdoptableResourceKind.PersistentVolumeClaim);
         resources[4].Name.Should().BeEmpty();
+        resources[4].StorageRequest.Should().BeNull();
+        resources[4].IsBeingDeleted.Should().BeFalse();
+        resources[5].StorageRequest.Should().Be("1Gi");
+        resources[5].IsBeingDeleted.Should().BeTrue();
         _logger.Lines.Should().BeEmpty();
     }
 

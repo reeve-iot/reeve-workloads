@@ -867,6 +867,7 @@ internal sealed partial class KubernetesWorkloadRenderer
     {
         var labels = new Dictionary<string, string>(spec.Labels)
         {
+            [WorkloadResourceLabels.VolumeLabelKey] = WorkloadResourceNaming.LabelValue(v.Id),
             [WorkloadResourceLabels.CriticalityLabelKey] = CriticalityWire(v.Criticality),
         };
 
@@ -968,7 +969,7 @@ internal sealed partial class KubernetesWorkloadRenderer
             _ => "ReadWriteOnce",
         };
 
-    private static string CriticalityWire(VolumeCriticality c) => c switch
+    internal static string CriticalityWire(VolumeCriticality c) => c switch
     {
         VolumeCriticality.Cache => "cache",
         VolumeCriticality.Recoverable => "recoverable",

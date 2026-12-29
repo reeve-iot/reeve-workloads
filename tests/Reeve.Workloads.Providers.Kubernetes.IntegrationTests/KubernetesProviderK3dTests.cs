@@ -9,14 +9,17 @@ using k8s.Autorest;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Contracts.Deployment;
 using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Abstractions.Domain.DesiredSpec;
 using Reeve.Workloads.Abstractions.Providers;
+using Reeve.Workloads.Core.Adoption;
 using Reeve.Workloads.Domain;
 using Reeve.Workloads.Providers.Kubernetes;
+using Reeve.Workloads.Providers.Kubernetes.Adoption;
 using Reeve.Workloads.Tests.Shared;
 using Xunit;
 
@@ -150,6 +153,131 @@ public sealed class KubernetesProviderK3dTests
         {
             await SafeTeardownAsync(provider, reference);
         }
+    }
+
+    [Fact]
+    public async Task A_new_instance_restores_the_volume_adopted_from_a_previous_installation()
+    {
+        var kubeconfig = KubeconfigPath;
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(kubeconfig),
+            "Set REEVE_E2E_KUBECONFIG=<kubeconfig> to run the live-cluster e2e.");
+
+        var oldId = Guid.NewGuid();
+        var newId = Guid.NewGuid();
+        var oldSpec = OwnedBy(BuildSpec(oldId, oldId.ToString("N")[..8]), "previous-install");
+        var newSpec = OwnedBy(BuildSpec(newId, newId.ToString("N")[..8]), "current-install");
+        var provider = BuildProvider(kubeconfig!);
+        using var raw = RawClient(kubeconfig!);
+        var ct = TestCt();
+
+        try
+        {
+            (await provider.ApplyAsync(oldSpec, null, ct)).Succeeded.Should().BeTrue();
+            var claimName = oldSpec.Volumes[0].ResourceName;
+
+            string? volumeName = null;
+            await WaitUntilAsync(
+                async () =>
+                {
+                    var bound = await raw.CoreV1.ReadNamespacedPersistentVolumeClaimAsync(claimName, Namespace, cancellationToken: ct);
+                    volumeName = bound.Spec.VolumeName;
+                    return bound.Status.Phase == "Bound";
+                },
+                TimeSpan.FromSeconds(60), ct);
+            volumeName.Should().NotBeNullOrEmpty("the previous installation's pod bound the claim");
+
+            var retained = Substitute.For<IRetainedVolumeService>();
+            var adoption = BuildAdoptionService(kubeconfig!, "current-install", retained);
+            var candidate = (await adoption.DetectAsync(ct)).Single(c => c.InstanceLabel == oldId.ToString("D"));
+            candidate.Class.Should().Be(AdoptionClass.ForeignInstallation);
+
+            var result = await adoption.AdoptAsync(
+                candidate,
+                new AdoptionEvidence
+                {
+                    ExpectedLabels = new Dictionary<string, string> { [WorkloadResourceLabels.InstanceLabelKey] = candidate.InstanceLabel },
+                    ExpectedPvcNames = [claimName],
+                },
+                ct);
+
+            result.Outcome.Should().Be(AdoptionOutcome.Adopted, result.Message);
+            (await raw.AppsV1.ListNamespacedDeploymentAsync(Namespace, labelSelector: LabelSelectorFor(oldId), cancellationToken: ct))
+                .Items.Should().BeEmpty();
+            var recorded = ((IReadOnlyList<AdoptedVolume>)retained.ReceivedCalls().Single().GetArguments()[0]!)
+                .Should().ContainSingle().Subject;
+            recorded.GroupId.Should().Be(oldSpec.GroupId);
+            recorded.WorkloadId.Should().Be(oldSpec.WorkloadId);
+            recorded.Volume.VolumeId.Should().Be(oldSpec.Volumes[0].Id);
+            recorded.Volume.Size.Should().Be(oldSpec.Volumes[0].Size);
+            (await adoption.DetectAsync(ct)).Should().NotContain(c => c.InstanceLabel == oldId.ToString("D"));
+
+            var restored = newSpec with
+            {
+                Volumes = [newSpec.Volumes[0] with { ResourceName = recorded.Volume.ResourceName, ExistingClaim = true }],
+            };
+            (await provider.ApplyAsync(restored, null, ct)).Succeeded.Should().BeTrue();
+
+            var status = await PollStatusAsync(
+                provider, WorkloadRef.FromDesiredSpec(restored),
+                accept: s => s.Phase is WorkloadProviderPhase.Ready,
+                timeout: TimeSpan.FromSeconds(60), ct: ct);
+            status.Phase.Should().Be(WorkloadProviderPhase.Ready);
+
+            var claim = (await raw.CoreV1.ListNamespacedPersistentVolumeClaimAsync(
+                    Namespace, labelSelector: LabelSelectorFor(newId), cancellationToken: ct))
+                .Items.Should().ContainSingle().Subject;
+            claim.Metadata.Name.Should().Be(claimName);
+            claim.Spec.VolumeName.Should().Be(volumeName);
+        }
+        finally
+        {
+            await SafeTeardownAsync(provider, WorkloadRef.FromDesiredSpec(oldSpec));
+            await SafeTeardownAsync(provider, WorkloadRef.FromDesiredSpec(newSpec));
+        }
+    }
+
+    private static WorkloadDesiredSpec OwnedBy(WorkloadDesiredSpec spec, string installation)
+        => spec with
+        {
+            Labels = DefaultWorkloadResourceNamer.Instance.Labels(new WorkloadLabelSubject
+            {
+                InstanceId = spec.InstanceId,
+                InstallationId = installation,
+                SpecHash = spec.SpecHash,
+                WorkloadId = spec.WorkloadId,
+                ModuleId = spec.GroupId,
+            }),
+        };
+
+    private static KubernetesWorkloadAdoptionService BuildAdoptionService(
+        string kubeconfigPath, string installation, IRetainedVolumeService retained)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [KubernetesConnectionResolver.AllowKubeconfigKey] = "true",
+                [KubernetesConnectionResolver.KubeconfigPathKey] = kubeconfigPath,
+            })
+            .Build();
+        var scopeFactory = new ServiceCollection()
+            .AddSingleton<IWorkloadOrchestratorSettingsService>(_stubSettings)
+            .AddSingleton<IWorkloadOrchestratorSecretReader>(_stubSettings)
+            .BuildServiceProvider()
+            .GetRequiredService<IServiceScopeFactory>();
+        var identity = Substitute.For<IWorkloadInstallationIdentity>();
+        identity.GetInstallationIdAsync(Arg.Any<CancellationToken>()).Returns(installation);
+
+        return new KubernetesWorkloadAdoptionService(
+            new KubernetesClientFactory(scopeFactory, configuration, NullLogger<KubernetesClientFactory>.Instance),
+            new KubernetesObjectClient(NullLogger<KubernetesObjectClient>.Instance),
+            _stubSettings,
+            identity,
+            NullLogger<KubernetesWorkloadAdoptionService>.Instance,
+            new NoWorkloadAuditSink(),
+            new NoWorkloadActorAccessor(),
+            new KubernetesNamespaceResolver(new InClusterEnvironment(_ => false, ""), configuration),
+            retained,
+            Substitute.For<IWorkloadClock>());
     }
 
     [Fact]

@@ -84,7 +84,7 @@ public sealed class DockerSpecHashParityTests
         docker.Should().NotBe(k8sA, "the ONLY changed input was Provider");
     }
 
-    private const string DockerGoldenHash = "1eff268e7807d890975d8aa589041677c737b3bc109ac9d5e18fbca15e30e790";
+    private const string DockerGoldenHash = "e5d5118482e23bec4916d2a35706e6b082f1da40869d662282db11be49651b62";
 
     [Fact]
     public void Docker_spec_hash_is_stable()

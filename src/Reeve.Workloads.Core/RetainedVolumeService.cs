@@ -1,4 +1,5 @@
 using Reeve.Workloads.Abstractions;
+using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 
 namespace Reeve.Workloads.Core;
@@ -37,42 +38,81 @@ public sealed class RetainedVolumeService : IRetainedVolumeService
         var written = 0;
         foreach (var volume in volumes)
         {
-            var existing = await repository
-                .FindBySourceAsync(instance.Id, volume.VolumeId, cancellationToken)
-                .ConfigureAwait(false);
-            if (existing is not null)
+            if (await RecordAsync(
+                    instance.GroupId, instance.WorkloadId, instance.GroupInstanceId, instance.Id,
+                    instance.Provider!.Value, volume, nowUtc, cancellationToken).ConfigureAwait(false))
             {
-                continue;
+                written++;
             }
-
-            var sameName = await repository
-                .FindActiveByResourceNameAsync(volume.ResourceName, cancellationToken)
-                .ConfigureAwait(false);
-            if (sameName is not null)
-            {
-                continue;
-            }
-
-            var record = RetainedVolume.Record(
-                Guid.NewGuid(),
-                instance.GroupId,
-                instance.WorkloadId,
-                volume.VolumeId,
-                volume.ResourceName,
-                volume.Size,
-                volume.Criticality,
-                volume.Description,
-                instance.Provider!.Value,
-                volume.VolumeNamingScheme,
-                instance.GroupInstanceId,
-                instance.Id,
-                nowUtc);
-
-            await repository.AddAsync(record, cancellationToken).ConfigureAwait(false);
-            written++;
         }
 
         return written;
+    }
+
+    public async Task<int> RecordAdoptedAsync(
+        IReadOnlyList<AdoptedVolume> volumes,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(volumes);
+
+        var written = 0;
+        foreach (var adopted in volumes)
+        {
+            if (await RecordAsync(
+                    adopted.GroupId, adopted.WorkloadId, adopted.SourceWorkloadInstanceId, adopted.SourceWorkloadInstanceId,
+                    adopted.Provider, adopted.Volume, nowUtc, cancellationToken).ConfigureAwait(false))
+            {
+                written++;
+            }
+        }
+
+        return written;
+    }
+
+    private async Task<bool> RecordAsync(
+        string groupId,
+        string workloadId,
+        Guid sourceGroupInstanceId,
+        Guid sourceWorkloadInstanceId,
+        WorkloadProviderId provider,
+        RetainedVolumeInput volume,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken)
+    {
+        var existing = await repository
+            .FindBySourceAsync(sourceWorkloadInstanceId, volume.VolumeId, cancellationToken)
+            .ConfigureAwait(false);
+        if (existing is not null)
+        {
+            return false;
+        }
+
+        var sameName = await repository
+            .FindActiveByResourceNameAsync(volume.ResourceName, cancellationToken)
+            .ConfigureAwait(false);
+        if (sameName is not null)
+        {
+            return false;
+        }
+
+        var record = RetainedVolume.Record(
+            Guid.NewGuid(),
+            groupId,
+            workloadId,
+            volume.VolumeId,
+            volume.ResourceName,
+            volume.Size,
+            volume.Criticality,
+            volume.Description,
+            provider,
+            volume.VolumeNamingScheme,
+            sourceGroupInstanceId,
+            sourceWorkloadInstanceId,
+            nowUtc);
+
+        await repository.AddAsync(record, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     public Task<IReadOnlyList<RetainedVolume>> ListAsync(CancellationToken cancellationToken = default)

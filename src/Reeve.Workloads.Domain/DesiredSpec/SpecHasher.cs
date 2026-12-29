@@ -33,6 +33,10 @@ public static class SpecHasher
     /// running.</summary>
     internal const int IdentityLabelBaseline = 1;
 
+    /// <summary>The version of the labels rendered onto a volume claim only. Hashed for a workload with volumes, so that
+    /// raising it re-applies those workloads once and labels the claims they already have.</summary>
+    internal const int VolumeLabelBaseline = 1;
+
     /// <summary>A <see cref="ResolvedEnvKind.SpecHash"/> env is hashed by name only, so this may be called BEFORE
     /// the spec's own SpecHash is filled in. Returns lowercase hex, no prefix.</summary>
     public static string Compute(WorkloadDesiredSpec spec)
@@ -312,6 +316,9 @@ public static class SpecHasher
 
     private static void WriteVolumes(Utf8JsonWriter w, WorkloadDesiredSpec spec)
     {
+        if (spec.Volumes.Count > 0)
+            w.WriteNumber("volumeLabelBaseline", VolumeLabelBaseline);
+
         w.WriteStartArray("volumes");
         foreach (var v in spec.Volumes.OrderBy(v => v.Id, StringComparer.Ordinal))
         {

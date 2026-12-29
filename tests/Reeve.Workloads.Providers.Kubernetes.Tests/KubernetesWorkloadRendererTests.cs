@@ -788,6 +788,7 @@ public sealed class KubernetesWorkloadRendererTests
         pvc.Spec.StorageClassName.Should().Be("fast-ssd");
         pvc.Metadata.Labels.Should().ContainKey(WorkloadResourceLabels.CriticalityLabelKey);
         pvc.Metadata.Labels[WorkloadResourceLabels.CriticalityLabelKey].Should().Be("critical");
+        pvc.Metadata.Labels[WorkloadResourceLabels.VolumeLabelKey].Should().Be(vol.Id);
 
         var podVol = PodSpec(r).Volumes.Single(v => v.PersistentVolumeClaim != null);
         podVol.PersistentVolumeClaim.ClaimName.Should().Be(vol.ResourceName);

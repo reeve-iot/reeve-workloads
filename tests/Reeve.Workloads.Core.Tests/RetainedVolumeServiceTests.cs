@@ -132,6 +132,34 @@ public sealed class RetainedVolumeServiceTests
     }
 
     [Fact]
+    public async Task RecordAdopted_offers_the_volume_of_an_unknown_instance_to_the_same_plugin_once()
+    {
+        var svc = new RetainedVolumeService(new InMemoryRetainedVolumeRepository(), new NullRetainedVolumeDeleter());
+        var source = Guid.NewGuid();
+        AdoptedVolume[] volumes =
+        [
+            new()
+            {
+                GroupId = GroupId,
+                WorkloadId = WorkloadId,
+                SourceWorkloadInstanceId = source,
+                Provider = KubernetesProvider.Id,
+                Volume = Volume("state", "pvc-old-state", "1Gi", VolumeCriticality.Critical, null),
+            },
+        ];
+
+        (await svc.RecordAdoptedAsync(volumes, Now)).Should().Be(1);
+        (await svc.RecordAdoptedAsync(volumes, Now.AddMinutes(1))).Should().Be(0, "an adoption that is repeated records nothing twice");
+
+        var offered = (await svc.ListOfferableByPluginTypeAsync(GroupId)).Should().ContainSingle().Subject;
+        offered.WorkloadId.Should().Be(WorkloadId);
+        offered.VolumeId.Should().Be("state");
+        offered.ResourceName.Should().Be("pvc-old-state");
+        offered.Provider.Should().Be(KubernetesProvider.Id);
+        offered.SourceWorkloadInstanceId.Should().Be(source);
+    }
+
+    [Fact]
     public async Task RecordRetained_with_no_volumes_records_nothing()
     {
         var repo = new InMemoryRetainedVolumeRepository();

@@ -4,7 +4,26 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.17.0 - 2026-12-29
+
+### Added
+
+- A PersistentVolumeClaim carries the label `reeve-iot.dev/volume` with the manifest volume id.
+- `IRetainedVolumeService.RecordAdoptedAsync` records volumes of an instance the database never knew, and
+  `AdoptionResult.RemovedObjectNames` names the Deployment, DaemonSet and Services an adoption removed. An implementer
+  of `IRetainedVolumeService` provides the new method.
+- `AdoptableResource` reports `StorageRequest` and `IsBeingDeleted`.
+
+### Changed
+
+- Adopting the workload of another installation on Kubernetes, which is what a replaced database leaves behind, makes
+  its data restorable: the claims are recorded as retained volumes, and an install of the same plugin can restore them.
+  The old Deployment, DaemonSet, Jobs, Services and Secrets are now removed instead of relabelled, because no instance
+  could run them and they held the volume. An adoption is refused, with nothing changed, when a claim's labels do not
+  say which volume it holds, when the claim is being deleted, or when the Kubernetes provider did not create it. Adopting
+  a workload labelled `reeve-iot.dev/managed-by: operator` is unchanged.
+- The spec hash of a workload with volumes carries a volume-label baseline, so each of them is applied once after the
+  upgrade, which restarts it, and on Kubernetes its claims get the new label. Workloads without volumes are not touched.
 
 ## 1.16.0 - 2026-12-27
 

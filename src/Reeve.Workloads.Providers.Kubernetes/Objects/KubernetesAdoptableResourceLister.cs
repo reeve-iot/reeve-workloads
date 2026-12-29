@@ -56,7 +56,10 @@ internal sealed class KubernetesAdoptableResourceLister
 
             foreach (var pvc in pvcs?.Items ?? Enumerable.Empty<V1PersistentVolumeClaim>())
             {
-                results.Add(Project(AdoptableResourceKind.PersistentVolumeClaim, pvc.Metadata, image: null));
+                results.Add(Project(AdoptableResourceKind.PersistentVolumeClaim, pvc.Metadata, image: null) with
+                {
+                    StorageRequest = StorageRequestOf(pvc),
+                });
             }
 
             return results;
@@ -79,9 +82,15 @@ internal sealed class KubernetesAdoptableResourceLister
             Kind = kind,
             Name = metadata?.Name ?? string.Empty,
             Image = image,
+            IsBeingDeleted = metadata?.DeletionTimestamp is not null,
             Labels = ToOrdinalDictionary(metadata?.Labels),
             Annotations = ToOrdinalDictionary(metadata?.Annotations),
         };
+
+    private static string? StorageRequestOf(V1PersistentVolumeClaim pvc)
+        => pvc.Spec?.Resources?.Requests is { } requests && requests.TryGetValue("storage", out var quantity)
+            ? quantity?.ToString()
+            : null;
 
     private static string? FirstContainerImage(IList<V1Container>? containers)
         => containers is { Count: > 0 } ? containers[0].Image : null;

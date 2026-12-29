@@ -10,6 +10,7 @@ using AwesomeAssertions;
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
 using Reeve.Workloads.Abstractions.Domain;
@@ -270,7 +271,9 @@ public sealed class ForceAdoptAuthzTests
             NullLogger<KubernetesWorkloadAdoptionService>.Instance,
             auditSink,
             actor,
-            new KubernetesNamespaceResolver(new InClusterEnvironment(_ => false, ""), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()));
+            new KubernetesNamespaceResolver(new InClusterEnvironment(_ => false, ""), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()),
+            Substitute.For<IRetainedVolumeService>(),
+            Substitute.For<IWorkloadClock>());
 
     private static AdoptableResource OperatorManagedDeployment(string name, string instance, string installation, string image)
         => new()

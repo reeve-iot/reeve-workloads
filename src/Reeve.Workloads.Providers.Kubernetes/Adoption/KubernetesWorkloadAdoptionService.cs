@@ -28,6 +28,8 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
     private readonly IWorkloadAuditSink _auditSink;
     private readonly IWorkloadActorAccessor _actor;
     private readonly KubernetesNamespaceResolver _namespaceResolver;
+    private readonly IRetainedVolumeService _retainedVolumes;
+    private readonly IWorkloadClock _clock;
 
     public KubernetesWorkloadAdoptionService(
         IKubernetesClientFactory clientFactory,
@@ -37,7 +39,9 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
         ILogger<KubernetesWorkloadAdoptionService> logger,
         IWorkloadAuditSink auditSink,
         IWorkloadActorAccessor actor,
-        KubernetesNamespaceResolver namespaceResolver)
+        KubernetesNamespaceResolver namespaceResolver,
+        IRetainedVolumeService retainedVolumes,
+        IWorkloadClock clock)
     {
         _clientFactory = clientFactory ?? throw new ArgumentNullException(nameof(clientFactory));
         _objectClient = objectClient ?? throw new ArgumentNullException(nameof(objectClient));
@@ -47,6 +51,8 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
         _auditSink = auditSink;
         _actor = actor;
         _namespaceResolver = namespaceResolver ?? throw new ArgumentNullException(nameof(namespaceResolver));
+        _retainedVolumes = retainedVolumes ?? throw new ArgumentNullException(nameof(retainedVolumes));
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
     }
 
     public async Task<IReadOnlyList<AdoptionCandidate>> DetectAsync(CancellationToken cancellationToken = default)
@@ -163,17 +169,13 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
 
         try
         {
-            foreach (var pvc in candidate.Resources.Where(r => r.IsPersistentVolumeClaim))
+            if (candidate.Class == AdoptionClass.ForeignInstallation)
             {
-                var (labelsToSet, labelsToRemove, annotationsToRemove) =
-                    BuildSurgery(pvc, candidate.InstanceLabel, thisInstallation);
-
-                await _objectClient.PatchResourceMetadataAsync(
-                    client, ns, KubernetesObjectKind.PersistentVolumeClaim, pvc.Name,
-                    labelsToSet, labelsToRemove, annotationsToRemove, cancellationToken).ConfigureAwait(false);
-
-                adoptedPvcs.Add(pvc.Name);
+                return await TakeOverForeignAsync(client, ns, candidate, thisInstallation).ConfigureAwait(false);
             }
+
+            await RelabelClaimsAsync(client, ns, candidate, thisInstallation, adoptedPvcs, cancellationToken)
+                .ConfigureAwait(false);
 
             foreach (var obj in candidate.Resources.Where(r => !r.IsPersistentVolumeClaim))
             {
@@ -250,6 +252,80 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
         }
     }
 
+    private async Task<AdoptionResult> TakeOverForeignAsync(
+        IKubernetes client,
+        string ns,
+        AdoptionCandidate candidate,
+        string thisInstallation)
+    {
+        var volumes = ForeignVolumeReader.Read(candidate, []);
+        var adoptedPvcs = new List<string>();
+
+        try
+        {
+            await _objectClient.DeleteWorkloadByLabelAsync(
+                client,
+                ns,
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    [WorkloadResourceLabels.InstanceLabelKey] = candidate.InstanceLabel,
+                },
+                retainPvc: true,
+                CancellationToken.None).ConfigureAwait(false);
+
+            await _retainedVolumes.RecordAdoptedAsync(volumes, _clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
+
+            await RelabelClaimsAsync(client, ns, candidate, thisInstallation, adoptedPvcs, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Adoption of foreign instance {Instance} did not finish.", candidate.InstanceLabel);
+            var unfinished = new AdoptionResult
+            {
+                Outcome = AdoptionOutcome.Error,
+                AdoptedPvcNames = adoptedPvcs,
+                Message = $"The adoption did not finish and part of the workload may be removed: {ex.Message} "
+                    + "Detect again and repeat it with the PVC names as evidence. When the workload has no PVC or is no longer offered, delete what is left: "
+                    + $"kubectl delete deploy,ds,job,svc,secret -n {ns} -l {WorkloadResourceLabels.InstanceLabelKey}={candidate.InstanceLabel}",
+            };
+
+            await WriteForceAdoptAuditAsync(candidate, unfinished).ConfigureAwait(false);
+            return unfinished;
+        }
+
+        var adopted = new AdoptionResult
+        {
+            Outcome = AdoptionOutcome.Adopted,
+            AdoptedPvcNames = adoptedPvcs,
+            RemovedObjectNames = candidate.Resources.Where(r => !r.IsPersistentVolumeClaim).Select(r => r.Name).ToList(),
+        };
+
+        await WriteForceAdoptAuditAsync(candidate, adopted).ConfigureAwait(false);
+        return adopted;
+    }
+
+    private async Task RelabelClaimsAsync(
+        IKubernetes client,
+        string ns,
+        AdoptionCandidate candidate,
+        string thisInstallation,
+        List<string> adoptedPvcs,
+        CancellationToken cancellationToken)
+    {
+        foreach (var pvc in candidate.Resources.Where(r => r.IsPersistentVolumeClaim))
+        {
+            var (labelsToSet, labelsToRemove, annotationsToRemove) =
+                BuildSurgery(pvc, candidate.InstanceLabel, thisInstallation);
+
+            await _objectClient.PatchResourceMetadataAsync(
+                client, ns, KubernetesObjectKind.PersistentVolumeClaim, pvc.Name,
+                labelsToSet, labelsToRemove, annotationsToRemove, cancellationToken).ConfigureAwait(false);
+
+            adoptedPvcs.Add(pvc.Name);
+        }
+    }
+
     private async Task WriteForceAdoptAuditAsync(AdoptionCandidate candidate, AdoptionResult result)
     {
         var entityId = Guid.TryParse(candidate.InstanceLabel, out var instanceId) ? instanceId : (Guid?)null;
@@ -265,17 +341,19 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
                     Metadata: new
                     {
                         instanceLabel = candidate.InstanceLabel,
+                        outcome = result.Outcome.ToString(),
                         adoptionClass = candidate.Class.ToString(),
                         installationLabel = candidate.InstallationLabel,
                         adoptedObjectNames = result.AdoptedObjectNames,
                         adoptedPvcNames = result.AdoptedPvcNames,
+                        removedObjectNames = result.RemovedObjectNames,
                     }),
                 CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex,
-                "Force-adopt of instance {Instance} succeeded but the audit entry could not be written.",
+                "The audit entry for the force-adopt of instance {Instance} could not be written.",
                 candidate.InstanceLabel);
         }
     }
@@ -325,6 +403,11 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
         AddLabelFailures(failures, candidate, expected);
         AddImageFailures(failures, candidate, expected);
         AddPvcFailures(failures, candidate, expected);
+
+        if (candidate.Class == AdoptionClass.ForeignInstallation)
+        {
+            ForeignVolumeReader.Read(candidate, failures);
+        }
 
         return failures.Count == 0 ? AdoptionEvidenceResult.Ok() : AdoptionEvidenceResult.Fail(failures);
     }

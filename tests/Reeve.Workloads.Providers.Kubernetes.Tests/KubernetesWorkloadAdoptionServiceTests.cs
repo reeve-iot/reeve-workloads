@@ -8,8 +8,11 @@ using AwesomeAssertions;
 using k8s;
 using k8s.Models;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Contracts;
+using Reeve.Workloads.Abstractions.Contracts.Deployment;
+using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Abstractions.Domain;
 using Reeve.Workloads.Core.Adoption;
 using Reeve.Workloads.Providers.Kubernetes;
@@ -38,7 +41,7 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
             Adoptable =
             {
                 Deployment(InstanceA, installation: ForeignInstallation),
-                Pvc(InstanceA, installation: ForeignInstallation, name: "pvc-a"),
+                Pvc(InstanceA, installation: ForeignInstallation, name: "reeve-wl-matter-a"),
 
                 DeploymentManual(InstanceB, installation: ThisInstallation),
 
@@ -82,7 +85,7 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
             Adoptable =
             {
                 Deployment(InstanceA, installation: ForeignInstallation, image: Image),
-                Pvc(InstanceA, installation: ForeignInstallation, name: "pvc-a"),
+                Pvc(InstanceA, installation: ForeignInstallation, name: "reeve-wl-matter-a"),
             },
         };
         var service = Build(client);
@@ -95,7 +98,7 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
                 [WorkloadResourceLabels.InstanceLabelKey] = InstanceA,
             },
             ExpectedImage = Image,
-            ExpectedPvcNames = new[] { "pvc-a" },
+            ExpectedPvcNames = new[] { "reeve-wl-matter-a" },
         };
 
         var result = await service.VerifyEvidenceAsync(candidate, evidence, CancellationToken.None);
@@ -186,7 +189,7 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
             Adoptable =
             {
                 Deployment(InstanceA, installation: ForeignInstallation, image: Image),
-                Pvc(InstanceA, installation: ForeignInstallation, name: "pvc-a"),
+                Pvc(InstanceA, installation: ForeignInstallation, name: "reeve-wl-matter-a"),
             },
         };
         var service = Build(client);
@@ -207,7 +210,7 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
         {
             Adoptable =
             {
-                Pvc(InstanceA, ForeignInstallation, "data-other"),
+                Pvc(InstanceA, ForeignInstallation, "reeve-wl-data-other"),
             },
         };
         var service = Build(client);
@@ -221,7 +224,7 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
                 [WorkloadResourceLabels.InstallationLabelKey] = "install-missing",
             },
             ExpectedImage = Image,
-            ExpectedPvcNames = ["data-wanted"],
+            ExpectedPvcNames = ["reeve-wl-data-wanted"],
         };
 
         var result = await service.VerifyEvidenceAsync(candidate, evidence, CancellationToken.None);
@@ -230,7 +233,7 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
         result.Failures.Should().HaveCount(3);
         result.Failures[0].Should().Contain("label").And.Contain("install-missing");
         result.Failures[1].Should().Contain("has no Deployment/DaemonSet");
-        result.Failures[2].Should().Contain("PVC 'data-wanted'");
+        result.Failures[2].Should().Contain("PVC 'reeve-wl-data-wanted'");
     }
 
     [Fact]
@@ -270,11 +273,11 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
         {
             Adoptable =
             {
-                Deployment(InstanceA, installation: ForeignInstallation, image: Image),
+                DeploymentManual(InstanceA, installation: ThisInstallation, image: Image),
                 Pvc(
                     InstanceA,
                     installation: ForeignInstallation,
-                    name: "pvc-a",
+                    name: "reeve-wl-matter-a",
                     labels: new Dictionary<string, string>(StringComparer.Ordinal)
                     {
                         [WorkloadResourceLabels.InstanceLabelKey] = InstanceA,
@@ -288,7 +291,7 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
                         [WorkloadAdoptionLabels.HelmReleaseNameAnnotation] = "reeve",
                         [WorkloadAdoptionLabels.HelmReleaseNamespaceAnnotation] = "reeve",
                         [WorkloadAdoptionLabels.HelmResourcePolicyAnnotation] = "keep",
-                        ["argocd.argoproj.io/tracking-id"] = "reeve-app:apps/Deployment:reeve/pvc-a",
+                        ["argocd.argoproj.io/tracking-id"] = "reeve-app:apps/Deployment:reeve/reeve-wl-matter-a",
                     }),
             },
             LiveManifests =
@@ -305,17 +308,17 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
                 [WorkloadResourceLabels.InstanceLabelKey] = InstanceA,
             },
             ExpectedImage = Image,
-            ExpectedPvcNames = new[] { "pvc-a" },
+            ExpectedPvcNames = new[] { "reeve-wl-matter-a" },
         };
 
         var result = await service.AdoptAsync(candidate, evidence, CancellationToken.None);
 
         result.Outcome.Should().Be(AdoptionOutcome.Adopted);
-        result.AdoptedPvcNames.Should().Contain("pvc-a");
+        result.AdoptedPvcNames.Should().Contain("reeve-wl-matter-a");
         result.AdoptedObjectNames.Should().NotBeEmpty();
 
         var patch = client.MetadataPatches.Should().ContainSingle().Subject;
-        patch.Name.Should().Be("pvc-a");
+        patch.Name.Should().Be("reeve-wl-matter-a");
         patch.LabelsToRemove.Should().Contain(KubernetesAdoptionLabels.ManagedByLabel);
         patch.LabelsToRemove.Should().Contain(WorkloadAdoptionLabels.ArgoInstanceLabel);
         patch.LabelsToRemove.Should().Contain(KubernetesAdoptionLabels.InstanceLabel);
@@ -338,7 +341,7 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
         {
             Adoptable =
             {
-                Deployment(InstanceA, installation: ForeignInstallation, image: Image),
+                DeploymentManual(InstanceA, installation: ThisInstallation, image: Image),
             },
             LiveManifests =
             {
@@ -371,6 +374,182 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
         var labels = root.GetProperty("metadata").GetProperty("labels");
         labels.GetProperty(WorkloadResourceLabels.InstanceLabelKey).GetString().Should().Be(InstanceA);
         labels.GetProperty(WorkloadResourceLabels.InstallationLabelKey).GetString().Should().Be(ThisInstallation);
+    }
+
+    [Fact]
+    public async Task Adopting_a_foreign_installation_removes_its_workload_and_offers_its_volume_for_restore()
+    {
+        var client = new FakeObjectClient
+        {
+            Adoptable =
+            {
+                Deployment(InstanceA, installation: ForeignInstallation),
+                Pvc(InstanceA, installation: ForeignInstallation, name: "reeve-wl-matter-a"),
+            },
+        };
+        var retained = Substitute.For<IRetainedVolumeService>();
+        var service = Build(client, retained: retained);
+        var candidate = (await service.DetectAsync(CancellationToken.None)).Single();
+
+        var result = await service.AdoptAsync(candidate, ClaimEvidence("reeve-wl-matter-a"), CancellationToken.None);
+
+        result.Outcome.Should().Be(AdoptionOutcome.Adopted);
+        result.AdoptedPvcNames.Should().Equal("reeve-wl-matter-a");
+        result.RemovedObjectNames.Should().Equal($"reeve-wl-matter-{InstanceA[..8]}");
+        result.AdoptedObjectNames.Should().BeEmpty();
+        client.ForceApplies.Should().BeEmpty();
+
+        var teardown = client.Teardowns.Should().ContainSingle().Subject;
+        teardown.RetainPvc.Should().BeTrue();
+        teardown.Selector.Should().Equal(new Dictionary<string, string> { [WorkloadResourceLabels.InstanceLabelKey] = InstanceA });
+
+        var recorded = (IReadOnlyList<AdoptedVolume>)retained.ReceivedCalls().Single().GetArguments()[0]!;
+        recorded.Should().BeEquivalentTo(
+        [
+            new AdoptedVolume
+            {
+                GroupId = "com.reeve.matter",
+                WorkloadId = "matter_adapter",
+                SourceWorkloadInstanceId = Guid.Parse(InstanceA),
+                Provider = KubernetesProvider.Id,
+                Volume = new RetainedVolumeInput
+                {
+                    VolumeId = "fabric",
+                    ResourceName = "reeve-wl-matter-a",
+                    VolumeNamingScheme = RetainedVolumeSchemeId.Kubernetes,
+                    Size = "1Gi",
+                    Criticality = VolumeCriticality.Critical,
+                },
+            },
+        ]);
+
+        client.MetadataPatches.Should().ContainSingle()
+            .Which.LabelsToSet[WorkloadResourceLabels.InstallationLabelKey].Should().Be(ThisInstallation);
+    }
+
+    [Theory]
+    [InlineData(WorkloadResourceLabels.ModuleLabelKey, null)]
+    [InlineData(WorkloadResourceLabels.WorkloadLabelKey, null)]
+    [InlineData(WorkloadResourceLabels.VolumeLabelKey, null)]
+    [InlineData(WorkloadResourceLabels.CriticalityLabelKey, null)]
+    [InlineData(WorkloadResourceLabels.CriticalityLabelKey, "precious")]
+    [InlineData(WorkloadResourceLabels.ModuleLabelKey, "a-module-id-that-is-so-long-that-its-label-had-to-be-cut-a1b2c3")]
+    [InlineData(WorkloadResourceLabels.ModuleLabelKey, "a-module-id-that-is-so-long-that-its-label-had-to-be-c-a1b2c3")]
+    public async Task A_foreign_volume_whose_labels_do_not_say_what_it_holds_is_refused_and_nothing_is_touched(
+        string label, string? value)
+    {
+        var labels = VolumeLabels(InstanceA, ForeignInstallation);
+        labels.Remove(label);
+        if (value is not null)
+        {
+            labels[label] = value;
+        }
+
+        var client = new FakeObjectClient
+        {
+            Adoptable =
+            {
+                Deployment(InstanceA, installation: ForeignInstallation),
+                Pvc(InstanceA, installation: ForeignInstallation, name: "reeve-wl-matter-a", labels: labels),
+            },
+        };
+        var retained = Substitute.For<IRetainedVolumeService>();
+        var service = Build(client, retained: retained);
+        var candidate = (await service.DetectAsync(CancellationToken.None)).Single();
+
+        var result = await service.AdoptAsync(candidate, ClaimEvidence("reeve-wl-matter-a"), CancellationToken.None);
+
+        result.Outcome.Should().Be(AdoptionOutcome.EvidenceNotVerified);
+        result.Failures.Should().ContainSingle().Which.Should().Contain("reeve-wl-matter-a").And.Contain(label);
+        client.Teardowns.Should().BeEmpty();
+        client.MetadataPatches.Should().BeEmpty();
+        retained.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_foreign_volume_with_the_longest_unshortened_id_is_adopted()
+    {
+        var module = string.Join('.', Enumerable.Repeat("module0", 8))[..63];
+        var labels = VolumeLabels(InstanceA, ForeignInstallation);
+        labels[WorkloadResourceLabels.ModuleLabelKey] = WorkloadResourceNaming.LabelValue(module);
+        var client = new FakeObjectClient
+        {
+            Adoptable = { Pvc(InstanceA, installation: ForeignInstallation, name: "reeve-wl-matter-a", labels: labels) },
+        };
+        var service = Build(client);
+        var candidate = (await service.DetectAsync(CancellationToken.None)).Single();
+
+        var result = await service.AdoptAsync(candidate, ClaimEvidence("reeve-wl-matter-a"), CancellationToken.None);
+
+        result.Outcome.Should().Be(AdoptionOutcome.Adopted);
+    }
+
+    [Theory]
+    [InlineData("reeve-com-reeve-matter-fabric-aaaaaaaa", false, "not created by the Kubernetes provider")]
+    [InlineData("reeve-wl-matter-a", true, "being deleted")]
+    public async Task A_foreign_volume_that_adoption_could_lose_is_refused_and_nothing_is_touched(
+        string claim, bool isBeingDeleted, string reason)
+    {
+        var client = new FakeObjectClient
+        {
+            Adoptable =
+            {
+                Deployment(InstanceA, installation: ForeignInstallation),
+                Pvc(InstanceA, installation: ForeignInstallation, name: claim) with { IsBeingDeleted = isBeingDeleted },
+            },
+        };
+        var retained = Substitute.For<IRetainedVolumeService>();
+        var service = Build(client, retained: retained);
+        var candidate = (await service.DetectAsync(CancellationToken.None)).Single();
+
+        var result = await service.AdoptAsync(candidate, ClaimEvidence(claim), CancellationToken.None);
+
+        result.Outcome.Should().Be(AdoptionOutcome.EvidenceNotVerified);
+        result.Failures.Should().ContainSingle().Which.Should().Contain(claim).And.Contain(reason);
+        client.Teardowns.Should().BeEmpty();
+        client.MetadataPatches.Should().BeEmpty();
+        retained.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Objects_without_an_installation_label_are_not_removed()
+    {
+        var labels = VolumeLabels(InstanceA, ForeignInstallation);
+        labels.Remove(WorkloadResourceLabels.InstallationLabelKey);
+        var client = new FakeObjectClient
+        {
+            Adoptable = { Pvc(InstanceA, installation: ForeignInstallation, name: "reeve-wl-matter-a", labels: labels) },
+        };
+        var service = Build(client);
+        var candidate = (await service.DetectAsync(CancellationToken.None)).Single();
+
+        var result = await service.AdoptAsync(candidate, ClaimEvidence("reeve-wl-matter-a"), CancellationToken.None);
+
+        result.Outcome.Should().Be(AdoptionOutcome.EvidenceNotVerified);
+        client.Teardowns.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_volume_that_could_not_be_recorded_keeps_its_foreign_label_so_the_adoption_can_be_repeated()
+    {
+        var client = new FakeObjectClient
+        {
+            Adoptable = { Pvc(InstanceA, installation: ForeignInstallation, name: "reeve-wl-matter-a") },
+        };
+        var retained = Substitute.For<IRetainedVolumeService>();
+        retained.RecordAdoptedAsync(Arg.Any<IReadOnlyList<AdoptedVolume>>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<int>(new InvalidOperationException("the database is gone")));
+        var audit = Substitute.For<IWorkloadAuditSink>();
+        var service = Build(client, retained: retained, audit: audit);
+        var candidate = (await service.DetectAsync(CancellationToken.None)).Single();
+
+        var result = await service.AdoptAsync(candidate, ClaimEvidence("reeve-wl-matter-a"), CancellationToken.None);
+
+        result.Outcome.Should().Be(AdoptionOutcome.Error);
+        result.Message.Should().Contain("the database is gone")
+            .And.Contain($"{WorkloadResourceLabels.InstanceLabelKey}={InstanceA}");
+        client.MetadataPatches.Should().BeEmpty();
+        await audit.Received(1).WriteAsync(Arg.Any<WorkloadAuditEntry>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -422,7 +601,7 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
             Adoptable =
             {
                 Deployment(InstanceA, installation: ForeignInstallation, image: Image),
-                Pvc(InstanceA, installation: ForeignInstallation, name: "pvc-a"),
+                Pvc(InstanceA, installation: ForeignInstallation, name: "reeve-wl-matter-a"),
             },
             LiveManifests =
             {
@@ -438,7 +617,7 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
                 [WorkloadResourceLabels.InstanceLabelKey] = InstanceA,
             },
             ExpectedImage = Image,
-            ExpectedPvcNames = new[] { "pvc-a" },
+            ExpectedPvcNames = new[] { "reeve-wl-matter-a" },
         };
 
         var service = Build(
@@ -451,16 +630,21 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
     }
 
     private static KubernetesWorkloadAdoptionService Build(
-        FakeObjectClient client, IKubernetesClientFactory? clientFactory = null)
+        FakeObjectClient client,
+        IKubernetesClientFactory? clientFactory = null,
+        IRetainedVolumeService? retained = null,
+        IWorkloadAuditSink? audit = null)
         => new(
             clientFactory ?? new FakeClientFactory(),
             client,
             new FakeSettingsService(),
             new FakeInstallationIdentity(ThisInstallation),
             NullLogger<KubernetesWorkloadAdoptionService>.Instance,
-            new Reeve.Workloads.Abstractions.NoWorkloadAuditSink(),
+            audit ?? new Reeve.Workloads.Abstractions.NoWorkloadAuditSink(),
             new Reeve.Workloads.Abstractions.NoWorkloadActorAccessor(),
-            new KubernetesNamespaceResolver(new InClusterEnvironment(_ => false, ""), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()));
+            new KubernetesNamespaceResolver(new InClusterEnvironment(_ => false, ""), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build()),
+            retained ?? Substitute.For<IRetainedVolumeService>(),
+            new FixedClock());
 
     private static AdoptableResource Deployment(string instance, string installation, string? image = null)
         => new()
@@ -499,13 +683,35 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
         {
             Kind = AdoptableResourceKind.PersistentVolumeClaim,
             Name = name,
-            Labels = labels ?? new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                [WorkloadResourceLabels.InstanceLabelKey] = instance,
-                [WorkloadResourceLabels.InstallationLabelKey] = installation,
-            },
+            StorageRequest = "1Gi",
+            Labels = labels ?? VolumeLabels(instance, installation),
             Annotations = annotations ?? new Dictionary<string, string>(StringComparer.Ordinal),
         };
+
+    private static Dictionary<string, string> VolumeLabels(string instance, string installation)
+        => new(StringComparer.Ordinal)
+        {
+            [WorkloadResourceLabels.InstanceLabelKey] = instance,
+            [WorkloadResourceLabels.InstallationLabelKey] = installation,
+            [WorkloadResourceLabels.ModuleLabelKey] = "com.reeve.matter",
+            [WorkloadResourceLabels.WorkloadLabelKey] = "matter_adapter",
+            [WorkloadResourceLabels.VolumeLabelKey] = "fabric",
+            [WorkloadResourceLabels.CriticalityLabelKey] = "critical",
+        };
+
+    private static AdoptionEvidence ClaimEvidence(params string[] claims) => new()
+    {
+        ExpectedLabels = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [WorkloadResourceLabels.InstanceLabelKey] = InstanceA,
+        },
+        ExpectedPvcNames = claims,
+    };
+
+    private sealed class FixedClock : IWorkloadClock
+    {
+        public DateTimeOffset UtcNow { get; } = new(2026, 7, 6, 12, 0, 0, TimeSpan.Zero);
+    }
 
     private static string LiveDeploymentManifest(string name, string instance, string installation, string image)
         => System.Text.Json.JsonSerializer.Serialize(new
@@ -589,6 +795,7 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
         public bool Unreachable { get; init; }
         public List<RecordedMetadataPatch> MetadataPatches { get; } = new();
         public List<RecordedApply> ForceApplies { get; } = new();
+        public List<(IReadOnlyDictionary<string, string> Selector, bool RetainPvc)> Teardowns { get; } = new();
 
         public Dictionary<string, string> LiveManifests { get; } = new(StringComparer.Ordinal);
 
@@ -641,7 +848,10 @@ public sealed class KubernetesWorkloadAdoptionServiceTests
             => Task.FromResult<KubernetesWorkloadRaw?>(KubernetesWorkloadRaw.NotFound());
 
         public Task DeleteWorkloadByLabelAsync(IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> selectorLabels, bool retainPvc, CancellationToken ct)
-            => Task.CompletedTask;
+        {
+            Teardowns.Add((selectorLabels, retainPvc));
+            return Task.CompletedTask;
+        }
 
         public Task DeleteUnrenderedServicesAsync(IKubernetes client, string @namespace, IReadOnlyDictionary<string, string> selectorLabels, IReadOnlyCollection<string> keptNames, CancellationToken ct)
             => Task.CompletedTask;

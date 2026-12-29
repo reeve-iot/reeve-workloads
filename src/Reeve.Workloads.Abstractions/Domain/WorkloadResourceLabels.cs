@@ -15,6 +15,10 @@ public static class WorkloadResourceLabels
     /// belongs to (sanitised), the same on every redeploy.</summary>
     public const string ModuleLabelKey = "reeve-iot.dev/module";
 
+    /// <summary>k8s volume label key on a PVC; value = the manifest volume id. With the module and workload labels it
+    /// says which volume of which workload a claim holds once the database that created it is gone.</summary>
+    public const string VolumeLabelKey = "reeve-iot.dev/volume";
+
     /// <summary>k8s criticality label key — the backup-selector hook on PVCs.</summary>
     public const string CriticalityLabelKey = "reeve-iot.dev/criticality";
 
