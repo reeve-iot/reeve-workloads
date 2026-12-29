@@ -15,9 +15,15 @@ internal interface IDockerVolumeGroupOwnership
 {
     Task<DockerOperationResult> EnsureAsync(IDockerClient client, WorkloadDesiredSpec spec, CancellationToken cancellationToken);
 
+    Task<DockerOperationResult> HandOverAsync(IDockerClient client, DockerVolumeHandOver handOver, CancellationToken cancellationToken);
+
     Task<DockerOperationResult> MakeScratchWritableAsync(
         IDockerClient client, Guid instanceId, string containerId, IReadOnlyList<string> paths, CancellationToken cancellationToken);
 }
+
+internal sealed record DockerVolumeHandOver(Guid InstanceId, string WorkloadId, int Group, IReadOnlyList<DockerNamedVolume> Volumes);
+
+internal readonly record struct DockerNamedVolume(string Name, string MountPath);
 
 internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
 {
@@ -76,18 +82,31 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         exit $rc
         """;
 
-    public async Task<DockerOperationResult> EnsureAsync(
+    public Task<DockerOperationResult> EnsureAsync(
         IDockerClient client, WorkloadDesiredSpec spec, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(spec);
 
-        if (spec.Privileges?.FsGroup is not { } fsGroup)
-        {
-            return DockerOperationResult.Ok();
-        }
+        return spec.Privileges?.FsGroup is { } fsGroup
+            ? HandOverAsync(
+                client,
+                new DockerVolumeHandOver(
+                    spec.InstanceId,
+                    spec.WorkloadId,
+                    fsGroup,
+                    spec.Volumes.Select(v => new DockerNamedVolume(v.ResourceName, v.MountPath)).ToList()),
+                cancellationToken)
+            : Task.FromResult(DockerOperationResult.Ok());
+    }
 
-        if (spec.Volumes.Count == 0)
+    public async Task<DockerOperationResult> HandOverAsync(
+        IDockerClient client, DockerVolumeHandOver handOver, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(handOver);
+
+        if (handOver.Volumes.Count == 0)
         {
             return DockerOperationResult.Ok();
         }
@@ -95,7 +114,7 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         var helper = new HelperContainer();
         try
         {
-            return await RunHelperAsync(client, spec, fsGroup, helper, cancellationToken).ConfigureAwait(false);
+            return await RunHelperAsync(client, handOver, helper, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -262,16 +281,16 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
     }
 
     private async Task<DockerOperationResult> RunHelperAsync(
-        IDockerClient client, WorkloadDesiredSpec spec, int fsGroup, HelperContainer helper, CancellationToken cancellationToken)
+        IDockerClient client, DockerVolumeHandOver handOver, HelperContainer helper, CancellationToken cancellationToken)
     {
-        await RemoveLeftoverHelpersAsync(client, spec.InstanceId, cancellationToken).ConfigureAwait(false);
+        await RemoveLeftoverHelpersAsync(client, handOver.InstanceId, cancellationToken).ConfigureAwait(false);
         if (await EnsureHelperImageAsync(client, _helperImage, cancellationToken).ConfigureAwait(false) is { } imageMissing)
         {
             return imageMissing;
         }
 
         var created = await client.Containers
-            .CreateContainerAsync(BuildHelper(_helperImage, spec.InstanceId, fsGroup, spec.Volumes), cancellationToken)
+            .CreateContainerAsync(BuildHelper(_helperImage, handOver), cancellationToken)
             .ConfigureAwait(false);
         helper.ContainerId = created?.ID;
         if (string.IsNullOrEmpty(helper.ContainerId))
@@ -288,11 +307,11 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         {
             return DockerOperationResult.Fail(
                 DockerFailureKind.Error,
-                $"giving volumes to group {fsGroup.ToString(CultureInfo.InvariantCulture)} did not finish within "
+                $"giving volumes to group {handOver.Group.ToString(CultureInfo.InvariantCulture)} did not finish within "
                 + $"{_runTimeout.TotalSeconds:0} seconds; the next apply carries on from where it stopped.");
         }
 
-        return await OutcomeOfAsync(client, spec, fsGroup, helper.ContainerId, exit, cancellationToken).ConfigureAwait(false);
+        return await OutcomeOfAsync(client, handOver, helper.ContainerId, exit, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<ContainerWaitResponse?> WaitForExitAsync(
@@ -312,8 +331,7 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
 
     private async Task<DockerOperationResult> OutcomeOfAsync(
         IDockerClient client,
-        WorkloadDesiredSpec spec,
-        int fsGroup,
+        DockerVolumeHandOver handOver,
         string containerId,
         ContainerWaitResponse exit,
         CancellationToken cancellationToken)
@@ -328,14 +346,14 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         {
             return DockerOperationResult.Fail(
                 DockerFailureKind.Error,
-                $"giving the volumes of workload '{spec.WorkloadId}' to group {fsGroup.ToString(CultureInfo.InvariantCulture)} did not complete "
+                $"giving the volumes of workload '{handOver.WorkloadId}' to group {handOver.Group.ToString(CultureInfo.InvariantCulture)} did not complete "
                 + "(a file may have changed during the walk); the volume root stays unmarked, so the next apply redoes it."
                 + (string.IsNullOrWhiteSpace(detail) ? string.Empty : " " + detail));
         }
 
         return DockerOperationResult.Fail(
             DockerFailureKind.Rejected,
-            $"giving the volumes of workload '{spec.WorkloadId}' to group {fsGroup.ToString(CultureInfo.InvariantCulture)} failed "
+            $"giving the volumes of workload '{handOver.WorkloadId}' to group {handOver.Group.ToString(CultureInfo.InvariantCulture)} failed "
             + $"(exit {exit.StatusCode.ToString(CultureInfo.InvariantCulture)}{(string.IsNullOrEmpty(exit.Error?.Message) ? string.Empty : ", " + Summarize(exit.Error.Message))}). "
             + $"The helper image '{_helperImage}' must provide sh, find, chgrp and chmod."
             + (string.IsNullOrWhiteSpace(detail) ? string.Empty : " " + detail));
@@ -346,10 +364,10 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         public string? ContainerId { get; set; }
     }
 
-    internal static CreateContainerParameters BuildHelper(string image, Guid instanceId, int fsGroup, IReadOnlyList<ResolvedVolume> volumes)
+    internal static CreateContainerParameters BuildHelper(string image, DockerVolumeHandOver handOver)
     {
-        var entrypoint = new List<string> { "/bin/sh", "-c", Script, "reeve-volume-ownership", fsGroup.ToString(CultureInfo.InvariantCulture) };
-        entrypoint.AddRange(volumes.Select(v => v.MountPath));
+        var entrypoint = new List<string> { "/bin/sh", "-c", Script, "reeve-volume-ownership", handOver.Group.ToString(CultureInfo.InvariantCulture) };
+        entrypoint.AddRange(handOver.Volumes.Select(v => v.MountPath));
 
         return new CreateContainerParameters
         {
@@ -358,7 +376,7 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
             Labels = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 [HelperMarkerLabelKey] = HelperMarkerLabelValue,
-                [HelperInstanceLabelKey] = instanceId.ToString("D"),
+                [HelperInstanceLabelKey] = handOver.InstanceId.ToString("D"),
                 [DockerProviderConstants.ManagedByLabelKey] = DockerProviderConstants.ManagedByLabelValue,
             },
             Entrypoint = entrypoint,
@@ -367,8 +385,14 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
             WorkingDir = "/",
             HostConfig = new HostConfig
             {
-                Mounts = volumes
-                    .Select(v => new Mount { Type = "volume", Source = v.ResourceName, Target = v.MountPath })
+                Mounts = handOver.Volumes
+                    .Select(v => new Mount
+                    {
+                        Type = "volume",
+                        Source = v.Name,
+                        Target = v.MountPath,
+                        VolumeOptions = new VolumeOptions { NoCopy = true },
+                    })
                     .ToList(),
                 NetworkMode = "none",
                 ReadonlyRootfs = true,

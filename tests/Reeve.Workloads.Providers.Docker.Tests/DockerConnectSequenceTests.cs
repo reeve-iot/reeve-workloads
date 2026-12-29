@@ -1114,8 +1114,8 @@ public sealed class DockerConnectSequenceTests
             IDockerClient c, CreateContainerParameters p, CancellationToken ct)
             => inner.CreateAndStartAsync(c, p, ct);
 
-        public Task<DockerOperationResult> EnsureScratchWritableAsync(IDockerClient c, string id, CancellationToken ct)
-            => inner.EnsureScratchWritableAsync(c, id, ct);
+        public Task<DockerOperationResult> EnsureMountsWritableAsync(IDockerClient c, string id, CancellationToken ct)
+            => inner.EnsureMountsWritableAsync(c, id, ct);
 
         public Task<DockerOperationResult> StartContainerAsync(IDockerClient c, string id, CancellationToken ct)
             => inner.StartContainerAsync(c, id, ct);

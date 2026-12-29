@@ -62,6 +62,8 @@ internal static class DockerProviderConstants
 
     public const string WorkloadIdLabelKey = "dev.reeve-iot.workload-id";
 
+    public const string VolumeGroupLabelKey = "dev.reeve-iot.volume-group";
+
     public const string ManagedByLabelKey = "dev.reeve-iot.managed-by";
 
     public const string ManagedByLabelValue = "reeve-workloads";
