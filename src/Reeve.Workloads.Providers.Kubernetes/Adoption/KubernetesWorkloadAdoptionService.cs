@@ -286,7 +286,7 @@ internal sealed class KubernetesWorkloadAdoptionService : IWorkloadAdoptionServi
                 Outcome = AdoptionOutcome.Error,
                 AdoptedPvcNames = adoptedPvcs,
                 Message = $"The adoption did not finish and part of the workload may be removed: {ex.Message} "
-                    + "Detect again and repeat it with the PVC names as evidence. When the workload is no longer offered, delete what is left: "
+                    + "Detect again and repeat it with the PVC names as evidence. When the workload has no PVC or is no longer offered, delete what is left: "
                     + $"kubectl delete deploy,ds,job,svc,secret -n {ns} -l {WorkloadResourceLabels.InstanceLabelKey}={candidate.InstanceLabel}",
             };
 
