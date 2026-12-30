@@ -1202,8 +1202,16 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
 
         try
         {
-            await provider.TeardownAsync(WorkloadRef.FromInstance(current), retainVolumes, cancellationToken)
-                .ConfigureAwait(false);
+            var reference = WorkloadRef.FromInstance(current);
+            if (!retainVolumes)
+            {
+                reference = reference with
+                {
+                    RestoredVolumeNames = await ListRestoredVolumeNamesAsync(current, cancellationToken).ConfigureAwait(false),
+                };
+            }
+
+            await provider.TeardownAsync(reference, retainVolumes, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -1216,6 +1224,27 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
         }
 
         return new RuntimeTeardown(Completed: true, physicallyRetainedDueToClaim);
+    }
+
+    private async Task<IReadOnlyList<string>> ListRestoredVolumeNamesAsync(
+        WorkloadInstance instance, CancellationToken cancellationToken)
+    {
+        var bound = instance.GetResolvedParameters()
+            .Where(kv => kv.Key.StartsWith(ExistingClaimPrefix, StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(kv.Value))
+            .Select(kv => kv.Value!.Trim())
+            .ToHashSet(StringComparer.Ordinal);
+        if (bound.Count == 0)
+        {
+            return [];
+        }
+
+        var retained = await retainedVolumeService
+            .ListActiveByPluginTypeAsync(instance.GroupId, cancellationToken)
+            .ConfigureAwait(false);
+        bound.ExceptWith(retained
+            .Where(volume => volume.SourceWorkloadInstanceId != instance.Id)
+            .Select(volume => volume.ResourceName));
+        return [.. bound];
     }
 
     private async Task<bool> ParkWhileCompiledProviderIsUnavailableAsync(
