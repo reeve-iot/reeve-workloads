@@ -46,6 +46,7 @@ public static class ReeveWorkloadsCoreBuilderExtensions
             .AddDayTwoOperations()
             .AddRetainedVolumes()
             .AddRepairs()
+            .AddUpdateHistory()
             .AddEngineHosting();
     }
 
@@ -274,6 +275,18 @@ public static class ReeveWorkloadsCoreBuilderExtensions
             .AddSelf<WorkloadRepairsScanner>(ServiceLifetime.Singleton)
             .AddSelf<WorkloadRepairsUnit>(ServiceLifetime.Singleton)
             .Forward<IWorkloadEngineUnit, WorkloadRepairsUnit>(ServiceLifetime.Singleton);
+    }
+
+    private static ReeveWorkloadsBuilder AddUpdateHistory(this ReeveWorkloadsBuilder builder)
+    {
+        builder.Services.AddOptions<WorkloadUpdateHistoryOptions>()
+            .Bind(builder.Configuration.GetSection(WorkloadUpdateHistoryOptions.SectionName));
+        builder.Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<WorkloadUpdateHistoryOptions>, WorkloadUpdateHistoryOptionsValidator>());
+
+        return builder
+            .AddSelf<WorkloadUpdateHistoryUnit>(ServiceLifetime.Singleton)
+            .Forward<IWorkloadEngineUnit, WorkloadUpdateHistoryUnit>(ServiceLifetime.Singleton);
     }
 
     private static ReeveWorkloadsBuilder AddEngineHosting(this ReeveWorkloadsBuilder builder)

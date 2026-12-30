@@ -243,6 +243,11 @@ Commit parameters cannot be undone. Once it is entered the walk only goes forwar
 workloads the new release drops are torn down with their data kept. Before that point an operator can abandon an
 update, including one parked on a Manual workload.
 
+Finished updates older than `Workloads:UpdateHistory:RetentionDays` are deleted with their steps. The newest update of
+each instance is kept, as is every member of a cohort that still has an unfinished member. Because older updates are
+deleted, an instance's update history and the lookup by intent id reach back only as far as the retention
+([settings](operations/configuration.md#workloadsupdatehistory)).
+
 ## Operator actions
 
 The host calls the engine's services for the operator's commands. Install records the module and creates one row per
@@ -285,8 +290,9 @@ desired-spec construction decrypts or resolves values.
 ## Leader election and replicas
 
 The engine's background units run on one replica at a time: the reconciler, the provider watch, the update walk, the
-retained-volume scan and the Repairs scanner. A runner contends for leadership, starts the units in order while it
-leads and stops them in reverse order when leadership is lost or the host shuts down. Only then does it resign.
+retained-volume scan, the Repairs scanner and the update-history sweep. A runner contends for leadership, starts the
+units in order while it leads and stops them in reverse order when leadership is lost or the host shuts down. Only then
+does it resign.
 
 The default election always wins, which is correct for one replica only. `AddPostgreSqlLeaderElection` uses a
 PostgreSQL session advisory lock, so a replica that dies releases it with its session. The connection must be pinned to

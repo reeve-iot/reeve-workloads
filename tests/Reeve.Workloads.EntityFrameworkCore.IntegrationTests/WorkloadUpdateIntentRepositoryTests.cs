@@ -527,4 +527,168 @@ public sealed class WorkloadUpdateIntentRepositoryTests
             .And.NotContain(entry => entry.Entity is WorkloadGroup,
                 "the group row read fresh did not lose, so the conflict is not reported as a group conflict");
     }
+
+    private static readonly DateTimeOffset Cutoff = Now.AddDays(-90);
+
+    private static WorkloadUpdateIntent FinishedAt(
+        Guid instanceId,
+        DateTimeOffset at,
+        WorkloadUpdatePhase phase = WorkloadUpdatePhase.Completed,
+        WorkloadUpdateCohortPlace? cohort = null)
+    {
+        var intent = cohort is null
+            ? WorkloadUpdateIntent.Create(Guid.NewGuid(), instanceId, "2.5.0", "2.6.0", at)
+            : WorkloadUpdateIntent.Create(Guid.NewGuid(), instanceId, "2.5.0", "2.6.0", at, cohort);
+        intent.AdvanceTo(WorkloadUpdatePhase.ApplyingSidecar, at);
+        intent.AdvanceTo(WorkloadUpdatePhase.HealthGate, at);
+        if (phase == WorkloadUpdatePhase.Completed)
+        {
+            intent.AdvanceTo(WorkloadUpdatePhase.SwappingModule, at);
+            intent.Complete(at);
+            return intent;
+        }
+
+        intent.Fail("gate failed", at);
+        intent.AdvanceTo(phase, at);
+        return intent;
+    }
+
+    private static WorkloadUpdateIntent UnfinishedAt(
+        Guid instanceId,
+        DateTimeOffset at,
+        WorkloadUpdateCohortPlace? cohort = null)
+        => cohort is null
+            ? WorkloadUpdateIntent.Create(Guid.NewGuid(), instanceId, "2.5.0", "2.6.0", at)
+            : WorkloadUpdateIntent.Create(Guid.NewGuid(), instanceId, "2.5.0", "2.6.0", at, cohort);
+
+    private static async Task<IReadOnlyList<Guid>> AddOpenCohortAsync(WorkloadUpdateIntentRepository sut)
+    {
+        var cohortId = Guid.NewGuid();
+        WorkloadUpdateIntent[] members =
+        [
+            UnfinishedAt(Guid.NewGuid(), Cutoff.AddDays(-2), new(cohortId, 0, 2)),
+            UnfinishedAt(Guid.NewGuid(), Cutoff.AddDays(-2), new(cohortId, 1, 2)),
+        ];
+        await sut.AddCohortAsync(members);
+        return [.. members.Select(member => member.Id)];
+    }
+
+    private static async Task<List<Guid>> RemainingAsync(WorkloadsStore store)
+    {
+        await using var reader = store.NewContext();
+        return await reader.WorkloadUpdateIntents.Select(intent => intent.Id).ToListAsync();
+    }
+
+    [Theory]
+    [InlineData("Completed")]
+    [InlineData("RolledBack")]
+    [InlineData("RollbackFailed")]
+    public async Task Delete_finished_removes_an_old_superseded_intent_and_its_steps(string finalPhase)
+    {
+        var (sut, context, store) = await RepositoryAsync();
+        await using var _context = context;
+        var instance = Guid.NewGuid();
+        var old = FinishedAt(instance, Cutoff.AddDays(-2), Enum.Parse<WorkloadUpdatePhase>(finalPhase));
+        old.AddStep(WorkloadUpdateIntentStep.Create(Guid.NewGuid(), old.Id, "matter-server", Now));
+        var newer = FinishedAt(instance, Cutoff.AddDays(-1));
+        newer.AddStep(WorkloadUpdateIntentStep.Create(Guid.NewGuid(), newer.Id, "matter-server", Now));
+        await sut.AddAsync(old);
+        await sut.AddAsync(newer);
+        var openSingle = UnfinishedAt(Guid.NewGuid(), Cutoff.AddDays(-2));
+        await sut.AddAsync(openSingle);
+        var openCohort = await AddOpenCohortAsync(sut);
+
+        var deleted = await sut.DeleteFinishedBeforeAsync(Cutoff);
+
+        deleted.Should().Be(1);
+        (await RemainingAsync(store)).Should().BeEquivalentTo(new[] { newer.Id, openSingle.Id }.Concat(openCohort));
+        await using var reader = store.NewContext();
+        (await reader.WorkloadUpdateIntentSteps.Select(step => step.IntentId).ToListAsync()).Should().Equal(newer.Id);
+    }
+
+    [Fact]
+    public async Task Delete_finished_keeps_a_recently_finished_superseded_intent()
+    {
+        var (sut, context, store) = await RepositoryAsync();
+        await using var _context = context;
+        var instance = Guid.NewGuid();
+        var recent = FinishedAt(instance, Cutoff.AddDays(1));
+        var newer = FinishedAt(instance, Cutoff.AddDays(2));
+        await sut.AddAsync(recent);
+        await sut.AddAsync(newer);
+
+        (await sut.DeleteFinishedBeforeAsync(Cutoff)).Should().Be(0);
+        (await RemainingAsync(store)).Should().BeEquivalentTo(new[] { recent.Id, newer.Id });
+    }
+
+    [Fact]
+    public async Task Delete_finished_keeps_an_old_unfinished_superseded_intent()
+    {
+        var (sut, context, store) = await RepositoryAsync();
+        await using var _context = context;
+        var instance = Guid.NewGuid();
+        var unfinished = UnfinishedAt(instance, Cutoff.AddDays(-2));
+        typeof(WorkloadUpdateIntent).GetProperty("CompletedAtUtc")!.SetValue(unfinished, Cutoff.AddDays(-2));
+        var newer = FinishedAt(instance, Cutoff.AddDays(-1));
+        await sut.AddAsync(unfinished);
+        await sut.AddAsync(newer);
+
+        (await sut.DeleteFinishedBeforeAsync(Cutoff)).Should().Be(0);
+        (await RemainingAsync(store)).Should().BeEquivalentTo(new[] { unfinished.Id, newer.Id });
+    }
+
+    [Fact]
+    public async Task Delete_finished_keeps_the_newest_intent_of_each_instance_at_any_age()
+    {
+        var (sut, context, store) = await RepositoryAsync();
+        await using var _context = context;
+        var newest = FinishedAt(Guid.NewGuid(), Cutoff.AddDays(-400));
+        var otherInstance = FinishedAt(Guid.NewGuid(), Cutoff.AddDays(-1));
+        await sut.AddAsync(newest);
+        await sut.AddAsync(otherInstance);
+
+        (await sut.DeleteFinishedBeforeAsync(Cutoff)).Should().Be(0);
+        (await RemainingAsync(store)).Should().BeEquivalentTo(new[] { newest.Id, otherInstance.Id });
+    }
+
+    [Fact]
+    public async Task Delete_finished_keeps_an_old_cohort_member_while_a_sibling_is_unfinished()
+    {
+        var (sut, context, store) = await RepositoryAsync();
+        await using var _context = context;
+        var cohortId = Guid.NewGuid();
+        var instance = Guid.NewGuid();
+        var finished = FinishedAt(instance, Cutoff.AddDays(-2), cohort: new(cohortId, 0, 2));
+        var sibling = UnfinishedAt(Guid.NewGuid(), Cutoff.AddDays(-2), new(cohortId, 1, 2));
+        var newer = FinishedAt(instance, Cutoff.AddDays(-1));
+        await sut.AddCohortAsync([finished, sibling]);
+        await sut.AddAsync(newer);
+
+        (await sut.DeleteFinishedBeforeAsync(Cutoff)).Should().Be(0);
+        (await RemainingAsync(store)).Should().BeEquivalentTo(new[] { finished.Id, sibling.Id, newer.Id });
+    }
+
+    [Fact]
+    public async Task Delete_finished_removes_a_finished_cohort_whose_members_are_all_superseded()
+    {
+        var (sut, context, store) = await RepositoryAsync();
+        await using var _context = context;
+        var cohortId = Guid.NewGuid();
+        var firstInstance = Guid.NewGuid();
+        var secondInstance = Guid.NewGuid();
+        await sut.AddCohortAsync(
+        [
+            FinishedAt(firstInstance, Cutoff.AddDays(-2), cohort: new(cohortId, 0, 2)),
+            FinishedAt(secondInstance, Cutoff.AddDays(-2), cohort: new(cohortId, 1, 2)),
+        ]);
+        var firstNewer = FinishedAt(firstInstance, Cutoff.AddDays(-1));
+        var secondNewer = FinishedAt(secondInstance, Cutoff.AddDays(-1));
+        await sut.AddAsync(firstNewer);
+        await sut.AddAsync(secondNewer);
+        var openCohort = await AddOpenCohortAsync(sut);
+
+        (await sut.DeleteFinishedBeforeAsync(Cutoff)).Should().Be(2);
+        (await RemainingAsync(store)).Should()
+            .BeEquivalentTo(new[] { firstNewer.Id, secondNewer.Id }.Concat(openCohort));
+    }
 }

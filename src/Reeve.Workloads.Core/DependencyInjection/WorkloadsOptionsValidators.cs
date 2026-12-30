@@ -21,6 +21,9 @@ internal sealed partial class WorkloadUpdateWalkOptionsValidator : IValidateOpti
 internal sealed partial class WorkloadRetainedScanOptionsValidator : IValidateOptions<WorkloadRetainedScanOptions>;
 
 [OptionsValidator]
+internal sealed partial class WorkloadUpdateHistoryOptionsValidator : IValidateOptions<WorkloadUpdateHistoryOptions>;
+
+[OptionsValidator]
 internal sealed partial class WorkloadRepairsOptionsValidator : IValidateOptions<WorkloadRepairsOptions>;
 
 [OptionsValidator]

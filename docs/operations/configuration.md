@@ -9,7 +9,7 @@ engine binds.
 ### Leader election
 
 The engine runs its units on one replica at a time, the leader. The units are the reconciler, the watch plane, the
-update walk, the retained-volume scan and the repairs scanner.
+update walk, the retained-volume scan, the repairs scanner and the update-history sweep.
 
 By default the engine uses `SingleReplicaLeaderElection`. With no election registered, this process always wins.
 That is correct for one replica and only for one. It cannot stop a second process from also winning, so two
@@ -342,6 +342,16 @@ calling `AddEngine()` replaces this section.
 | --- | --- | --- | --- |
 | `ThresholdDays` | 90 | 1 to 3650 | Age past which a retained volume appears in the informational alert. |
 | `ScanIntervalHours` | 6 | 1 to 168 | Scan cadence. |
+
+### `Workloads:UpdateHistory`
+
+| Setting | Default | Range | Effect |
+| --- | --- | --- | --- |
+| `RetentionDays` | 90 | 1 to 3650 | Age past which a finished update is deleted with its steps. |
+| `SweepIntervalHours` | 24 | 1 to 168 | Sweep cadence. |
+
+The newest update of each instance is kept, as are unfinished updates and every member of a cohort with an unfinished
+member. An instance's update history and the lookup of an update by id reach back only as far as the retention.
 
 ### `Workloads:Repairs`
 

@@ -107,6 +107,17 @@ public sealed class EngineOptionsBindingTests
     }
 
     [Fact]
+    public void EveryUpdateHistorySetting_ArrivesFromConfiguration()
+    {
+        using var provider = Engine(
+            ("Workloads:UpdateHistory:RetentionDays", "30"),
+            ("Workloads:UpdateHistory:SweepIntervalHours", "12"));
+
+        provider.GetRequiredService<IOptions<WorkloadUpdateHistoryOptions>>().Value.Should().BeEquivalentTo(
+            new WorkloadUpdateHistoryOptions { RetentionDays = 30, SweepIntervalHours = 12 });
+    }
+
+    [Fact]
     public void EveryRepairsSetting_ArrivesFromConfiguration()
     {
         using var provider = Engine(
@@ -161,6 +172,8 @@ public sealed class EngineOptionsBindingTests
     [InlineData("Workloads:ProviderTimeouts:CallTimeoutSeconds", "0")]
     [InlineData("Workloads:RetainedScan:ScanIntervalHours", "169")]
     [InlineData("Workloads:Repairs:CrashLoopRestartThreshold", "0")]
+    [InlineData("Workloads:UpdateHistory:RetentionDays", "0")]
+    [InlineData("Workloads:UpdateHistory:SweepIntervalHours", "169")]
     public void ASettingOutsideItsRange_IsRefusedOnRead(string key, string value)
     {
         using var provider = Engine((key, value));
@@ -171,6 +184,7 @@ public sealed class EngineOptionsBindingTests
             _ = provider.GetRequiredService<IOptions<WorkloadProviderTimeoutOptions>>().Value;
             _ = provider.GetRequiredService<IOptions<WorkloadRetainedScanOptions>>().Value;
             _ = provider.GetRequiredService<IOptions<WorkloadRepairsOptions>>().Value;
+            _ = provider.GetRequiredService<IOptions<WorkloadUpdateHistoryOptions>>().Value;
         };
 
         read.Should().Throw<OptionsValidationException>().WithMessage($"*{key[(key.LastIndexOf(':') + 1)..]}*");
