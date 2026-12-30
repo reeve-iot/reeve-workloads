@@ -134,6 +134,11 @@ internal sealed class DockerVolumeManager : IDockerVolumeManager
                 await RemoveOneAsync(client, volume.Name, cancellationToken).ConfigureAwait(false);
             }
 
+            foreach (var restored in reference.RestoredVolumeNames)
+            {
+                await RemoveOneAsync(client, restored, cancellationToken).ConfigureAwait(false);
+            }
+
             return DockerOperationResult.Ok();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

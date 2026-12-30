@@ -149,7 +149,7 @@ Nomad package declares its extension in the `Reeve.Workloads.DependencyInjection
 providers do, so a host composes with one import. Its own types live in `Acme.Workloads.Nomad` (see
 [the architecture overview](architecture.md#contracts)).
 
-The engine relies on three behaviours from every provider:
+The engine relies on four behaviours from every provider:
 
 - An unreachable runtime is an answer, not an exception. Status reads report it. A read that cannot decide whether
   the workload exists answers `Unknown`, which holds the row, rather than `NotFound`.
@@ -157,6 +157,9 @@ The engine relies on three behaviours from every provider:
   from one listing and never reads what an attachment contains. It returns `Read` with the missing names (empty when
   all exist), `Unreadable` when the listing faults or is refused, or `NotApplicable` when the runtime cannot be asked.
   Never report a fault as missing: the engine parks a missing attachment as drifted but retries an unreadable one.
+- A teardown with `retainVolumes: false` deletes every volume of the workload, a restored one included. When the runtime
+  cannot relabel a volume, a restored one still carries the labels of the instance that created it, so delete it by its
+  name in `WorkloadRef.RestoredVolumeNames`.
 - Calls honour the cancellation token they are given. The engine bounds them with the `Workloads:ProviderTimeouts`
   deadlines.
 

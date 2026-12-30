@@ -29,6 +29,15 @@ public readonly record struct WorkloadRef
     public IReadOnlyDictionary<string, string> InstanceSelectorLabels
         => new Dictionary<string, string> { [WorkloadResourceLabels.InstanceLabelKey] = InstanceId.ToString("D") };
 
+    /// <summary>The names of the volumes this instance took over from an earlier one through a restore. Set only on
+    /// a teardown that deletes the volumes: a provider whose volumes keep the labels of their first owner cannot find
+    /// them by <see cref="InstanceSelectorLabels"/> and deletes them by these names.</summary>
+    public IReadOnlyList<string> RestoredVolumeNames
+    {
+        get => field ?? [];
+        init;
+    }
+
     /// <summary>Derives a ref from a persisted <see cref="WorkloadInstance"/>. Requires the instance to have a bound provider.</summary>
     public static WorkloadRef FromInstance(WorkloadInstance instance)
     {

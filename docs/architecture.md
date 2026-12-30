@@ -267,9 +267,10 @@ only when the other installation is gone: a live one recreates its workload.
 
 Uninstall marks each row `Terminating` and the leader finishes it: credentials are revoked, the runtime is torn
 down, retained volumes are recorded and only then is the row deleted. A failing step keeps the row `Terminating` and is
-retried. A volume retained at uninstall is kept until an operator purges it; the engine never deletes one on its own,
-and only raises an informational alert for old ones. If a teardown can never complete, an operator can forget the row,
-which deletes it without calling the provider and reports what was left behind.
+retried. An uninstall that deletes the data deletes the workload's volumes, including one it restored. A volume
+retained at uninstall is kept until an operator purges it; the engine never deletes one on its own, and only raises an
+informational alert for old ones. If a teardown can never complete, an operator can forget the row, which deletes it
+without calling the provider and reports what was left behind.
 
 A workload can be handed to the operator and back (a switch to manual and back), and the host can hold a workload,
 which revokes its credential and stops its runtime.

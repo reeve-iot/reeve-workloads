@@ -10,6 +10,8 @@ All notable changes to this project are documented in this file. The format foll
 
 - Settings `Workloads:UpdateHistory:RetentionDays` (90) and `SweepIntervalHours` (24).
 - `IWorkloadUpdateIntentRepository.DeleteFinishedBeforeAsync`. A store that does not implement it deletes nothing.
+- `WorkloadRef.RestoredVolumeNames`: the volumes a workload took over through a restore, set on a teardown that deletes
+  the volumes. A provider whose volumes keep the labels of their first owner deletes them by these names.
 
 ### Changed
 
@@ -25,6 +27,11 @@ All notable changes to this project are documented in this file. The format foll
 - Docker: the helper that hands volumes to the volume group sets the setgid bit. It ran outside that group, so the kernel
   dropped the bit without an error. New files got the primary group of the process instead of the volume group, and every
   hand-over walked the whole volume, which could reach the 200-second limit on a large one.
+- Docker: an uninstall that deletes the data also deletes a volume the workload had restored. A Docker volume keeps the
+  labels of the instance that created it, so it was not found, stayed on the disk and was no longer listed. One left
+  behind earlier is still there. `docker volume ls --filter dangling=true --filter
+  label=dev.reeve-iot.workload-instance` lists it together with the volumes that are still retained, so delete by hand
+  only one the host does not list as retained.
 
 ## 1.17.1 - 2026-12-30
 

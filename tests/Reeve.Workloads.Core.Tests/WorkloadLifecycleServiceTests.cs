@@ -1484,6 +1484,73 @@ public sealed class WorkloadLifecycleServiceTests
     }
 
     [Fact]
+    public async Task A_purge_names_the_volume_the_instance_restored()
+    {
+        var h = new Harness();
+        var instance = await SeedRestoredTerminatingAsync(h, WorkloadRetention.PurgeAll, reattached: true);
+
+        (await h.Build().CompleteTeardownAsync(instance)).Should().BeTrue();
+
+        h.TornDown.Should().ContainSingle()
+            .Which.RestoredVolumeNames.Should().Equal(RestoredVolume);
+    }
+
+    [Fact]
+    public async Task A_purge_leaves_out_a_bound_volume_whose_restore_was_never_applied()
+    {
+        var h = new Harness();
+        var instance = await SeedRestoredTerminatingAsync(h, WorkloadRetention.PurgeAll, reattached: false);
+
+        (await h.Build().CompleteTeardownAsync(instance)).Should().BeTrue();
+
+        h.TornDown.Should().ContainSingle().Which.RestoredVolumeNames.Should().BeEmpty();
+        (await h.Retained.ListOfferableByPluginTypeAsync(GroupId)).Should().ContainSingle()
+            .Which.ResourceName.Should().Be(RestoredVolume, "the volume stays on offer, so it must still exist");
+    }
+
+    [Fact]
+    public async Task A_teardown_that_keeps_the_volumes_names_none_to_delete()
+    {
+        var h = new Harness();
+        var instance = await SeedRestoredTerminatingAsync(h, WorkloadRetention.RetainAll, reattached: true);
+
+        (await h.Build().CompleteTeardownAsync(instance)).Should().BeTrue();
+
+        h.TornDown.Should().ContainSingle().Which.RestoredVolumeNames.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_purge_that_cannot_tell_which_volumes_were_restored_is_retried()
+    {
+        var h = new Harness();
+        var instance = await SeedRestoredTerminatingAsync(h, WorkloadRetention.PurgeAll, reattached: true);
+        h.Retained.ThrowOnListByPluginType = true;
+
+        (await h.Build().CompleteTeardownAsync(instance)).Should().BeFalse();
+
+        h.TornDown.Should().BeEmpty();
+        (await h.Repository.GetByIdAsync(instance.Id))!.State.Should().Be(WorkloadInstanceState.Terminating);
+    }
+
+    private const string RestoredVolume = "reeve_com.reeve.zwave_deadbeef_state";
+
+    private static async Task<WorkloadInstance> SeedRestoredTerminatingAsync(
+        Harness h, WorkloadRetention retention, bool reattached)
+    {
+        var rowId = Guid.NewGuid();
+        var instance = h.SeedDeployedTerminating(retention, withCriticalVolume: true);
+        instance.SetResolvedParameters(new Dictionary<string, string?> { ["existingClaim.state"] = RestoredVolume }, h.Now);
+        h.Retained.SeedActive(rowId, GroupId, WorkloadId, "state", RestoredVolume);
+        await h.Retained.TryClaimForRestoreAsync(rowId, instance.Id);
+        if (reattached)
+        {
+            await h.Retained.MarkReattachedAsync(rowId, h.Now);
+        }
+
+        return instance;
+    }
+
+    [Fact]
     public async Task CompleteTeardown_with_PurgeAll_records_no_retained_volumes()
     {
         var h = new Harness();
@@ -3034,6 +3101,8 @@ public sealed class WorkloadLifecycleServiceTests
         public WorkloadProviderId? RegisteredProvider { get; init; } = KubernetesProvider.Id;
 
         public WorkloadProviderId BoundProvider { get; init; } = KubernetesProvider.Id;
+        public List<WorkloadRef> TornDown { get; } = new();
+
         public bool ThrowOnTeardown { get; set; }
         public Exception? TeardownFault { get; init; }
         public bool HangOnTeardownPastTheDeadline { get; init; }
@@ -3085,6 +3154,7 @@ public sealed class WorkloadLifecycleServiceTests
                 ThrowOnTeardown = ThrowOnTeardown,
                 TeardownFault = TeardownFault,
                 HangOnTeardown = HangOnTeardownPastTheDeadline,
+                TornDown = TornDown,
             };
             if (HangOnTeardownPastTheDeadline)
             {
@@ -3609,9 +3679,13 @@ public sealed class WorkloadLifecycleServiceTests
         public Reeve.Workloads.Abstractions.Domain.Entities.RetainedVolume? Row(Guid rowId)
             => activeByPluginType.FirstOrDefault(r => r.Id == rowId);
 
+        public bool ThrowOnListByPluginType { get; set; }
+
         public Task<IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.RetainedVolume>> ListActiveByPluginTypeAsync(string pluginTypeId, CancellationToken cancellationToken = default)
-            => Task.FromResult<IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.RetainedVolume>>(
-                activeByPluginType.Where(r => r.GroupId == pluginTypeId && r.IsActive).ToList());
+            => ThrowOnListByPluginType
+                ? throw new InvalidOperationException("retained-volume list failed (test)")
+                : Task.FromResult<IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.RetainedVolume>>(
+                    activeByPluginType.Where(r => r.GroupId == pluginTypeId && r.IsActive).ToList());
 
         public Task<IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.RetainedVolume>> ListOfferableByPluginTypeAsync(string pluginTypeId, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<Reeve.Workloads.Abstractions.Domain.Entities.RetainedVolume>>(
@@ -3852,6 +3926,8 @@ public sealed class WorkloadLifecycleServiceTests
 
     private sealed class ThrowingProvider(InMemoryWorkloadProvider inner) : IWorkloadProvider
     {
+        public required List<WorkloadRef> TornDown { get; init; }
+
         public bool ThrowOnTeardown { get; init; }
 
         public Exception? TeardownFault { get; init; }
@@ -3875,6 +3951,7 @@ public sealed class WorkloadLifecycleServiceTests
                 throw fault;
             }
 
+            TornDown.Add(reference);
             return HangOnTeardown
                 ? Task.Delay(Timeout.Infinite, cancellationToken)
                 : inner.TeardownAsync(reference, retainVolumes, cancellationToken);
