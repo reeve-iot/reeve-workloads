@@ -1,10 +1,12 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Reeve.Workloads.Abstractions;
 using Reeve.Workloads.Abstractions.Domain.Entities;
 using Reeve.Workloads.Core;
+using Reeve.Workloads.Core.Tests.Hosting;
 using Xunit;
 
 namespace Reeve.Workloads.Core.Tests;
@@ -74,9 +76,49 @@ public sealed class WorkloadUpdateHistoryUnitTests
         await unit.StopAsync(TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task A_failed_sweep_is_logged_and_does_not_break_the_unit()
+    {
+        var repository = new ThrowingIntentRepository();
+        var logger = new RecordingLogger<WorkloadUpdateHistoryUnit>();
+        var unit = Build(repository, new WorkloadUpdateHistoryOptions(), logger);
+
+        await unit.StartAsync(TestContext.Current.CancellationToken);
+        await repository.FirstSweep.WaitAsync(TestContext.Current.CancellationToken);
+        await unit.StopAsync(TestContext.Current.CancellationToken);
+
+        logger.Entries.Should().ContainSingle(entry => entry.Level == LogLevel.Error)
+            .Which.Exception.Should().BeSameAs(repository.Failure);
+    }
+
+    [Fact]
+    public async Task A_sweep_that_deletes_logs_the_number_deleted()
+    {
+        var logger = new RecordingLogger<WorkloadUpdateHistoryUnit>();
+        var unit = Build(new RecordingIntentRepository(deleted: 7), new WorkloadUpdateHistoryOptions(), logger);
+
+        await unit.SweepAsync(TestContext.Current.CancellationToken);
+
+        var entry = logger.Entries.Should().ContainSingle().Which;
+        entry.Level.Should().Be(LogLevel.Information);
+        entry.Text.Should().Contain(" 7 ");
+    }
+
+    [Fact]
+    public async Task A_sweep_that_deletes_nothing_logs_nothing()
+    {
+        var logger = new RecordingLogger<WorkloadUpdateHistoryUnit>();
+        var unit = Build(new RecordingIntentRepository(deleted: 0), new WorkloadUpdateHistoryOptions(), logger);
+
+        await unit.SweepAsync(TestContext.Current.CancellationToken);
+
+        logger.Entries.Should().BeEmpty();
+    }
+
     private static WorkloadUpdateHistoryUnit Build(
         IWorkloadUpdateIntentRepository repository,
-        WorkloadUpdateHistoryOptions options)
+        WorkloadUpdateHistoryOptions options,
+        ILogger<WorkloadUpdateHistoryUnit>? logger = null)
     {
         var services = new ServiceCollection();
         services.AddScoped(_ => repository);
@@ -86,10 +128,10 @@ public sealed class WorkloadUpdateHistoryUnitTests
             provider.GetRequiredService<IServiceScopeFactory>(),
             new FixedClock(T0),
             Options.Create(options),
-            NullLogger<WorkloadUpdateHistoryUnit>.Instance);
+            logger ?? NullLogger<WorkloadUpdateHistoryUnit>.Instance);
     }
 
-    private sealed class RecordingIntentRepository : StubIntentRepository
+    private sealed class RecordingIntentRepository(int deleted = 1) : StubIntentRepository
     {
         public List<DateTimeOffset> Cutoffs { get; } = [];
 
@@ -98,7 +140,7 @@ public sealed class WorkloadUpdateHistoryUnitTests
             CancellationToken cancellationToken = default)
         {
             Cutoffs.Add(cutoffUtc);
-            return Task.FromResult(1);
+            return Task.FromResult(deleted);
         }
     }
 
@@ -128,6 +170,23 @@ public sealed class WorkloadUpdateHistoryUnitTests
             {
                 Interlocked.Decrement(ref _runningSweeps);
             }
+        }
+    }
+
+    private sealed class ThrowingIntentRepository : StubIntentRepository
+    {
+        private readonly TaskCompletionSource _firstSweep = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public InvalidOperationException Failure { get; } = new("the store is unavailable");
+
+        public Task FirstSweep => _firstSweep.Task;
+
+        public override Task<int> DeleteFinishedBeforeAsync(
+            DateTimeOffset cutoffUtc,
+            CancellationToken cancellationToken = default)
+        {
+            _firstSweep.TrySetResult();
+            return Task.FromException<int>(Failure);
         }
     }
 
