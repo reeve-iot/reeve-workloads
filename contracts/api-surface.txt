@@ -9,7 +9,7 @@
 # IDesignTimeDbContextFactory. They are public because a TOOL requires it, are named by that tool, and
 # are found by reflection, so squashing or renaming one is not a source break. Matched by base type and
 # not by namespace, so a hand-written type never falls through. See IsScaffolded in ci/api-surface.
-# 12 packages, 5258 public members.
+# 12 packages, 5259 public members.
 
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution|protected Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution.WorkloadReferenceResolution(Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution original)
@@ -757,6 +757,7 @@ Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abs
 Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadProviderSettingsValidation|public void Reeve.Workloads.Abstractions.Providers.WorkloadProviderSettingsValidation.Deconstruct(out bool IsValid, out string? Message)
 Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadRef
 Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadRef|public System.Collections.Generic.IReadOnlyDictionary<string, string> Reeve.Workloads.Abstractions.Providers.WorkloadRef.InstanceSelectorLabels { get; }
+Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadRef|public System.Collections.Generic.IReadOnlyList<string> Reeve.Workloads.Abstractions.Providers.WorkloadRef.RestoredVolumeNames { get; init; }
 Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadRef|public bool Reeve.Workloads.Abstractions.Providers.WorkloadRef.Equals(Reeve.Workloads.Abstractions.Providers.WorkloadRef other)
 Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadRef|public override bool Reeve.Workloads.Abstractions.Providers.WorkloadRef.Equals(object obj)
 Reeve.Workloads.Abstractions|public readonly readonly struct Reeve.Workloads.Abstractions.Providers.WorkloadRef|public override int Reeve.Workloads.Abstractions.Providers.WorkloadRef.GetHashCode()

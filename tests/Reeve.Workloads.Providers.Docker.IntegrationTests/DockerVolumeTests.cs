@@ -141,6 +141,31 @@ public sealed class DockerVolumeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Remove_deletes_a_restored_volume_that_carries_the_label_of_its_first_owner()
+    {
+        _docker.EnsureAvailable();
+        var client = _docker.Client!;
+
+        var (first, volumeName) = SingleVolumeSpec(Guid.NewGuid(), "data", existingClaim: false);
+        _volumesToCleanup.Add(volumeName);
+        (await _sut.EnsureVolumesAsync(client, first, new DockerProviderSettings(), CancellationToken.None))
+            .Succeeded.Should().BeTrue();
+
+        var (second, _) = SingleVolumeSpec(Guid.NewGuid(), "data", existingClaim: true);
+        second = second with { Volumes = [second.Volumes[0] with { ResourceName = volumeName }] };
+        (await _sut.EnsureVolumesAsync(client, second, new DockerProviderSettings(), CancellationToken.None))
+            .Succeeded.Should().BeTrue();
+
+        var reference = WorkloadRef.FromDesiredSpec(second) with { RestoredVolumeNames = [volumeName] };
+        var removed = await _sut.RemoveVolumesAsync(client, reference, CancellationToken.None);
+
+        removed.Succeeded.Should().BeTrue(removed.Message);
+        (await VolumeExistsAsync(client, volumeName)).Should().BeFalse();
+        (await _sut.RemoveVolumesAsync(client, reference, CancellationToken.None))
+            .Succeeded.Should().BeTrue("a retried teardown finds the volume already gone");
+    }
+
+    [Fact]
     public async Task Remove_never_touches_another_instances_labelled_volume()
     {
         _docker.EnsureAvailable();
