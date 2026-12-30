@@ -1,3 +1,4 @@
+using System.Text;
 using AwesomeAssertions;
 using Docker.DotNet;
 using Docker.DotNet.Models;
@@ -23,6 +24,7 @@ public sealed class DockerVolumeGroupFirstStartTests : IAsyncLifetime
     private readonly DockerContainerManager _containers = new();
     private readonly Guid _instanceId = Guid.NewGuid();
     private readonly string _image = $"reeve-it-volume-group:{Guid.NewGuid():N}";
+    private readonly string _nextImage = $"reeve-it-volume-group:{Guid.NewGuid():N}";
     private readonly string _volumeName = $"reeve-it-volume-group-{Guid.NewGuid():N}";
 
     public DockerVolumeGroupFirstStartTests(DockerDaemonFixture docker) => _docker = docker;
@@ -42,7 +44,10 @@ public sealed class DockerVolumeGroupFirstStartTests : IAsyncLifetime
         }
 
         await IgnoreMissingAsync(() => client.Volumes.RemoveAsync(_volumeName, force: true, CancellationToken.None));
-        await IgnoreMissingAsync(() => client.Images.DeleteImageAsync(_image, new ImageDeleteParameters { Force = true }, CancellationToken.None));
+        foreach (var image in new[] { _image, _nextImage })
+        {
+            await IgnoreMissingAsync(() => client.Images.DeleteImageAsync(image, new ImageDeleteParameters { Force = true }, CancellationToken.None));
+        }
     }
 
     [Fact]
@@ -98,8 +103,78 @@ public sealed class DockerVolumeGroupFirstStartTests : IAsyncLifetime
         applied.Succeeded.Should().BeTrue(applied.Message);
     }
 
-    private async Task<IDockerClient> PrepareImageAsync(string script)
+    [Fact]
+    public async Task What_the_workload_creates_in_its_volume_belongs_to_the_volume_group()
     {
+        var client = await PrepareImageAsync("true");
+
+        var exitCode = await DeployAndWaitAsync(
+            client,
+            "[ -g /data ] && touch /data/file && mkdir /data/dir && touch /data/dir/nested "
+            + $"&& [ \"$(stat -c %g /data/file /data/dir /data/dir/nested | sort -u)\" = {VolumeGroup} ]");
+
+        exitCode.Should().Be(0, "the setgid bit gives new files the volume group, although the process has another primary group");
+    }
+
+    [Fact]
+    public async Task A_volume_handed_over_before_is_not_walked_again_when_the_same_user_replaces_the_workload()
+    {
+        var client = await PrepareImageAsync("true");
+        var spec = Spec();
+        await DeployAndReadFirstOutputAsync(client, spec, "trap 'exit 0' TERM; echo ready; sleep 300 & wait");
+        (await RunOnVolumeAsync(client, "touch /data/outsider && chown 0:0 /data/outsider && chmod 600 /data/outsider")).Should().Be(0);
+
+        await ReplaceAndReadFirstOutputAsync(client, spec with { SpecHash = $"{spec.SpecHash}-next" }, "trap 'exit 0' TERM; echo ready; sleep 300 & wait");
+
+        (await RunOnVolumeAsync(client, "[ \"$(stat -c %a:%g /data/outsider)\" = 600:0 ]"))
+            .Should().Be(0, "a walk would have given the file to the volume group");
+    }
+
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(1000, VolumeGroup)]
+    public async Task A_new_user_writes_what_the_previous_user_wrote_until_it_stopped(int previousUser, int? previousGroup)
+    {
+        var client = await PrepareImageAsync("true");
+        var spec = Spec();
+        var previous = spec with { Privileges = new ResolvedPrivileges { RunAsUser = previousUser, FsGroup = previousGroup } };
+        await DeployAndReadFirstOutputAsync(
+            client,
+            previous,
+            "trap 'echo previous > /data/last; exit 0' TERM; echo previous > /data/first; echo ready; sleep 300 & wait");
+
+        var output = await ReplaceAndReadFirstOutputAsync(
+            client,
+            spec with { SpecHash = $"{spec.SpecHash}-next" },
+            "if echo next >> /data/first && echo next >> /data/last; then echo written; else echo refused; fi; exec sleep 300");
+
+        output.Should().Contain("written");
+        (await RunOnVolumeAsync(client, "grep -q previous /data/first && grep -q previous /data/last"))
+            .Should().Be(0, "control: the previous version wrote both files, the second one while it was stopping");
+    }
+
+    [Fact]
+    public async Task A_new_image_that_gives_the_same_user_name_another_uid_writes_what_the_previous_image_wrote()
+    {
+        await PrepareImageAsync("adduser -D -H -u 1000 service", "USER service");
+        var client = await PrepareImageAsync("adduser -D -H -u 3000 service", "USER service", _nextImage);
+        var spec = Spec() with { Privileges = new ResolvedPrivileges { FsGroup = VolumeGroup } };
+        await DeployAndReadFirstOutputAsync(
+            client, spec, "trap 'exit 0' TERM; echo previous > /data/first; echo \"uid $(id -u)\"; sleep 300 & wait");
+
+        var output = await ReplaceAndReadFirstOutputAsync(
+            client,
+            spec with { Image = _nextImage, SpecHash = $"{spec.SpecHash}-next" },
+            "if echo next >> /data/first; then echo \"written by $(id -u)\"; else echo refused; fi; exec sleep 300");
+
+        output.Should().Contain("written by 3000");
+        (await RunOnVolumeAsync(client, "[ \"$(stat -c %u /data/first)\" = 1000 ]"))
+            .Should().Be(0, "control: the previous image wrote the file as another uid");
+    }
+
+    private async Task<IDockerClient> PrepareImageAsync(string script, string? change = null, string? image = null)
+    {
+        image ??= _image;
         _docker.EnsureAvailable();
         var client = _docker.Client!;
         Assert.SkipUnless(await EnsureImageAsync(client, BusyboxImage), $"'{BusyboxImage}' unavailable and not pullable on this runner.");
@@ -121,13 +196,14 @@ public sealed class DockerVolumeGroupFirstStartTests : IAsyncLifetime
             await client.Containers.StartContainerAsync(builder.ID, new ContainerStartParameters(), CancellationToken.None);
             (await client.Containers.WaitContainerAsync(builder.ID, CancellationToken.None)).StatusCode.Should().Be(0);
 
-            var separator = _image.LastIndexOf(':');
+            var separator = image.LastIndexOf(':');
             await client.Images.CommitContainerChangesAsync(
                 new CommitContainerChangesParameters
                 {
                     ContainerID = builder.ID,
-                    RepositoryName = _image[..separator],
-                    Tag = _image[(separator + 1)..],
+                    RepositoryName = image[..separator],
+                    Tag = image[(separator + 1)..],
+                    Changes = change is null ? [] : [change],
                 },
                 CancellationToken.None);
         }
@@ -149,6 +225,69 @@ public sealed class DockerVolumeGroupFirstStartTests : IAsyncLifetime
         started.Succeeded.Should().BeTrue(started.Message);
 
         return (await client.Containers.WaitContainerAsync(started.Container!.Id, CancellationToken.None)).StatusCode;
+    }
+
+    private async Task<string> DeployAndReadFirstOutputAsync(IDockerClient client, WorkloadDesiredSpec spec, string script)
+    {
+        (await _volumes.EnsureVolumesAsync(client, spec, new DockerProviderSettings(), CancellationToken.None)).Succeeded.Should().BeTrue();
+        var started = await _containers.CreateAndStartAsync(client, Render(spec, script), CancellationToken.None);
+        started.Succeeded.Should().BeTrue(started.Message);
+
+        return await ReadFirstOutputAsync(client, started.Container!.Id);
+    }
+
+    private async Task<string> ReplaceAndReadFirstOutputAsync(IDockerClient client, WorkloadDesiredSpec spec, string script)
+    {
+        (await _volumes.EnsureVolumesAsync(client, spec, new DockerProviderSettings(), CancellationToken.None)).Succeeded.Should().BeTrue();
+        var reference = WorkloadRef.FromDesiredSpec(spec);
+        var current = await _containers.FindContainerAsync(client, reference, CancellationToken.None);
+
+        var applied = await new DockerJournaledRecreate(_containers).RecreateAsync(
+            client, spec, current!, Render(spec, script), new DockerRollbackCoordinator(), CancellationToken.None);
+        applied.Succeeded.Should().BeTrue(applied.Message);
+
+        var replacement = await _containers.FindContainerAsync(client, reference, CancellationToken.None);
+        replacement!.Id.Should().NotBe(current!.Id);
+        return await ReadFirstOutputAsync(client, replacement.Id);
+    }
+
+    private static async Task<string> ReadFirstOutputAsync(IDockerClient client, string containerId)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        using var logs = await client.Containers.GetContainerLogsAsync(
+            containerId,
+            new ContainerLogsParameters { ShowStdout = true, ShowStderr = true, Follow = true },
+            cts.Token);
+        var buffer = new byte[4096];
+        var read = await logs.ReadOutputAsync(buffer, 0, buffer.Length, cts.Token);
+        return Encoding.UTF8.GetString(buffer, 0, read.Count);
+    }
+
+    private async Task<long> RunOnVolumeAsync(IDockerClient client, string script)
+    {
+        var created = await client.Containers.CreateContainerAsync(
+            new CreateContainerParameters
+            {
+                Image = BusyboxImage,
+                User = "0",
+                Entrypoint = ["sh", "-c", script],
+                Labels = new Dictionary<string, string>(_docker.BuildLabels()),
+                HostConfig = new HostConfig
+                {
+                    Mounts = [new Mount { Type = "volume", Source = _volumeName, Target = "/data" }],
+                    NetworkMode = "none",
+                },
+            },
+            CancellationToken.None);
+        try
+        {
+            await client.Containers.StartContainerAsync(created.ID, new ContainerStartParameters(), CancellationToken.None);
+            return (await client.Containers.WaitContainerAsync(created.ID, CancellationToken.None)).StatusCode;
+        }
+        finally
+        {
+            await client.Containers.RemoveContainerAsync(created.ID, new ContainerRemoveParameters { Force = true }, CancellationToken.None);
+        }
     }
 
     private CreateContainerParameters Render(WorkloadDesiredSpec spec, string script)

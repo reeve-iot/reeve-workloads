@@ -654,7 +654,10 @@ internal sealed class DockerContainerManager : IDockerContainerManager, IDockerA
                 instanceId,
                 LabelValue(labels, DockerProviderConstants.WorkloadIdLabelKey) ?? string.Empty,
                 volumeGroup,
-                NamedVolumes(mounts));
+                NamedVolumes(mounts))
+            {
+                StartingContainerId = containerId,
+            };
             var handedOver = await _ownership.HandOverAsync(client, handOver, cancellationToken).ConfigureAwait(false);
             if (!handedOver.Succeeded)
             {

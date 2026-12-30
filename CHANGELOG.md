@@ -16,6 +16,15 @@ All notable changes to this project are documented in this file. The format foll
 - Finished updates older than 90 days are deleted daily with their steps. The newest update of each instance,
   unfinished updates and cohorts with an unfinished member are kept. Update history and the lookup by intent id reach
   back only as far as the retention. The first sweep after the upgrade deletes the existing older rows.
+- Docker: a volume that already belongs to its volume group (`security.fsGroup`) is no longer walked on every apply. It is
+  walked again before a start when the container being replaced ran another image or as another user, or when there is none
+  to replace. The first apply after the upgrade walks each such volume once more.
+
+### Fixed
+
+- Docker: the helper that hands volumes to the volume group sets the setgid bit. It ran outside that group, so the kernel
+  dropped the bit without an error. New files got the primary group of the process instead of the volume group, and every
+  hand-over walked the whole volume, which could reach the 200-second limit on a large one.
 
 ## 1.17.1 - 2026-12-30
 
