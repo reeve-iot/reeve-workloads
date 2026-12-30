@@ -104,18 +104,19 @@ Cause: EF queries the migrations history before it creates it, and logs the miss
 
 Fix: none needed. It does not appear once the history table exists.
 
-### Files in a Docker volume are not writable by the workload after an update
+### Files in a Docker volume are not writable by the workload
 
-Symptom: the updated workload cannot write files that exist in one of its volumes.
+Symptom: the workload cannot write files that exist in one of its volumes.
 
 Cause: before creating a container, and again before starting it, the Docker provider hands the workload's named volumes
 to its volume group (`security.fsGroup`) with a short-lived helper container that runs a pinned busybox image, skipping a
-volume whose root already has the right group and mode. A previous version of the
-workload that is still running during that pass and writes files as root can leave files the pass does not see. The root
-already matches, so they stay unwritable until the volume is next found mismatched.
+volume whose root already has the right group and mode. When the container being replaced ran as another user, or there
+is none to replace, the pass before the start covers the whole volume regardless. Files that something else put in the
+volume later, such as a copy made by hand or a version that was rolled back, are not covered while the workload keeps its
+user.
 
-Fix: fix the ownership of the affected files by hand, or change the volume root's group or mode so the next apply
-re-owns the volume recursively.
+Fix: fix the ownership of the affected files by hand, or clear the setgid bit on the volume's root (`chmod g-s`) and
+restart the workload from the host, which hands over the whole volume again.
 
 ### A Kubernetes volume is stranded after its node is lost
 

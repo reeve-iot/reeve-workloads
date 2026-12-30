@@ -100,9 +100,9 @@ public sealed class DockerVolumeGroupOwnershipTests
             "the helper runs as root with CHOWN/FOWNER/DAC_OVERRIDE, so it never runs the publisher's image");
         helper.Image.Should().NotBe(WorkloadImage);
         helper.Image.Should().MatchRegex("@sha256:[0-9a-f]{64}$", "the trusted helper is pinned by digest");
-        helper.User.Should().Be("0");
+        helper.User.Should().Be("0:1000", "without CAP_FSETID the kernel keeps setgid only for a group the process is in");
 
-        helper.Entrypoint!.TakeLast(3).Should().Equal("1000", "/data", "/ota-images");
+        helper.Entrypoint!.TakeLast(4).Should().Equal("1000", DockerVolumeGroupOwnership.WalkUnmarked, "/data", "/ota-images");
         helper.HostConfig!.Mounts!.Select(m => (m.Type, m.Source, m.Target)).Should().BeEquivalentTo(new[]
         {
             ("volume", "reeve-volume-data", "/data"),
@@ -393,6 +393,62 @@ public sealed class DockerVolumeGroupOwnershipTests
     }
 
     [Fact]
+    public async Task The_script_told_to_walk_always_corrects_a_file_in_a_volume_that_is_already_handed_over()
+    {
+        var gid = (await RunAsync("id", "-g")).Trim();
+        var volume = Directory.CreateTempSubdirectory("volown-").FullName;
+        try
+        {
+            await RunScriptAsync(gid, volume);
+            var file = Path.Combine(volume, "f");
+            await File.WriteAllTextAsync(file, "x");
+            File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+            (await RunScriptForExitCodeAsync(gid, volume, walk: DockerVolumeGroupOwnership.WalkAlways)).Should().Be(0);
+
+            File.GetUnixFileMode(file).Should().HaveFlag(UnixFileMode.GroupRead).And.HaveFlag(UnixFileMode.GroupWrite);
+        }
+        finally
+        {
+            Directory.Delete(volume, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("2000", "2000", DockerVolumeGroupOwnership.WalkUnmarked)]
+    [InlineData("1000", "2000", DockerVolumeGroupOwnership.WalkAlways)]
+    [InlineData("", "2000", DockerVolumeGroupOwnership.WalkAlways)]
+    [InlineData(null, "2000", DockerVolumeGroupOwnership.WalkAlways)]
+    public async Task A_handed_over_volume_is_skipped_before_the_start_only_when_the_replaced_container_ran_as_the_same_user(
+        string? previousUser, string user, string expectedWalk)
+    {
+        var daemon = new FakeDaemon();
+        var owned = new List<ContainerListResponse> { new() { ID = "workload-2" } };
+        if (previousUser is not null)
+        {
+            owned.Add(new ContainerListResponse { ID = "workload-1" });
+        }
+
+        daemon.Client.Containers.ListContainersAsync(
+                Arg.Is<ContainersListParameters>(p => p.Filters!["label"].Keys.Any(k => k.StartsWith(DockerProviderConstants.InstanceLabelKey + "=", StringComparison.Ordinal))),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IList<ContainerListResponse>>(owned));
+        daemon.Client.Containers.InspectContainerAsync("workload-1", Arg.Any<CancellationToken>())
+            .Returns(new ContainerInspectResponse { Config = new ContainerConfig { User = previousUser! } });
+        daemon.Client.Containers.InspectContainerAsync("workload-2", Arg.Any<CancellationToken>())
+            .Returns(new ContainerInspectResponse { Config = new ContainerConfig { User = user } });
+        var handOver = new DockerVolumeHandOver(Guid.NewGuid(), "matter", 2000, [new DockerNamedVolume("reeve-volume-data", "/data")])
+        {
+            StartingContainerId = "workload-2",
+        };
+
+        var result = await new DockerVolumeGroupOwnership().HandOverAsync(daemon.Client, handOver, CancellationToken.None);
+
+        result.Succeeded.Should().BeTrue(result.Message);
+        daemon.Created.Should().ContainSingle().Which.Entrypoint!.TakeLast(3).Should().Equal("2000", expectedWalk, "/data");
+    }
+
+    [Fact]
     public async Task The_script_leaves_no_file_with_group_write_but_no_group_read_behind()
     {
         var gid = (await RunAsync("id", "-g")).Trim();
@@ -540,7 +596,7 @@ public sealed class DockerVolumeGroupOwnershipTests
     private static async Task RunScriptAsync(string gid, string path)
         => (await RunScriptForExitCodeAsync(gid, path)).Should().Be(0);
 
-    private static async Task<int> RunScriptForExitCodeAsync(string gid, string path, string? pathPrefix = null, string? replacePath = null)
+    private static async Task<int> RunScriptForExitCodeAsync(string gid, string path, string? pathPrefix = null, string? replacePath = null, string walk = DockerVolumeGroupOwnership.WalkUnmarked)
     {
         var psi = new ProcessStartInfo("/bin/sh") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         if (pathPrefix is not null)
@@ -553,7 +609,7 @@ public sealed class DockerVolumeGroupOwnershipTests
             psi.Environment["PATH"] = replacePath;
         }
 
-        foreach (var a in new[] { "-c", DockerVolumeGroupOwnership.Script, "reeve-volume-ownership", gid, path })
+        foreach (var a in new[] { "-c", DockerVolumeGroupOwnership.Script, "reeve-volume-ownership", gid, walk, path })
         {
             psi.ArgumentList.Add(a);
         }

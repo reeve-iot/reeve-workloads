@@ -21,7 +21,10 @@ internal interface IDockerVolumeGroupOwnership
         IDockerClient client, Guid instanceId, string containerId, IReadOnlyList<string> paths, CancellationToken cancellationToken);
 }
 
-internal sealed record DockerVolumeHandOver(Guid InstanceId, string WorkloadId, int Group, IReadOnlyList<DockerNamedVolume> Volumes);
+internal sealed record DockerVolumeHandOver(Guid InstanceId, string WorkloadId, int Group, IReadOnlyList<DockerNamedVolume> Volumes)
+{
+    public string? StartingContainerId { get; init; }
+}
 
 internal readonly record struct DockerNamedVolume(string Name, string MountPath);
 
@@ -41,8 +44,9 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
 
     public const string HelperInstanceLabelKey = "dev.reeve-iot.volume-ownership.instance";
 
-    /// <summary>The helper runs as root with CHOWN, FOWNER and DAC_OVERRIDE, so it runs a fixed image pinned by
-    /// digest (busybox 1.37.0), never the publisher's workload image, whose <c>/bin/sh</c> could be anything.</summary>
+    /// <summary>The helper runs as root in the volume group with CHOWN, FOWNER and DAC_OVERRIDE, so it runs a fixed
+    /// image pinned by digest (busybox 1.37.0), never the publisher's workload image, whose <c>/bin/sh</c> could be
+    /// anything.</summary>
     public const string TrustedHelperImage =
         "docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec";
 
@@ -63,12 +67,16 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
 
     private const long LogByteCap = 16 * 1024;
 
+    internal const string WalkAlways = "always";
+
+    internal const string WalkUnmarked = "unmarked";
+
     internal const string Script = """
-        gid="$1"; shift
+        gid="$1"; walk="$2"; shift 2
         for t in find chgrp chmod; do command -v "$t" >/dev/null 2>&1 || exit 127; done
         rc=0
         for d in "$@"; do
-          if [ -z "$(find "$d" -maxdepth 0 -group "$gid" -perm -2070 2>/dev/null)" ]; then
+          if [ "$walk" = always ] || [ -z "$(find "$d" -maxdepth 0 -group "$gid" -perm -2070 2>/dev/null)" ]; then
             ok=1
             find "$d" -mindepth 1 -xdev ! -group "$gid" -exec chgrp -h "$gid" {} + || ok=0
             find "$d" -mindepth 1 -xdev -type d ! -perm -2070 -exec chmod g+rwxs {} + || ok=0
@@ -289,8 +297,12 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
             return imageMissing;
         }
 
+        var walk = handOver.StartingContainerId is { } starting
+            && !await ReplacesOnlyTheSameUserAsync(client, handOver.InstanceId, starting, cancellationToken).ConfigureAwait(false)
+                ? WalkAlways
+                : WalkUnmarked;
         var created = await client.Containers
-            .CreateContainerAsync(BuildHelper(_helperImage, handOver), cancellationToken)
+            .CreateContainerAsync(BuildHelper(_helperImage, handOver, walk), cancellationToken)
             .ConfigureAwait(false);
         helper.ContainerId = created?.ID;
         if (string.IsNullOrEmpty(helper.ContainerId))
@@ -313,6 +325,33 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
 
         return await OutcomeOfAsync(client, handOver, helper.ContainerId, exit, cancellationToken).ConfigureAwait(false);
     }
+
+    private static async Task<bool> ReplacesOnlyTheSameUserAsync(
+        IDockerClient client, Guid instanceId, string startingContainerId, CancellationToken cancellationToken)
+    {
+        var owned = await ListLabelledAsync(client, DockerProviderConstants.InstanceLabelKey, instanceId, cancellationToken)
+            .ConfigureAwait(false);
+        var replaced = owned.Where(container => !string.Equals(container.ID, startingContainerId, StringComparison.Ordinal)).ToList();
+        if (replaced.Count == 0)
+        {
+            return false;
+        }
+
+        var user = await UserOfAsync(client, startingContainerId, cancellationToken).ConfigureAwait(false);
+        foreach (var container in replaced)
+        {
+            var previousUser = await UserOfAsync(client, container.ID, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(previousUser, user, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static async Task<string> UserOfAsync(IDockerClient client, string containerId, CancellationToken cancellationToken)
+        => (await client.Containers.InspectContainerAsync(containerId, cancellationToken).ConfigureAwait(false))?.Config?.User ?? string.Empty;
 
     private async Task<ContainerWaitResponse?> WaitForExitAsync(
         IDockerClient client, string containerId, CancellationToken cancellationToken)
@@ -347,7 +386,7 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
             return DockerOperationResult.Fail(
                 DockerFailureKind.Error,
                 $"giving the volumes of workload '{handOver.WorkloadId}' to group {handOver.Group.ToString(CultureInfo.InvariantCulture)} did not complete "
-                + "(a file may have changed during the walk); the volume root stays unmarked, so the next apply redoes it."
+                + "(a file may have changed during the walk); the next apply redoes it."
                 + (string.IsNullOrWhiteSpace(detail) ? string.Empty : " " + detail));
         }
 
@@ -364,9 +403,10 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         public string? ContainerId { get; set; }
     }
 
-    internal static CreateContainerParameters BuildHelper(string image, DockerVolumeHandOver handOver)
+    internal static CreateContainerParameters BuildHelper(string image, DockerVolumeHandOver handOver, string walk)
     {
-        var entrypoint = new List<string> { "/bin/sh", "-c", Script, "reeve-volume-ownership", handOver.Group.ToString(CultureInfo.InvariantCulture) };
+        var group = handOver.Group.ToString(CultureInfo.InvariantCulture);
+        var entrypoint = new List<string> { "/bin/sh", "-c", Script, "reeve-volume-ownership", group, walk };
         entrypoint.AddRange(handOver.Volumes.Select(v => v.MountPath));
 
         return new CreateContainerParameters
@@ -381,7 +421,7 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
             },
             Entrypoint = entrypoint,
             Cmd = new List<string>(),
-            User = "0",
+            User = $"0:{group}",
             WorkingDir = "/",
             HostConfig = new HostConfig
             {
@@ -465,7 +505,15 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
 
     private static async Task RemoveLeftoverHelpersAsync(IDockerClient client, Guid instanceId, CancellationToken cancellationToken)
     {
-        var leftovers = await client.Containers.ListContainersAsync(
+        foreach (var leftover in await ListLabelledAsync(client, HelperInstanceLabelKey, instanceId, cancellationToken).ConfigureAwait(false))
+        {
+            await SafeRemoveAsync(client, leftover.ID).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<IList<ContainerListResponse>> ListLabelledAsync(
+        IDockerClient client, string labelKey, Guid instanceId, CancellationToken cancellationToken)
+        => await client.Containers.ListContainersAsync(
             new ContainersListParameters
             {
                 All = true,
@@ -473,17 +521,11 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
                 {
                     ["label"] = new Dictionary<string, bool>(StringComparer.Ordinal)
                     {
-                        [$"{HelperInstanceLabelKey}={instanceId:D}"] = true,
+                        [$"{labelKey}={instanceId:D}"] = true,
                     },
                 },
             },
-            cancellationToken).ConfigureAwait(false);
-
-        foreach (var leftover in leftovers ?? [])
-        {
-            await SafeRemoveAsync(client, leftover.ID).ConfigureAwait(false);
-        }
-    }
+            cancellationToken).ConfigureAwait(false) ?? [];
 
     private static async Task<string> ReadLogAsync(IDockerClient client, string containerId, CancellationToken cancellationToken)
     {

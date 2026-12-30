@@ -517,7 +517,10 @@ no other extended resource. Docker and Manual request nothing and report it.
   pinned busybox image, never the workload's image. It runs before the Docker provider creates the container, so a failure
   leaves the running version alone, and again between create and start: creating a container gives an empty volume the
   owner, the mode and the files of the image's directory at the mount path, and the second run hands those to the group
-  too.
+  too. The setgid bit on a volume's root marks it as handed over, and a run skips a marked volume. The second run skips it
+  only when the container being replaced ran as the same user: files that another user wrote, up to the moment its
+  container stopped, may not be writable by the group. The helper runs as root with the volume group as its primary group,
+  because the kernel clears the setgid bit when a process outside the group sets it without `CAP_FSETID`.
 - The reserved `security.readOnlyRootFilesystem` parameter, off by default, makes a container's root filesystem
   read-only on every provider. A manifest may suggest it with a `true` default; the operator's value decides. A workload
   that needs somewhere to write besides its volumes declares `scratch` directories: each has a mount path, a size and an
