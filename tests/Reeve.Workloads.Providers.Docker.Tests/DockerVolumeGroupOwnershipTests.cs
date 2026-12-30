@@ -415,12 +415,13 @@ public sealed class DockerVolumeGroupOwnershipTests
     }
 
     [Theory]
-    [InlineData("2000", "2000", DockerVolumeGroupOwnership.WalkUnmarked)]
-    [InlineData("1000", "2000", DockerVolumeGroupOwnership.WalkAlways)]
-    [InlineData("", "2000", DockerVolumeGroupOwnership.WalkAlways)]
-    [InlineData(null, "2000", DockerVolumeGroupOwnership.WalkAlways)]
-    public async Task A_handed_over_volume_is_skipped_before_the_start_only_when_the_replaced_container_ran_as_the_same_user(
-        string? previousUser, string user, string expectedWalk)
+    [InlineData("2000", "sha256:a", DockerVolumeGroupOwnership.WalkUnmarked)]
+    [InlineData("2000", "sha256:b", DockerVolumeGroupOwnership.WalkAlways)]
+    [InlineData("1000", "sha256:a", DockerVolumeGroupOwnership.WalkAlways)]
+    [InlineData("", "sha256:a", DockerVolumeGroupOwnership.WalkAlways)]
+    [InlineData(null, null, DockerVolumeGroupOwnership.WalkAlways)]
+    public async Task A_handed_over_volume_is_skipped_before_the_start_only_when_the_replaced_container_ran_the_same_image_as_the_same_user(
+        string? previousUser, string? previousImage, string expectedWalk)
     {
         var daemon = new FakeDaemon();
         var owned = new List<ContainerListResponse> { new() { ID = "workload-2" } };
@@ -434,9 +435,9 @@ public sealed class DockerVolumeGroupOwnershipTests
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<IList<ContainerListResponse>>(owned));
         daemon.Client.Containers.InspectContainerAsync("workload-1", Arg.Any<CancellationToken>())
-            .Returns(new ContainerInspectResponse { Config = new ContainerConfig { User = previousUser! } });
+            .Returns(new ContainerInspectResponse { Image = previousImage!, Config = new ContainerConfig { User = previousUser! } });
         daemon.Client.Containers.InspectContainerAsync("workload-2", Arg.Any<CancellationToken>())
-            .Returns(new ContainerInspectResponse { Config = new ContainerConfig { User = user } });
+            .Returns(new ContainerInspectResponse { Image = "sha256:a", Config = new ContainerConfig { User = "2000" } });
         var handOver = new DockerVolumeHandOver(Guid.NewGuid(), "matter", 2000, [new DockerNamedVolume("reeve-volume-data", "/data")])
         {
             StartingContainerId = "workload-2",
@@ -512,11 +513,7 @@ public sealed class DockerVolumeGroupOwnershipTests
                 File.SetUnixFileMode(f, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
             }
 
-            var shim = Path.Combine(root, "shim");
-            Directory.CreateDirectory(shim);
-            var shimPath = Path.Combine(shim, "chmod");
-            await File.WriteAllTextAsync(shimPath, "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = \"g+rw\" ] && exit 1; done\nexec /bin/chmod \"$@\"\n");
-            File.SetUnixFileMode(shimPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var shim = await ChmodThatRefusesFilesAsync(root);
 
             (await RunScriptForExitCodeAsync(gid, volume, pathPrefix: shim)).Should().NotBe(0, "a failed pass is a failed run");
             File.GetUnixFileMode(volume).Should().NotHaveFlag(UnixFileMode.SetGroup, "the root is the done marker and must not be set by a run that did not finish");
@@ -530,6 +527,44 @@ public sealed class DockerVolumeGroupOwnershipTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task A_walk_of_a_handed_over_volume_that_fails_midway_is_redone_by_the_next_run()
+    {
+        var gid = (await RunAsync("id", "-g")).Trim();
+        var root = Directory.CreateTempSubdirectory("volown-").FullName;
+        try
+        {
+            var volume = Path.Combine(root, "volume");
+            Directory.CreateDirectory(volume);
+            await RunScriptAsync(gid, volume);
+            File.GetUnixFileMode(volume).Should().HaveFlag(UnixFileMode.SetGroup, "control: the volume is handed over");
+            var file = Path.Combine(volume, "f");
+            await File.WriteAllTextAsync(file, "x");
+            File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            var shim = await ChmodThatRefusesFilesAsync(root);
+
+            (await RunScriptForExitCodeAsync(gid, volume, pathPrefix: shim, walk: DockerVolumeGroupOwnership.WalkAlways)).Should().NotBe(0);
+            await RunScriptAsync(gid, volume);
+
+            File.GetUnixFileMode(file).Should().HaveFlag(UnixFileMode.GroupRead).And.HaveFlag(UnixFileMode.GroupWrite);
+            File.GetUnixFileMode(volume).Should().HaveFlag(UnixFileMode.SetGroup);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static async Task<string> ChmodThatRefusesFilesAsync(string root)
+    {
+        var shim = Path.Combine(root, "shim");
+        Directory.CreateDirectory(shim);
+        var shimPath = Path.Combine(shim, "chmod");
+        await File.WriteAllTextAsync(shimPath, "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = \"g+rw\" ] && exit 1; done\nexec /bin/chmod \"$@\"\n");
+        File.SetUnixFileMode(shimPath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return shim;
     }
 
     [Fact]

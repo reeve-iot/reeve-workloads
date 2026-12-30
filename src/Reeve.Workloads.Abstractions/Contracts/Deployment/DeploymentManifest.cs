@@ -214,9 +214,9 @@ public sealed record WorkloadPrivileges
     /// volume root does not already belong to it, a new volume and one that predates the field alike. It does so before
     /// every create and again before the start, because creating the container gives an empty volume the owner and the
     /// files of the image's directory at the mount path. Before the start it also covers a volume whose root already
-    /// belongs to the group, unless the container being replaced ran as the same user. The image's own uid/gid is
-    /// untouched, so the process must run with this gid as its primary or supplementary group, which the render itself
-    /// guarantees.</para>
+    /// belongs to the group, unless the container being replaced ran the same image as the same user. The image's own
+    /// uid/gid is untouched, so the process must run with this gid as its primary or supplementary group, which the
+    /// render itself guarantees.</para>
     /// <para>The Docker hand-over runs a pinned busybox image as root in the volume group (with only CHOWN, FOWNER and
     /// DAC_OVERRIDE, no network, a read-only root filesystem and only this workload's volumes), so the workload's image
     /// needs no tools of its own. A daemon that has no such image and cannot pull it fails the install rather than starting a workload that

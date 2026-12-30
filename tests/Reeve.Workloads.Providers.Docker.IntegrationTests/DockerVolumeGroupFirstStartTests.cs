@@ -24,6 +24,7 @@ public sealed class DockerVolumeGroupFirstStartTests : IAsyncLifetime
     private readonly DockerContainerManager _containers = new();
     private readonly Guid _instanceId = Guid.NewGuid();
     private readonly string _image = $"reeve-it-volume-group:{Guid.NewGuid():N}";
+    private readonly string _nextImage = $"reeve-it-volume-group:{Guid.NewGuid():N}";
     private readonly string _volumeName = $"reeve-it-volume-group-{Guid.NewGuid():N}";
 
     public DockerVolumeGroupFirstStartTests(DockerDaemonFixture docker) => _docker = docker;
@@ -43,7 +44,10 @@ public sealed class DockerVolumeGroupFirstStartTests : IAsyncLifetime
         }
 
         await IgnoreMissingAsync(() => client.Volumes.RemoveAsync(_volumeName, force: true, CancellationToken.None));
-        await IgnoreMissingAsync(() => client.Images.DeleteImageAsync(_image, new ImageDeleteParameters { Force = true }, CancellationToken.None));
+        foreach (var image in new[] { _image, _nextImage })
+        {
+            await IgnoreMissingAsync(() => client.Images.DeleteImageAsync(image, new ImageDeleteParameters { Force = true }, CancellationToken.None));
+        }
     }
 
     [Fact]
@@ -149,8 +153,28 @@ public sealed class DockerVolumeGroupFirstStartTests : IAsyncLifetime
             .Should().Be(0, "control: the previous version wrote both files, the second one while it was stopping");
     }
 
-    private async Task<IDockerClient> PrepareImageAsync(string script)
+    [Fact]
+    public async Task A_new_image_that_gives_the_same_user_name_another_uid_writes_what_the_previous_image_wrote()
     {
+        await PrepareImageAsync("adduser -D -H -u 1000 service", "USER service");
+        var client = await PrepareImageAsync("adduser -D -H -u 3000 service", "USER service", _nextImage);
+        var spec = Spec() with { Privileges = new ResolvedPrivileges { FsGroup = VolumeGroup } };
+        await DeployAndReadFirstOutputAsync(
+            client, spec, "trap 'exit 0' TERM; echo previous > /data/first; echo \"uid $(id -u)\"; sleep 300 & wait");
+
+        var output = await ReplaceAndReadFirstOutputAsync(
+            client,
+            spec with { Image = _nextImage, SpecHash = $"{spec.SpecHash}-next" },
+            "if echo next >> /data/first; then echo \"written by $(id -u)\"; else echo refused; fi; exec sleep 300");
+
+        output.Should().Contain("written by 3000");
+        (await RunOnVolumeAsync(client, "[ \"$(stat -c %u /data/first)\" = 1000 ]"))
+            .Should().Be(0, "control: the previous image wrote the file as another uid");
+    }
+
+    private async Task<IDockerClient> PrepareImageAsync(string script, string? change = null, string? image = null)
+    {
+        image ??= _image;
         _docker.EnsureAvailable();
         var client = _docker.Client!;
         Assert.SkipUnless(await EnsureImageAsync(client, BusyboxImage), $"'{BusyboxImage}' unavailable and not pullable on this runner.");
@@ -172,13 +196,14 @@ public sealed class DockerVolumeGroupFirstStartTests : IAsyncLifetime
             await client.Containers.StartContainerAsync(builder.ID, new ContainerStartParameters(), CancellationToken.None);
             (await client.Containers.WaitContainerAsync(builder.ID, CancellationToken.None)).StatusCode.Should().Be(0);
 
-            var separator = _image.LastIndexOf(':');
+            var separator = image.LastIndexOf(':');
             await client.Images.CommitContainerChangesAsync(
                 new CommitContainerChangesParameters
                 {
                     ContainerID = builder.ID,
-                    RepositoryName = _image[..separator],
-                    Tag = _image[(separator + 1)..],
+                    RepositoryName = image[..separator],
+                    Tag = image[(separator + 1)..],
+                    Changes = change is null ? [] : [change],
                 },
                 CancellationToken.None);
         }

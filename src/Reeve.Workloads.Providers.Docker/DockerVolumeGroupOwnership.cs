@@ -78,6 +78,7 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         for d in "$@"; do
           if [ "$walk" = always ] || [ -z "$(find "$d" -maxdepth 0 -group "$gid" -perm -2070 2>/dev/null)" ]; then
             ok=1
+            chmod g-s "$d" || ok=0
             find "$d" -mindepth 1 -xdev ! -group "$gid" -exec chgrp -h "$gid" {} + || ok=0
             find "$d" -mindepth 1 -xdev -type d ! -perm -2070 -exec chmod g+rwxs {} + || ok=0
             find "$d" -mindepth 1 -xdev ! -type d ! -type l ! -perm -060 -exec chmod g+rw {} + || ok=0
@@ -298,7 +299,7 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         }
 
         var walk = handOver.StartingContainerId is { } starting
-            && !await ReplacesOnlyTheSameUserAsync(client, handOver.InstanceId, starting, cancellationToken).ConfigureAwait(false)
+            && !await ReplacesOnlyTheSameImageAndUserAsync(client, handOver.InstanceId, starting, cancellationToken).ConfigureAwait(false)
                 ? WalkAlways
                 : WalkUnmarked;
         var created = await client.Containers
@@ -326,7 +327,7 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         return await OutcomeOfAsync(client, handOver, helper.ContainerId, exit, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<bool> ReplacesOnlyTheSameUserAsync(
+    private static async Task<bool> ReplacesOnlyTheSameImageAndUserAsync(
         IDockerClient client, Guid instanceId, string startingContainerId, CancellationToken cancellationToken)
     {
         var owned = await ListLabelledAsync(client, DockerProviderConstants.InstanceLabelKey, instanceId, cancellationToken)
@@ -337,11 +338,10 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
             return false;
         }
 
-        var user = await UserOfAsync(client, startingContainerId, cancellationToken).ConfigureAwait(false);
+        var starting = await ImageAndUserOfAsync(client, startingContainerId, cancellationToken).ConfigureAwait(false);
         foreach (var container in replaced)
         {
-            var previousUser = await UserOfAsync(client, container.ID, cancellationToken).ConfigureAwait(false);
-            if (!string.Equals(previousUser, user, StringComparison.Ordinal))
+            if (await ImageAndUserOfAsync(client, container.ID, cancellationToken).ConfigureAwait(false) != starting)
             {
                 return false;
             }
@@ -350,8 +350,12 @@ internal sealed class DockerVolumeGroupOwnership : IDockerVolumeGroupOwnership
         return true;
     }
 
-    private static async Task<string> UserOfAsync(IDockerClient client, string containerId, CancellationToken cancellationToken)
-        => (await client.Containers.InspectContainerAsync(containerId, cancellationToken).ConfigureAwait(false))?.Config?.User ?? string.Empty;
+    private static async Task<(string? ImageId, string? User)> ImageAndUserOfAsync(
+        IDockerClient client, string containerId, CancellationToken cancellationToken)
+    {
+        var inspected = await client.Containers.InspectContainerAsync(containerId, cancellationToken).ConfigureAwait(false);
+        return (inspected?.Image, inspected?.Config?.User);
+    }
 
     private async Task<ContainerWaitResponse?> WaitForExitAsync(
         IDockerClient client, string containerId, CancellationToken cancellationToken)

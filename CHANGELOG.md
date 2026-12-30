@@ -17,8 +17,8 @@ All notable changes to this project are documented in this file. The format foll
   unfinished updates and cohorts with an unfinished member are kept. Update history and the lookup by intent id reach
   back only as far as the retention. The first sweep after the upgrade deletes the existing older rows.
 - Docker: a volume that already belongs to its volume group (`security.fsGroup`) is no longer walked on every apply. It is
-  walked again before a start when the container being replaced ran as another user, or when there is none to replace. The
-  first apply after the upgrade walks each such volume once more.
+  walked again before a start when the container being replaced ran another image or as another user, or when there is none
+  to replace. The first apply after the upgrade walks each such volume once more.
 
 ### Fixed
 

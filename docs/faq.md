@@ -110,10 +110,10 @@ Symptom: the workload cannot write files that exist in one of its volumes.
 
 Cause: before creating a container, and again before starting it, the Docker provider hands the workload's named volumes
 to its volume group (`security.fsGroup`) with a short-lived helper container that runs a pinned busybox image, skipping a
-volume whose root already has the right group and mode. When the container being replaced ran as another user, or there
-is none to replace, the pass before the start covers the whole volume regardless. Files that something else put in the
-volume later, such as a copy made by hand or a version that was rolled back, are not covered while the workload keeps its
-user.
+volume whose root already has the right group and mode. When the container being replaced ran another image or as
+another user, or there is none to replace, the pass before the start covers the whole volume regardless. Files that
+something else put in the volume later, such as a copy made by hand or a version that was rolled back, are not covered
+while the workload keeps its image and its user.
 
 Fix: fix the ownership of the affected files by hand, or clear the setgid bit on the volume's root (`chmod g-s`) and
 restart the workload from the host, which hands over the whole volume again.
