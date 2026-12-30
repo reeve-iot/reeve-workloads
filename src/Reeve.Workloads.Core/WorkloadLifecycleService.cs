@@ -1238,10 +1238,12 @@ internal sealed class WorkloadLifecycleService : IWorkloadLifecycleService, IWor
             return [];
         }
 
-        var stillRetained = await retainedVolumeService
+        var retained = await retainedVolumeService
             .ListActiveByPluginTypeAsync(instance.GroupId, cancellationToken)
             .ConfigureAwait(false);
-        bound.ExceptWith(stillRetained.Select(volume => volume.ResourceName));
+        bound.ExceptWith(retained
+            .Where(volume => volume.SourceWorkloadInstanceId != instance.Id)
+            .Select(volume => volume.ResourceName));
         return [.. bound];
     }
 

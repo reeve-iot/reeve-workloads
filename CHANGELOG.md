@@ -28,10 +28,8 @@ All notable changes to this project are documented in this file. The format foll
   dropped the bit without an error. New files got the primary group of the process instead of the volume group, and every
   hand-over walked the whole volume, which could reach the 200-second limit on a large one.
 - Docker: an uninstall that deletes the data also deletes a volume the workload had restored. A Docker volume keeps the
-  labels of the instance that created it, so it was not found, stayed on the disk and was no longer listed. One left
-  behind earlier is still there. `docker volume ls --filter dangling=true --filter
-  label=dev.reeve-iot.workload-instance` lists it together with the volumes that are still retained, so delete by hand
-  only one the host does not list as retained.
+  labels of the instance that created it, so it was not found, stayed on the disk and was no longer listed. A volume
+  left behind this way by an earlier version stays until you delete it by hand.
 
 ## 1.17.1 - 2026-12-30
 

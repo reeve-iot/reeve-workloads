@@ -157,9 +157,9 @@ The engine relies on four behaviours from every provider:
   from one listing and never reads what an attachment contains. It returns `Read` with the missing names (empty when
   all exist), `Unreadable` when the listing faults or is refused, or `NotApplicable` when the runtime cannot be asked.
   Never report a fault as missing: the engine parks a missing attachment as drifted but retries an unreadable one.
-- A teardown with `retainVolumes: false` deletes every volume of the workload, a restored one included. When the runtime
-  cannot relabel a volume, a restored one still carries the labels of the instance that created it, so delete it by its
-  name in `WorkloadRef.RestoredVolumeNames`.
+- A teardown with `retainVolumes: false` deletes every volume the provider created for the workload or restored to
+  it. When the runtime cannot relabel a volume, a restored one still carries the labels of the instance that created
+  it, so delete it by its name in `WorkloadRef.RestoredVolumeNames`.
 - Calls honour the cancellation token they are given. The engine bounds them with the `Workloads:ProviderTimeouts`
   deadlines.
 

@@ -1509,6 +1509,19 @@ public sealed class WorkloadLifecycleServiceTests
     }
 
     [Fact]
+    public async Task A_purge_that_follows_an_unfinished_uninstall_keeping_the_data_still_names_the_restored_volume()
+    {
+        var h = new Harness();
+        var instance = await SeedRestoredTerminatingAsync(h, WorkloadRetention.PurgeAll, reattached: true);
+        h.Retained.SeedActiveBySource(Guid.NewGuid(), GroupId, WorkloadId, "state", RestoredVolume, instance.Id);
+
+        (await h.Build().CompleteTeardownAsync(instance)).Should().BeTrue();
+
+        h.TornDown.Should().ContainSingle()
+            .Which.RestoredVolumeNames.Should().Equal(RestoredVolume);
+    }
+
+    [Fact]
     public async Task A_teardown_that_keeps_the_volumes_names_none_to_delete()
     {
         var h = new Harness();
