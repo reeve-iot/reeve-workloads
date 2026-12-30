@@ -164,4 +164,25 @@ public sealed class WorkloadUpdateIntentRepository(WorkloadsDbContext dbContext)
 
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    public async Task<int> DeleteFinishedBeforeAsync(
+        DateTimeOffset cutoffUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (!dbContext.Database.IsRelational())
+        {
+            return 0;
+        }
+
+        var intents = dbContext.WorkloadUpdateIntents;
+        return await intents
+            .Where(intent => TerminalPhases.Contains(intent.Phase)
+                             && intent.CompletedAtUtc < cutoffUtc
+                             && intents.Any(newer => newer.GroupInstanceId == intent.GroupInstanceId
+                                                     && newer.CreatedAtUtc > intent.CreatedAtUtc)
+                             && !(intent.CohortId != null
+                                  && intents.Any(member => member.CohortId == intent.CohortId
+                                                           && !TerminalPhases.Contains(member.Phase))))
+            .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+    }
 }

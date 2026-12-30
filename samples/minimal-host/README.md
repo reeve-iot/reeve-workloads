@@ -36,9 +36,9 @@ info: Reeve.Workloads.Core.SingleReplicaLeaderElection[0]
 [sample] installing acme.stack 1.0.0 as 0a0e9298-…
 info: Reeve.Workloads.Core.WorkloadReconcilerUnit[0]
       Workload reconciler started (1 worker(s), …).
-…                                          ← the watch plane, the update walk, the retained-volume scan, the repairs
+…                                          ← the watch plane, the update walk, the retained-volume scan, the repairs, the update history
 info: Reeve.Workloads.Core.WorkloadsEngineRunner[0]
-      Workloads engine holds the leadership and is running 5 units.
+      Workloads engine holds the leadership and is running 6 units.
 [sample] install outcome Materialized
 [sample] install done — watching the rows settle
 [sample]   api  PendingConfiguration/ConfigRequired applies=0

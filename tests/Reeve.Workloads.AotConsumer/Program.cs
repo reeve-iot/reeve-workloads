@@ -28,6 +28,7 @@ using (var engine = Compose(new Dictionary<string, string?>
     ["Workloads:UpdateOrchestrator:RollbackTimeout"] = "00:09:00",
     ["Workloads:RetainedScan:ScanIntervalHours"] = "12",
     ["Workloads:Repairs:CrashLoopRestartThreshold"] = "4",
+    ["Workloads:UpdateHistory:RetentionDays"] = "30",
     ["Workloads:EngineHosting:LeaderRetryInterval"] = "00:00:02",
     ["Workloads:ProductImages:Components:virtual-devices:Tag"] = "1.2.3",
 }))
@@ -64,6 +65,10 @@ using (var engine = Compose(new Dictionary<string, string?>
         "Workloads:Repairs:CrashLoopRestartThreshold",
         engine.Provider.GetRequiredService<IOptions<WorkloadRepairsOptions>>().Value.CrashLoopRestartThreshold,
         4);
+    Expect(
+        "Workloads:UpdateHistory:RetentionDays",
+        engine.Provider.GetRequiredService<IOptions<WorkloadUpdateHistoryOptions>>().Value.RetentionDays,
+        30);
     Expect(
         "Workloads:EngineHosting:LeaderRetryInterval",
         engine.Provider.GetRequiredService<IOptions<WorkloadsEngineHostingOptions>>().Value.LeaderRetryInterval,

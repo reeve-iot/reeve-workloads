@@ -738,7 +738,8 @@ public sealed class ReeveWorkloadsCompositionTests
             typeof(WorkloadWatchUnit),
             typeof(Reeve.Workloads.Core.Update.WorkloadUpdateWalkUnit),
             typeof(WorkloadRetainedScanUnit),
-            typeof(WorkloadRepairsUnit));
+            typeof(WorkloadRepairsUnit),
+            typeof(WorkloadUpdateHistoryUnit));
     }
 
     [Fact]

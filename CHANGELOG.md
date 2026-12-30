@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- Settings `Workloads:UpdateHistory:RetentionDays` (90) and `SweepIntervalHours` (24).
+- `IWorkloadUpdateIntentRepository.DeleteFinishedBeforeAsync`. A store that does not implement it deletes nothing.
+
+### Changed
+
+- Finished updates older than 90 days are deleted daily with their steps. The newest update of each instance,
+  unfinished updates and cohorts with an unfinished member are kept. Update history and the lookup by intent id reach
+  back only as far as the retention. The first sweep after the upgrade deletes the existing older rows.
+
 ## 1.17.1 - 2026-12-30
 
 ### Fixed

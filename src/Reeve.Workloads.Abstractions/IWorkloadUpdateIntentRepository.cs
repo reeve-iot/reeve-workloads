@@ -64,4 +64,11 @@ public interface IWorkloadUpdateIntentRepository
     /// that type for a serialization failure or deadlock too (SQLSTATE 40001 or 40P01 in its inner exception),
     /// which is not a lost race.</summary>
     Task UpdateAsync(WorkloadUpdateIntent intent, CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes the finished intents completed before <paramref name="cutoffUtc"/>, together with their Steps,
+    /// and returns the number of intents deleted. Unfinished intents are kept at any age, as are the newest intent of
+    /// each instance and every member of a cohort that still has an unfinished member. A store that does not implement
+    /// this deletes nothing.</summary>
+    Task<int> DeleteFinishedBeforeAsync(DateTimeOffset cutoffUtc, CancellationToken cancellationToken = default)
+        => Task.FromResult(0);
 }
