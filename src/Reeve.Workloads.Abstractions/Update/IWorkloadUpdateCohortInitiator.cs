@@ -21,6 +21,12 @@ public sealed record WorkloadUpdateCohortMember
 {
     public required Guid GroupInstanceId { get; init; }
     public required WorkloadWritePrecondition Precondition { get; init; }
+
+    /// <summary>The id this member's staged intent gets; null lets the library choose one. <see cref="Guid.Empty"/>
+    /// or one id on two members throws <see cref="ArgumentException"/>, and an id an existing intent already has
+    /// refuses the whole cohort with nothing written.</summary>
+    public Guid? IntentId { get; init; }
+
     public IReadOnlyDictionary<string, string?>? OperatorParameters { get; init; }
     public IReadOnlyCollection<string>? AdoptDeclaredResourceWorkloadIds { get; init; }
 }

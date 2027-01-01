@@ -60,6 +60,33 @@ public sealed class WorkloadUpdateIntentRepositoryTests
         loaded.Steps.Should().ContainSingle().Which.WorkloadId.Should().Be("matter-server");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_id_an_existing_intent_has_is_rejected_and_the_intent_is_left_alone(bool cohort)
+    {
+        var (sut, context, store) = await RepositoryAsync();
+        await using var _context = context;
+
+        var original = Terminal(Guid.NewGuid());
+        await sut.AddAsync(original);
+
+        await using var second = store.NewContext();
+        var other = new WorkloadUpdateIntentRepository(second);
+        var reused = cohort
+            ? WorkloadUpdateIntent.Create(original.Id, Guid.NewGuid(), "2.6.0", "2.7.0", Now,
+                new WorkloadUpdateCohortPlace(Guid.NewGuid(), 0, 1))
+            : WorkloadUpdateIntent.Create(original.Id, Guid.NewGuid(), "2.6.0", "2.7.0", Now);
+
+        var add = () => cohort ? other.AddCohortAsync([reused]) : other.AddAsync(reused);
+
+        await add.Should().ThrowAsync<DbUpdateException>();
+        await using var check = store.NewContext();
+        var stored = await new WorkloadUpdateIntentRepository(check).GetByIdAsync(original.Id);
+        stored!.GroupInstanceId.Should().Be(original.GroupInstanceId);
+        stored.Phase.Should().Be(WorkloadUpdatePhase.Completed);
+    }
+
     [Fact]
     public async Task Get_active_returns_null_when_only_terminal_intents_exist()
     {

@@ -51,6 +51,10 @@ public sealed class InMemoryIntentRepository : IWorkloadUpdateIntentRepository
         {
             throw new InvalidOperationException("An active intent already exists for this instance (unique-index violation).");
         }
+        if (intents.Any(candidate => _intents.Any(existing => existing.Id == candidate.Id)))
+        {
+            throw new InvalidOperationException("An intent with this id already exists (primary-key violation).");
+        }
         _intents.AddRange(intents);
         return Task.CompletedTask;
     }
@@ -99,6 +103,10 @@ public sealed class InMemoryIntentRepository : IWorkloadUpdateIntentRepository
         if (_intents.Any(i => i.GroupInstanceId == intent.GroupInstanceId && i.IsActive))
         {
             throw new InvalidOperationException("An active intent already exists for this instance (unique-index violation).");
+        }
+        if (_intents.Any(i => i.Id == intent.Id))
+        {
+            throw new InvalidOperationException("An intent with this id already exists (primary-key violation).");
         }
         _intents.Add(intent);
         return Task.CompletedTask;
