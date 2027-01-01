@@ -24,6 +24,11 @@ public sealed record WorkloadUpdateInitiationRequest
     /// instance, version, parameters and adoptions.</summary>
     public required WorkloadWritePrecondition Precondition { get; init; }
 
+    /// <summary>The id the staged intent gets, so a host can store it before it starts the update and look the intent
+    /// up by it after a crash; null lets the library choose one. <see cref="Guid.Empty"/> throws
+    /// <see cref="ArgumentException"/>, and an id an existing intent already has is refused with nothing written.</summary>
+    public Guid? IntentId { get; init; }
+
     /// <summary>The operator who asked, when a human did.</summary>
     public Guid? ActorUserId { get; init; }
 
@@ -75,7 +80,7 @@ public sealed record WorkloadUpdateInitiationResult
     };
 
     /// <summary>No plan can be built — no module row, the manifest is absent or unreadable, a value cannot be
-    /// resolved, or the host refused a side's bootstrap. No intent staged; <paramref name="message"/> says why, in
+    /// resolved, or the host refused a side's bootstrap — or the supplied intent id is already used. No intent staged; <paramref name="message"/> says why, in
     /// the host's words for a refusal.</summary>
     public static WorkloadUpdateInitiationResult Refused(string message) => new()
     {

@@ -183,6 +183,91 @@ public sealed class WorkloadUpdateInitiatorTests
     }
 
     [Fact]
+    public async Task A_supplied_intent_id_becomes_the_staged_intents_id()
+    {
+        var plan = CleanPlan();
+        var h = new OrchestratorHarness(plan);
+        var chosen = Guid.NewGuid();
+
+        var result = await Build(h, new RecordingNudge()).InitiateAsync(Request(plan) with { IntentId = chosen });
+
+        result.IntentId.Should().Be(chosen);
+        h.Repo.All.Should().ContainSingle().Which.Id.Should().Be(chosen);
+    }
+
+    [Fact]
+    public async Task Without_a_supplied_id_the_library_chooses_one()
+    {
+        var plan = CleanPlan();
+        var h = new OrchestratorHarness(plan);
+
+        var result = await Build(h, new RecordingNudge()).InitiateAsync(Request(plan));
+
+        result.IntentId.Should().NotBeNull().And.NotBe(Guid.Empty);
+        h.Repo.All.Should().ContainSingle().Which.Id.Should().Be(result.IntentId!.Value);
+    }
+
+    [Fact]
+    public async Task An_empty_intent_id_throws_before_anything_is_read_or_written()
+    {
+        var plan = CleanPlan();
+        var h = new OrchestratorHarness(plan);
+        SeedRow("gateway");
+
+        var initiate = () => Build(h, new RecordingNudge())
+            .InitiateAsync(Request(plan, pins: new Dictionary<string, WorkloadAttachmentPin> { ["gateway"] = Pin() })
+                with { IntentId = Guid.Empty });
+
+        await initiate.Should().ThrowAsync<ArgumentException>();
+        h.Planner.BuildCount.Should().Be(0);
+        h.Repo.All.Should().BeEmpty();
+        instances.Updated.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_id_an_existing_intent_has_is_refused_with_nothing_written()
+    {
+        var plan = CleanPlan();
+        var h = new OrchestratorHarness(plan);
+        var nudge = new RecordingNudge();
+        SeedRow("gateway");
+        var chosen = Guid.NewGuid();
+        var existing = WorkloadUpdateIntent.Create(chosen, Guid.NewGuid(), "2.4.0", "2.5.0", Seeded);
+        await h.Repo.AddAsync(existing);
+
+        var result = await Build(h, nudge)
+            .InitiateAsync(Request(plan, pins: new Dictionary<string, WorkloadAttachmentPin> { ["gateway"] = Pin() })
+                with { IntentId = chosen });
+
+        result.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.Refused);
+        result.IntentId.Should().BeNull();
+        result.RefusalMessage.Should().Contain(chosen.ToString());
+        h.Repo.All.Should().ContainSingle().Which.Should().BeSameAs(existing);
+        h.Planner.BuildCount.Should().Be(0);
+        instances.Updated.Should().BeEmpty();
+        nudge.Nudges.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Already_in_progress_names_the_running_intent_not_the_supplied_id()
+    {
+        var plan = CleanPlan();
+        var h = new OrchestratorHarness(plan);
+        var initiator = Build(h, new RecordingNudge());
+        var running = Guid.NewGuid();
+        await initiator.InitiateAsync(Request(plan) with { IntentId = running });
+
+        var second = await initiator.InitiateAsync(Request(plan) with { IntentId = Guid.NewGuid() });
+        var repeated = await initiator.InitiateAsync(Request(plan) with { IntentId = running });
+
+        second.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.AlreadyInProgress);
+        second.IntentId.Should().Be(running);
+        repeated.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.AlreadyInProgress);
+        repeated.IntentId.Should().Be(running);
+        h.Repo.All.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task A_group_with_a_host_held_member_is_refused_before_anything_is_written()
     {
         var plan = CleanPlan();

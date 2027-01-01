@@ -9,7 +9,7 @@
 # IDesignTimeDbContextFactory. They are public because a TOOL requires it, are named by that tool, and
 # are found by reflection, so squashing or renaming one is not a source break. Matched by base type and
 # not by namespace, so a hand-written type never falls through. See IsScaffolded in ci/api-surface.
-# 12 packages, 5259 public members.
+# 12 packages, 5261 public members.
 
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution
 Reeve.Workloads.Abstractions|public abstract record record Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution|protected Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution.WorkloadReferenceResolution(Reeve.Workloads.Abstractions.Providers.WorkloadReferenceResolution original)
@@ -3330,6 +3330,7 @@ Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstrac
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember|public Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember.WorkloadUpdateCohortMember()
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember|public System.Collections.Generic.IReadOnlyCollection<string>? Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember.AdoptDeclaredResourceWorkloadIds { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember|public System.Collections.Generic.IReadOnlyDictionary<string, string?>? Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember.OperatorParameters { get; init; }
+Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember|public System.Guid? Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember.IntentId { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember|public bool Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember.Equals(Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember? other)
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember|public override bool Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember.Equals(object? obj)
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember|public override int Reeve.Workloads.Abstractions.Update.WorkloadUpdateCohortMember.GetHashCode()
@@ -3367,6 +3368,7 @@ Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstrac
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest|public System.Collections.Generic.IReadOnlyCollection<string>? Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest.AdoptDeclaredResourceWorkloadIds { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest|public System.Collections.Generic.IReadOnlyDictionary<string, string?>? Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest.OperatorParameters { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest|public System.Guid? Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest.ActorUserId { get; init; }
+Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest|public System.Guid? Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest.IntentId { get; init; }
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest|public bool Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest.Equals(Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest? other)
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest|public override bool Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest.Equals(object? obj)
 Reeve.Workloads.Abstractions|public sealed record record Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest|public override int Reeve.Workloads.Abstractions.Update.WorkloadUpdateInitiationRequest.GetHashCode()

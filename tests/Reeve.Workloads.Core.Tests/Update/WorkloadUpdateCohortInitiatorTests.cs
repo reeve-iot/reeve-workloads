@@ -61,6 +61,108 @@ public sealed class WorkloadUpdateCohortInitiatorTests
     }
 
     [Fact]
+    public async Task Supplied_and_unsupplied_intent_ids_mix_in_one_cohort()
+    {
+        var plan = Plan();
+        var harness = new OrchestratorHarness(plan);
+        harness.Repo.SupportsCohorts = true;
+        var second = Guid.Parse("bbbbbbbb-2222-2222-2222-222222222222");
+        var initiator = Build(harness, Instances(Instance, second), new FakeGroups("zwave", "2.5.0"));
+        var chosen = Guid.NewGuid();
+
+        var result = await initiator.InitiateCohortAsync(Request(plan) with
+        {
+            Members =
+            [
+                Member(Instance, plan.RequirementsFingerprint) with { IntentId = chosen },
+                Member(second, plan.RequirementsFingerprint),
+            ],
+        });
+
+        result.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.Started);
+        result.Members[0].IntentId.Should().Be(chosen);
+        result.Members[1].IntentId.Should().NotBeEmpty().And.NotBe(chosen);
+        result.CohortId.Should().NotBe(chosen);
+        harness.Repo.All.Select(intent => intent.Id).Should().Equal(result.Members.Select(member => member.IntentId));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Empty_or_repeated_intent_ids_throw_before_anything_is_read_or_written(bool empty)
+    {
+        var plan = Plan();
+        var harness = new OrchestratorHarness(plan);
+        harness.Repo.SupportsCohorts = true;
+        var second = Guid.Parse("bbbbbbbb-2222-2222-2222-222222222222");
+        var instances = Instances(Instance, second);
+        var initiator = Build(harness, instances, new FakeGroups("zwave", "2.5.0"));
+        var chosen = empty ? Guid.Empty : Guid.NewGuid();
+        var request = Request(plan) with
+        {
+            Members =
+            [
+                Member(Instance, plan.RequirementsFingerprint, Pin("gateway")) with { IntentId = chosen },
+                Member(second, plan.RequirementsFingerprint) with { IntentId = empty ? null : chosen },
+            ],
+        };
+
+        var initiate = () => initiator.InitiateCohortAsync(request);
+
+        await initiate.Should().ThrowAsync<ArgumentException>();
+        harness.Planner.BuildCount.Should().Be(0);
+        AssertNothingWritten(harness, instances);
+    }
+
+    [Fact]
+    public async Task A_member_id_an_existing_intent_has_refuses_the_cohort_with_nothing_written()
+    {
+        var plan = Plan();
+        var harness = new OrchestratorHarness(plan);
+        harness.Repo.SupportsCohorts = true;
+        var instances = Instances(Instance);
+        var chosen = Guid.NewGuid();
+        var existing = WorkloadUpdateIntent.Create(chosen, Guid.NewGuid(), "2.4.0", "2.5.0", Now);
+        await harness.Repo.AddAsync(existing);
+        var initiator = Build(harness, instances, new FakeGroups("zwave", "2.5.0"));
+
+        var result = await initiator.InitiateCohortAsync(Request(plan) with
+        {
+            Members = [Member(Instance, plan.RequirementsFingerprint, Pin("gateway")) with { IntentId = chosen }],
+        });
+
+        result.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.Refused);
+        result.RefusedGroupInstanceId.Should().Be(Instance);
+        result.RefusalMessage.Should().Contain(chosen.ToString());
+        result.Members.Should().BeEmpty();
+        harness.Repo.All.Should().ContainSingle().Which.Should().BeSameAs(existing);
+        harness.Planner.BuildCount.Should().Be(0);
+        instances.Updated.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_resubmit_with_new_ids_reports_the_running_intents()
+    {
+        var plan = Plan();
+        var harness = new OrchestratorHarness(plan);
+        harness.Repo.SupportsCohorts = true;
+        var initiator = Build(harness, Instances(Instance), new FakeGroups("zwave", "2.5.0"));
+        var running = Guid.NewGuid();
+        await initiator.InitiateCohortAsync(Request(plan) with
+        {
+            Members = [Member(Instance, plan.RequirementsFingerprint) with { IntentId = running }],
+        });
+
+        var second = await initiator.InitiateCohortAsync(Request(plan) with
+        {
+            Members = [Member(Instance, plan.RequirementsFingerprint) with { IntentId = Guid.NewGuid() }],
+        });
+
+        second.Outcome.Should().Be(WorkloadUpdateInitiationOutcome.AlreadyInProgress);
+        second.Members.Should().ContainSingle().Which.IntentId.Should().Be(running);
+    }
+
+    [Fact]
     public async Task Incomplete_coverage_refuses_before_any_pin_is_written()
     {
         var plan = WorkloadUpdatePlanBuilder.Plan(Instance,
@@ -463,7 +565,7 @@ public sealed class WorkloadUpdateCohortInitiatorTests
     private static void AssertNothingWritten(OrchestratorHarness harness, FakeInstances instances)
     {
         instances.Updated.Should().BeEmpty();
-        instances.Instances.Single().ReadAttachmentPin().Verdict.Should().Be(
+        instances.Instances.Should().NotBeEmpty().And.OnlyContain(row => row.ReadAttachmentPin().Verdict ==
             Reeve.Workloads.Abstractions.Domain.Entities.Documents.WorkloadDocumentVerdict.Absent);
         harness.Repo.All.Should().BeEmpty();
     }

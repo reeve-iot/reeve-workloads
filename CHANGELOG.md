@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## 1.19.0 - 2027-01-01
+
+### Added
+
+- `WorkloadUpdateInitiationRequest.IntentId` and `WorkloadUpdateCohortMember.IntentId`: a host may choose the id of each
+  update intent, so it can store it before it starts the update. An empty id or one id on two cohort members throws
+  `ArgumentException`; an id an existing intent has is refused with nothing written.
+
 ## 1.18.0 - 2026-12-30
 
 ### Added

@@ -92,6 +92,10 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
         ArgumentException.ThrowIfNullOrWhiteSpace(request.CandidateVersion);
         ArgumentNullException.ThrowIfNull(request.Precondition);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Precondition.RequirementsFingerprint, nameof(request));
+        if (request.IntentId == Guid.Empty)
+        {
+            throw new ArgumentException("A supplied intent id cannot be empty.", nameof(request));
+        }
 
         var pluginInstanceId = request.PluginInstanceId;
         var candidateVersion = request.CandidateVersion;
@@ -125,12 +129,17 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
             return WorkloadUpdateInitiationResult.AlreadyInProgress(active.Id, differ);
         }
 
+        if (await IsIntentIdTakenAsync(request.IntentId, cancellationToken).ConfigureAwait(false))
+        {
+            return WorkloadUpdateInitiationResult.Refused(TakenIntentIdMessage(request.IntentId!.Value));
+        }
+
         if (HeldMemberRefusal(instanceRows) is { } held)
         {
             return WorkloadUpdateInitiationResult.Refused(held);
         }
 
-        var intentId = Guid.NewGuid();
+        var intentId = request.IntentId ?? Guid.NewGuid();
         var preparation = await PrepareMemberAsync(
             pluginInstanceId, candidateVersion, intentId, request.OperatorParameters,
             request.AdoptDeclaredResourceWorkloadIds, request.Precondition, null, null, cancellationToken)
@@ -253,6 +262,8 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
             return invalid;
         }
 
+        ThrowIfSuppliedIntentIdsUnusable(request);
+
         var loaded = await LoadCohortRowsAsync(request, cancellationToken).ConfigureAwait(false);
         if (loaded.Refusal is not null)
         {
@@ -286,6 +297,15 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
         if (open.Count > 0)
         {
             return CohortAlreadyInProgress(request, open);
+        }
+
+        foreach (var member in request.Members)
+        {
+            if (await IsIntentIdTakenAsync(member.IntentId, cancellationToken).ConfigureAwait(false))
+            {
+                return CohortResult(WorkloadUpdateInitiationOutcome.Refused,
+                    TakenIntentIdMessage(member.IntentId!.Value), member.GroupInstanceId);
+            }
         }
 
         var from = group.InstalledVersion;
@@ -370,6 +390,28 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
 
         return null;
     }
+
+    private static void ThrowIfSuppliedIntentIdsUnusable(WorkloadUpdateCohortInitiationRequest request)
+    {
+        var supplied = request.Members.Where(member => member.IntentId is not null)
+            .Select(member => member.IntentId!.Value).ToList();
+        if (supplied.Contains(Guid.Empty))
+        {
+            throw new ArgumentException("A supplied intent id cannot be empty.", nameof(request));
+        }
+
+        if (supplied.Distinct().Count() != supplied.Count)
+        {
+            throw new ArgumentException("Cohort members cannot share an intent id.", nameof(request));
+        }
+    }
+
+    private async Task<bool> IsIntentIdTakenAsync(Guid? intentId, CancellationToken cancellationToken)
+        => intentId is { } id
+            && await _intentRepository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false) is not null;
+
+    private static string TakenIntentIdMessage(Guid intentId)
+        => $"Intent id {intentId} already belongs to an update intent; nothing was written. Supply a new id.";
 
     private async Task<CohortRows> LoadCohortRowsAsync(
         WorkloadUpdateCohortInitiationRequest request, CancellationToken cancellationToken)
@@ -458,7 +500,7 @@ internal sealed class WorkloadUpdateInitiator : IWorkloadUpdateInitiator, IWorkl
         var prepared = new List<PreparedMember>();
         foreach (var member in request.Members)
         {
-            var intentId = Guid.NewGuid();
+            var intentId = member.IntentId ?? Guid.NewGuid();
             var preparation = await PrepareMemberAsync(
                 member.GroupInstanceId, request.CandidateVersion, intentId, member.OperatorParameters,
                 member.AdoptDeclaredResourceWorkloadIds, member.Precondition, rowsByMember[member.GroupInstanceId],
